@@ -1,0 +1,14 @@
+{
+  "author": "Cola",
+  "css": "auto-formatter-v15.css",
+  "display_name": "Auto Formatter",
+  "homePage": "",
+  "hooks": {
+    "activate": "init"
+  },
+  "js": "index-v177.js",
+  "loading_order": 96,
+  "optional": [],
+  "requires": [],
+  "version": "1.7.7"
+}

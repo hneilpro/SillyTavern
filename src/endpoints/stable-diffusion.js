@@ -482,6 +482,24 @@ comfy.post('/vaes', async (request, response) => {
     }
 });
 
+comfy.post('/loras', async (request, response) => {
+    try {
+        const url = new URL(urlJoin(request.body.url, '/object_info'));
+
+        const result = await fetch(url);
+        if (!result.ok) {
+            throw new Error('ComfyUI returned an error.');
+        }
+
+        /** @type {any} */
+        const data = await result.json();
+        return response.send(data.LoraLoader.input.required.lora_name[0]);
+    } catch (error) {
+        console.error(error);
+        return response.sendStatus(500);
+    }
+});
+
 comfy.post('/workflows', async (request, response) => {
     try {
         const data = getComfyWorkflows(request.user.directories);
@@ -629,6 +647,88 @@ comfy.post('/generate', async (request, response) => {
         console.error('ComfyUI error:', error);
         response.status(500).send(error.message);
         return response;
+    }
+});
+
+/**
+ * Submits a ComfyUI prompt without waiting for it to finish.
+ * Companion to /generate-status: clients poll for the result instead of
+ * holding one long request open (proxies kill those at ~100s, and the
+ * socket-close handler on /generate then interrupts a healthy job).
+ */
+comfy.post('/generate-start', async (request, response) => {
+    try {
+        const url = new URL(urlJoin(request.body.url, '/prompt'));
+        const promptResult = await fetch(url, {
+            method: 'POST',
+            body: request.body.prompt,
+        });
+        if (!promptResult.ok) {
+            const text = await promptResult.text();
+            throw new Error('ComfyUI returned an error.', { cause: tryParse(text) });
+        }
+        const data = await promptResult.json();
+        return response.send({ prompt_id: data.prompt_id });
+    } catch (error) {
+        console.error('ComfyUI generate-start error:', error);
+        return response.status(500).send(error.message);
+    }
+});
+
+comfy.post('/generate-status', async (request, response) => {
+    try {
+        const historyUrl = new URL(urlJoin(request.body.url, `/history/${request.body.prompt_id}`));
+        const result = await fetch(historyUrl);
+        if (!result.ok) {
+            throw new Error('ComfyUI returned an error.');
+        }
+        const history = await result.json();
+        const item = history[request.body.prompt_id];
+        if (!item) {
+            return response.send({ done: false });
+        }
+        if (item.status.status_str === 'error') {
+            const errorMessages = item.status?.messages
+                ?.filter(it => it[0] === 'execution_error')
+                .map(it => it[1])
+                .map(it => `${it.node_type} [${it.node_id}] ${it.exception_type}: ${it.exception_message}`)
+                .join('\n') || '';
+            return response.send({ done: true, error: `ComfyUI generation did not succeed.\n\n${errorMessages}`.trim() });
+        }
+        const outputs = Object.keys(item.outputs).map(it => item.outputs[it]);
+        const imgInfo = outputs.map(it => it.images).filter(Array.isArray).flat()[0]
+            ?? outputs.map(it => it.gifs).filter(Array.isArray).flat()[0];
+        if (!imgInfo) {
+            throw new Error('ComfyUI did not return any recognizable outputs.');
+        }
+        const imgUrl = new URL(urlJoin(request.body.url, '/view'));
+        imgUrl.search = `?filename=${imgInfo.filename}&subfolder=${imgInfo.subfolder}&type=${imgInfo.type}`;
+        const imgResponse = await fetch(imgUrl);
+        if (!imgResponse.ok) {
+            throw new Error('ComfyUI returned an error.');
+        }
+        const format = path.extname(imgInfo.filename).slice(1).toLowerCase() || 'png';
+        const imgBuffer = await imgResponse.arrayBuffer();
+        return response.send({ done: true, format: format, data: Buffer.from(imgBuffer).toString('base64') });
+    } catch (error) {
+        console.error('ComfyUI generate-status error:', error);
+        return response.status(500).send(error.message);
+    }
+});
+
+comfy.post('/generate-cancel', async (request, response) => {
+    try {
+        const interruptUrl = new URL(urlJoin(request.body.url, '/interrupt'));
+        await fetch(interruptUrl, { method: 'POST' }).catch(() => { });
+        const queueUrl = new URL(urlJoin(request.body.url, '/queue'));
+        await fetch(queueUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ delete: [request.body.prompt_id] }),
+        }).catch(() => { });
+        return response.sendStatus(204);
+    } catch (error) {
+        return response.status(500).send(error.message);
     }
 });
 

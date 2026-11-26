@@ -1,0 +1,349 @@
+/* AI Chat Helper — centered overlay panel (a window in the
+   center, not a docked side panel). No provider is embedded;
+   this panel is the preparation UI; the copy works in any AI chat.
+   v1.4/v1.5 mobile fix: the flex column could compress children (the
+   question textarea collapsed to a thin line), the budget row
+   overflowed, and the centered overlay's top/bottom fell outside the
+   phone viewport. Fixes: children never shrink (the panel scrolls
+   instead), rows wrap, sticky header + sticky action buttons, and on
+   phones the panel follows ST core's own mobile recipe for
+   #floatingPrompt / nav panels — a 100dvw sheet hanging under the top
+   bar (see the media query at the bottom). */
+/* A rule like .flex-container { display: flex } overrides the UA
+   [hidden] { display: none }, so a hidden row would still render.
+   This global rule makes hidden actually hide, everywhere. */
+[hidden] { display: none !important; }
+
+#aiChatOverlay {
+    position: fixed;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.55);
+    z-index: 5000;
+    padding: 12px;
+    overscroll-behavior: contain;
+}
+
+#aiChatPanel {
+    width: min(760px, 94dvw);
+    max-height: 92dvh;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    border-radius: 10px;
+    border: 1px solid var(--SmartThemeBorderColor);
+    background-color: var(--SmartThemeBlurTintColor);
+    box-shadow: 0 0 18px var(--black70a);
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+/* Nothing in the panel may be compressed by the flex column — when the
+   content is taller than the panel, the panel scrolls. This is what
+   squashed the question box into a pill on the user's phone. */
+#aiChatPanel > * {
+    flex-shrink: 0;
+}
+
+#aiChatPanel .gc_header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: sticky;
+    top: -14px;
+    z-index: 2;
+    background-color: var(--SmartThemeBlurTintColor);
+    padding: 6px 0;
+    margin-top: -6px;
+}
+
+#aiChatPanel textarea {
+    width: 100%;
+}
+
+#gc_standing {
+    min-height: 120px;
+}
+
+#gc_question {
+    min-height: 104px;
+}
+
+#gc_panel_close {
+    cursor: pointer;
+    padding: 6px;
+    font-size: 1.25em;
+}
+
+#gc_budget {
+    max-width: 110px;
+}
+
+/* Rows inside the panel (preset picker, budget row) must wrap instead
+   of overflowing off the right edge on narrow screens. */
+#aiChatPanel .flex-container {
+    flex-wrap: wrap;
+}
+
+/* The action buttons share the panel width: three across on the
+   first row, and the fourth (Copy all, v1.7) wraps to a full-width
+   second row — basis 30% keeps 4-across from being cramped. */
+#aiChatPanel .gc_actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+#aiChatPanel .gc_actions .menu_button {
+    flex: 1 1 30%;
+    padding: 10px 6px;
+    white-space: normal;
+    text-align: center;
+}
+
+#gc_preset {
+    max-width: 320px;
+}
+
+#gc_provider {
+    max-width: 320px;
+}
+
+#gc_preview {
+    min-height: 100px;
+}
+
+#gc_counts {
+    opacity: 0.85;
+}
+
+#gc_custom_url {
+    flex: 1;
+    min-width: 220px;
+}
+
+/* ---- Phones: ST core panel recipe ----------------------------------
+   Copied from how core itself renders #floatingPrompt (Author's Note)
+   and the nav panels in css/mobile-styles.css — the layout the user
+   confirmed works on the user's phone: the sheet hangs UNDER the top bar,
+   is exactly 100dvw wide, and takes the remaining viewport height
+   (100dvh - top bar). No centered full-screen overlay: inset:0 +
+   100dvh is what iOS Safari's collapsing chrome kept clipping. */
+@media (max-width: 700px), (pointer: coarse) and (max-width: 1100px) {
+    /* Longhand properties only, with core's own !important pattern —
+       v1.5's inset shorthand + height:100% chain left the panel
+       invisible on the user's phone; this mirrors mobile-styles.css
+       literally (top offset + explicit dvh height on the panel). */
+    #aiChatOverlay {
+        top: var(--topBarBlockSize) !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        padding: 0 !important;
+        align-items: stretch !important;
+        justify-content: flex-start !important;
+        background: rgba(0, 0, 0, 0.35);
+    }
+
+    #aiChatPanel {
+        width: 100dvw !important;
+        max-width: 100dvw !important;
+        height: calc(100dvh - var(--topBarBlockSize)) !important;
+        max-height: calc(100dvh - var(--topBarBlockSize)) !important;
+        margin: 0 !important;
+        border: 1px solid var(--SmartThemeBorderColor);
+        border-top: none;
+        border-radius: 0 0 20px 20px !important;
+        box-shadow: 0 0 10px var(--black70a);
+        backdrop-filter: blur(calc(var(--SmartThemeBlurStrength, 10px) * 2));
+        -webkit-backdrop-filter: blur(calc(var(--SmartThemeBlurStrength, 10px) * 2));
+        padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+    }
+
+    /* Header (with the close X) pins to the top however far you scroll. */
+    #aiChatPanel .gc_header {
+        top: -12px;
+    }
+
+    /* 16px inputs stop iOS Safari auto-zooming on focus. */
+    #aiChatPanel textarea,
+    #aiChatPanel input,
+    #aiChatPanel select {
+        font-size: 16px;
+    }
+
+    #gc_preset {
+        max-width: 100%;
+        width: 100%;
+    }
+
+    #gc_budget {
+        max-width: 90px;
+    }
+
+    /* Author's-Note-sized text boxes on phones. */
+    #gc_standing {
+        min-height: 140px;
+    }
+
+    #gc_question {
+        min-height: 120px;
+    }
+
+    /* Budget-row buttons get their own half-row each instead of being
+       clipped at the panel edge. */
+    #aiChatPanel .flex-container .menu_button {
+        flex: 1 1 40%;
+    }
+
+    /* Actions stack full-width and stick to the bottom of the sheet,
+       so Open / Download / Copy / Copy all are always reachable. */
+    #aiChatPanel .gc_actions {
+        flex-direction: column;
+        position: sticky;
+        bottom: calc(-12px - env(safe-area-inset-bottom, 0px));
+        z-index: 2;
+        background-color: var(--SmartThemeBlurTintColor);
+        padding: 8px 0;
+    }
+
+    #aiChatPanel .gc_actions .menu_button {
+        flex: none;
+        width: 100%;
+        padding: 13px 8px;
+    }
+}
+
+/* Settings drawer (v2.0.1, same treatment as Continuity Suite 1.0.5/1.0.6):
+   main view is one nowrap row (Enabled + one-line summary + Details +
+   info icon) plus a full-width Open button — no paragraphs. The old
+   rule here forced every drawer button to flex 1 1 130px with wrapping
+   text, which is what made buttons wrap to 3-4 lines in a narrow
+   drawer column (the drawer is two columns, so each block only gets
+   ~half its width). Now only the detail buttons stack full-width,
+   nowrap, one per line; the row itself never wraps and the summary
+   ellipsizes. The old v18 note about word-wide columns is kept in
+   spirit: nothing in the drawer may shrink into a word-wide column. */
+#ai_chat_helper_settings .gc_row { display: flex !important; flex-wrap: nowrap !important; gap: 6px; align-items: center; padding: 3px 0; min-width: 0; width: 100%; box-sizing: border-box; }
+#ai_chat_helper_settings .gc_row .checkbox_label { flex: 0 0 auto; margin: 0; white-space: nowrap; }
+#ai_chat_helper_settings .gc_row .gc_summary { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.85; }
+#ai_chat_helper_settings .gc_row .gc_btn { flex: 0 0 auto; width: auto !important; min-width: 0 !important; padding: 2px 6px !important; min-height: 0 !important; font-size: 0.9em; white-space: nowrap !important; }
+#ai_chat_helper_settings .gc_row .gc_help { flex: 0 0 auto; width: 22px !important; min-width: 22px !important; padding: 2px 0 !important; text-align: center; }
+/* 2.0.1 info icon: standard info icon — a lowercase "i" in a circle —
+   instead of a "?". Same button, same pop-up; only the glyph changed.
+   CSS circle (not a font glyph) so it renders identically everywhere.
+   Shared with Continuity Suite 1.0.7 and Auto Formatter 1.7.3. */
+#ai_chat_helper_settings .st_info_icon { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; flex: none; border: 1.5px solid currentColor; border-radius: 50%; font-size: 12px; font-weight: 700; line-height: 1; font-style: normal; }
+#ai_chat_helper_settings .gc_open_row { padding: 3px 0; }
+#ai_chat_helper_settings .gc_open_row .menu_button { flex: none !important; width: 100% !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; text-align: center; padding: 8px 10px; box-sizing: border-box; }
+#ai_chat_helper_settings .gc_detail { padding: 2px 0 4px 0; min-width: 0; max-width: 100%; box-sizing: border-box; }
+#ai_chat_helper_settings .gc_detail .flex-container { flex-wrap: wrap !important; }
+#ai_chat_helper_settings .gc_detail .menu_button { flex: none !important; width: 100% !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; text-align: center; padding: 8px 10px; box-sizing: border-box; margin: 2px 0; }
+#ai_chat_helper_settings .gc_detail select { max-width: 100%; min-width: 0; }
+#ai_chat_helper_settings .gc_ver { display: block; opacity: 0.7; padding-top: 4px; }
+
+/* Option rows (v1.9): each panel/settings checkbox is a short label
+   plus a "ⓘ Details" toggle; the explanation sits hidden underneath
+   until tapped/clicked (click-to-expand — hover doesn't exist on
+   phones). The toggle gets a real tap target, not a tiny text link. */
+.gc_opt {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+}
+
+.gc_info_toggle {
+    background: none;
+    border: none;
+    color: var(--SmartThemeBodyColor);
+    opacity: 0.75;
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.85em;
+    padding: 6px 8px;
+    min-height: 32px;
+}
+
+.gc_info_toggle:hover,
+.gc_info_toggle:focus {
+    opacity: 1;
+}
+
+.gc_info_text {
+    flex: 1 1 100%;
+    opacity: 0.85;
+}
+
+/* Grouped options layout (v1.12): the panel's seven checkboxes were a
+   single full-width stack, each row carrying a wide "Details" word
+   button — tall, sparse, and the two kinds of option (context to
+   include vs rewriting for the other AI) read the same. Now: one bordered
+   "What to send" box, two labelled groups, a 2-column grid on desktop
+   (1 column on phones, in the mobile block below), and the Details
+   toggle is a compact icon button pinned to the right edge of its
+   cell. Its tap target stays 32px; the explanation still expands
+   full-width under the option (flex-basis 100% in .gc_opt's wrap). */
+#aiChatPanel .gc_opts_box {
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 8px;
+    padding: 8px 10px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+#aiChatPanel .gc_opts_heading {
+    font-weight: bold;
+    padding: 2px 0;
+}
+
+#aiChatPanel .gc_opts_group_label {
+    font-size: 0.82em;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    opacity: 0.75;
+    margin-top: 6px;
+}
+
+#aiChatPanel .gc_opts_grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 16px;
+}
+
+#aiChatPanel .gc_opts_grid .gc_opt {
+    min-width: 0;
+}
+
+#aiChatPanel .gc_opts_grid .gc_opt .checkbox_label {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+#aiChatPanel .gc_opts_grid .gc_info_toggle {
+    margin-left: auto;
+    padding: 6px 6px;
+    min-width: 32px;
+    text-align: center;
+}
+
+/* Disabled card-field options (empty personality / scenario, or no
+   character open) read as unavailable, not as off-by-choice. */
+#aiChatPanel .gc_opt input[type="checkbox"]:disabled + span {
+    opacity: 0.5;
+}
+
+@media (max-width: 700px), (pointer: coarse) and (max-width: 1100px) {
+    #aiChatPanel .gc_opts_grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* Custom-built: yellow title bar marks custom extensions (2026-11-25). Keep on merge. */
+#ai_chat_helper_settings .inline-drawer-header { background-color: #f5c518; color: #191919; padding: 5px 8px; border-radius: 4px; }

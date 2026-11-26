@@ -137,7 +137,7 @@ const modeLabels = {
     [generationMode.TOOL]: 'Function Tool Prompt Description',
     [generationMode.MESSAGE]: 'Chat Message Template',
     [generationMode.CHARACTER]: 'Character ("Yourself")',
-    [generationMode.FACE]: 'Portrait ("Your Face")',
+    [generationMode.FACE]: 'Portrait ("Char\'s Face")',
     [generationMode.USER]: 'User ("Me")',
     [generationMode.SCENARIO]: 'Scenario ("The Whole Story")',
     [generationMode.NOW]: 'Last Message',
@@ -804,6 +804,524 @@ async function onRenameStyleClick() {
 }
 
 /**
+ * Clothing terms that must be excluded when a prompt asks for a nude subject.
+ * @type {string}
+ */
+const clothingNegativeBlock = 'shirt, t-shirt, sweater, sweatshirt, hoodie, jacket, top, crop top, clothing, clothes, outfit, dressed, wearing clothes, underwear, panties, bra, bralette, skirt, shorts, pants, jeans, socks, shoes, covered nipples, covered breasts, duplicate, twins, clone, two people, multiple people, second person, extra person';
+
+/**
+ * Appends the clothing negative block when the prompt describes a nude subject and the negative does not exclude clothing yet.
+ * @param {string} negative Current negative prompt
+ * @param {string} prompt Positive prompt to inspect
+ * @returns {string} Negative prompt to use
+ */
+function withClothingNegatives(negative, prompt) {
+    const base = String(negative || '');
+    if (!prompt || !/\b(nude|naked|topless|undressed|unclothed)\b|\bwearing nothing\b/i.test(prompt)) {
+        return base;
+    }
+    if (/\b(panties|underwear|clothing)\b/i.test(base)) {
+        return base;
+    }
+    return combinePrefixes(base, clothingNegativeBlock);
+}
+
+/**
+ * Nude-subject wording used for workflow selection.
+ * @type {RegExp}
+ */
+const nudePromptPattern = /\b(nude|naked|topless|undressed|unclothed)\b|\bwearing nothing\b/i;
+
+/**
+ * Picks the ComfyUI workflow for a generation from the per-character map in
+ * extension_settings.sd.character_workflows ({ [characterName]: { nude, default } }).
+ * Falls back to the global comfy_workflow setting.
+ * @param {string} characterName Active character name (may be empty)
+ * @param {string} prompt Positive prompt for the generation
+ * @returns {string} Workflow file name
+ */
+function pickWorkflowFor(characterName, prompt) {
+    const map = extension_settings.sd.character_workflows || {};
+    // Characters with a dedicated fixed-reference workflow on the Comfy box.
+    // The generic AutoRef workflow feeds the full card avatar (top crop) to
+    // IPAdapter, which leaks the card outfit into generations (grey-top bug);
+    // these workflows use a head-only reference file instead.
+    const builtinWorkflows = {
+        'Hana Mizuki': { default: 'Hana_IPA_HeadRef_FaceDetailer.json', nude: 'Hana_IPA_HeadRef_FaceDetailer.json' },
+        'Zoe': { default: 'Zoe_IPA_FaceDetailer.json', nude: 'Zoe_IPA_FaceDetailer.json' },
+    };
+    const entry = (characterName && map[characterName]) || builtinWorkflows[characterName] || {};
+    if (prompt && nudePromptPattern.test(prompt) && entry.nude) {
+        return entry.nude;
+    }
+    return entry.default || extension_settings.sd.comfy_workflow;
+}
+
+const PACKET_WORKFLOW_SUFFIX = '_Clean.json';
+
+function isPacketWorkflow(name) {
+    return typeof name === 'string' && name.endsWith(PACKET_WORKFLOW_SUFFIX);
+}
+
+// Fix 2026-10-25 (packet sticky): packet mode must follow the FINAL
+// workflow, not the workflow picked before the refine dialog. The dialog
+// lets the user re-pick a workflow, so a packet-origin run whose final
+// workflow is not a _Clean workflow must stop being a packet run.
+// This only ever CLEARS packetMode: it never sets it, because a prompt
+// that was not built as a context packet must not be sent as one
+// (with an empty negative) to a _Clean cleaner node.
+function clearPacketModeIfWorkflowChanged(refineArgs) {
+    if (refineArgs && refineArgs.packetMode === true && !isPacketWorkflow(refineArgs.workflow)) {
+        refineArgs.packetMode = false;
+        return true;
+    }
+    return false;
+}
+
+function extractUserLine(text) {
+    const marker = '[USER LINE]';
+    const idx = String(text || '').lastIndexOf(marker);
+    if (idx === -1) {
+        return String(text || '');
+    }
+    return String(text).slice(idx + marker.length).trim();
+}
+
+function buildContextPacket(userLine, characterName) {
+    const context = getContext();
+    const char = context.characters?.[context.characterId];
+    const parts = [];
+    parts.push('[CHARACTER]\n' + (characterName || char?.name || ''));
+    const description = char?.description || char?.data?.description || '';
+    const personality = char?.personality || char?.data?.personality || '';
+    const scenario = char?.scenario || char?.data?.scenario || '';
+    if (description) {
+        parts.push('[CARD DESCRIPTION]\n' + String(description).slice(0, 1800));
+    }
+    if (personality) {
+        parts.push('[CARD PERSONALITY]\n' + String(personality).slice(0, 800));
+    }
+    if (scenario) {
+        parts.push('[CARD SCENARIO]\n' + String(scenario).slice(0, 800));
+    }
+    if (context.name1) {
+        parts.push('[PERSONA]\n' + context.name1);
+    }
+    const recent = (context.chat || []).slice(-8)
+        .map(m => `${m.name}: ${String(m.mes || '').replace(/<[^>]+>/g, ' ').trim().slice(0, 700)}`)
+        .join('\n');
+    if (recent) {
+        parts.push('[RECENT CHAT]\n' + recent);
+    }
+    parts.push('[USER LINE]\n' + (userLine || ''));
+    return parts.join('\n\n');
+}
+
+async function tryPacketPrompt(generationType, message, trigger, refineArgs) {
+    const context = getContext();
+    const activeName = context.characters?.[context.characterId]?.name || '';
+    let rawLine = '';
+    if (generationType === generationMode.FREE || generationType === generationMode.FREE_EXTENDED) {
+        rawLine = String(trigger || '').trim();
+    } else if (typeof message === 'string') {
+        rawLine = message.trim();
+    } else if (message && typeof message.mes === 'string') {
+        rawLine = message.mes.trim();
+    }
+    if (!rawLine) {
+        return null;
+    }
+    const chatArr = context.chat || [];
+    const lastCharMes = [...chatArr].reverse().find(m => !m.is_user)?.mes || '';
+    const probe = rawLine + '\n' + String(lastCharMes).slice(0, 1000);
+    const picked = pickWorkflowFor(activeName, probe);
+    if (!isPacketWorkflow(picked)) {
+        return null;
+    }
+    refineArgs.workflow = picked;
+    refineArgs.showWorkflow = true;
+    refineArgs.packetMode = true;
+    let line = rawLine;
+    if (generationType !== generationMode.FREE && generationType !== generationMode.FREE_EXTENDED && extension_settings.sd.refine_mode) {
+        line = await refinePrompt(rawLine, refineArgs);
+        const repicked = pickWorkflowFor(activeName, line + '\n' + String(lastCharMes).slice(0, 1000));
+        if (isPacketWorkflow(repicked)) {
+            refineArgs.workflow = repicked;
+        }
+        // Fix 2026-10-25 (packet sticky): the dialog may have re-picked
+        // a non-_Clean workflow. In that case send the refined user line
+        // as a normal prompt with a normal negative, not the packet.
+        if (clearPacketModeIfWorkflowChanged(refineArgs)) {
+            const noCharNegative = [generationMode.BACKGROUND, generationMode.USER, generationMode.USER_MULTIMODAL].includes(generationType);
+            refineArgs.negative = withClothingNegatives(combinePrefixes(extension_settings.sd.negative_prompt, noCharNegative ? '' : getCharacterNegativePrefix()), line);
+            return line;
+        }
+    }
+    refineArgs.negative = '';
+    return buildContextPacket(line, activeName);
+}
+
+/**
+ * Rewrites an image prompt (and optionally the negative prompt) with the main LLM, following a plain-language instruction.
+ * @param {string} currentPrompt Current positive prompt
+ * @param {string} negativePrompt Current negative prompt (may be empty)
+ * @param {string} instruction Plain-language edit instruction from the user
+ * @returns {Promise<{prompt: string, negative: string|null}>} Revised prompt; negative is null when the AI did not provide one
+ */
+async function aiEditPrompt(currentPrompt, negativePrompt, instruction) {
+    const toast = toastr.info('Asking the AI to edit the prompt...', 'Image Generation');
+    try {
+        const quietPrompt = [
+            'You are editing a text-to-image prompt for Stable Diffusion (SDXL).',
+            'Rewrite the prompt according to the user instruction below.',
+            'Rules:',
+            '- Output the result in exactly this format, with no explanation, no quotes, and no markdown:',
+            'PROMPT: <the revised prompt>',
+            'NEGATIVE: <the revised negative prompt>',
+            '- Keep the prompt a comma-separated list of descriptive tags and phrases, at the same level of detail as the original.',
+            '- Keep the character identity descriptors (name, ethnicity, age, hair, eyes, glasses, face, body build) unchanged unless the instruction asks to change them.',
+            '- If the instruction says the character wears something, replace any conflicting clothing descriptors with it.',
+            '- If the instruction says to remove an object or an item of clothing, delete every mention of it and do not add a replacement.',
+            '- Only add terms to the negative prompt when the instruction requires excluding something.',
+            '',
+            `Current prompt: ${currentPrompt}`,
+            `Current negative prompt: ${negativePrompt || '(none)'}`,
+            `User instruction: ${instruction}`,
+        ].join('\n');
+
+        const reply = await generateQuietPrompt({ quietPrompt, responseLength: 250 });
+        const text = String(reply || '');
+        const promptMatch = text.match(/PROMPT:\s*([\s\S]*?)(?:\n\s*NEGATIVE:|$)/i);
+        const negativeMatch = text.match(/NEGATIVE:\s*([\s\S]*)$/i);
+        const revisedPrompt = cleanGeneratedPrompt(processReply(promptMatch ? promptMatch[1] : text.split(/\n\s*NEGATIVE:/i)[0]));
+        const revisedNegative = negativeMatch ? negativeMatch[1].replace(/\s+/g, ' ').trim() : null;
+
+        if (!revisedPrompt) {
+            toastr.warning('The AI edit produced no usable prompt. Your prompt was left unchanged.', 'Image Generation');
+            return { prompt: currentPrompt, negative: null };
+        }
+
+        return { prompt: revisedPrompt, negative: revisedNegative };
+    } catch (error) {
+        console.error('AI prompt edit failed:', error);
+        toastr.warning('The AI edit failed. Your prompt was left unchanged.', 'Image Generation');
+        return { prompt: currentPrompt, negative: null };
+    } finally {
+        toastr.clear(toast);
+    }
+}
+
+/**
+ * Fetches the list of ComfyUI workflow files for the refine dialog dropdown.
+ * Cached briefly so the refine loop does not refetch on every pass.
+ * @param {string} current Workflow file name that must always be present in the list
+ * @returns {Promise<string[]>} Workflow file names
+ */
+let comfyWorkflowListCache = { at: 0, list: [] };
+async function getComfyWorkflowOptions(current) {
+    const now = Date.now();
+    if (!comfyWorkflowListCache.list.length || now - comfyWorkflowListCache.at > 30000) {
+        try {
+            const result = await fetch('/api/sd/comfy/workflows', {
+                method: 'POST',
+                headers: getRequestHeaders(),
+                body: JSON.stringify({ url: extension_settings.sd.comfy_url }),
+            });
+            if (result.ok) {
+                const list = await result.json();
+                if (Array.isArray(list) && list.length) {
+                    comfyWorkflowListCache = { at: now, list: list.map(String) };
+                }
+            }
+        } catch (error) {
+            console.warn('SD: could not load the ComfyUI workflow list for the dropdown.', error);
+        }
+    }
+    const options = [...comfyWorkflowListCache.list];
+    if (current && !options.includes(current)) {
+        options.unshift(current);
+    }
+    return options;
+}
+
+/**
+ * Removes LoraLoader nodes that still carry a %lora...% placeholder from a
+ * workflow and rewires their model/clip consumers to whatever fed the chain,
+ * so unselected LoRA slots leave the workflow exactly as it was without them.
+ * Handles chained slots (30 -> 31 -> 32): references to a removed node are
+ * resolved through any number of other removed nodes to the first kept one.
+ * @param {string} workflow Workflow JSON text
+ * @returns {string} Workflow JSON text without the unused LoRA nodes
+ */
+function stripUnusedLoraNodes(workflow) {
+    try {
+        const wf = JSON.parse(workflow);
+        const removed = {};
+        for (const [id, node] of Object.entries(wf)) {
+            if (node?.class_type === 'LoraLoader' && typeof node?.inputs?.lora_name === 'string' && /^%lora\d*%$/.test(node.inputs.lora_name)) {
+                removed[id] = { model: node.inputs.model, clip: node.inputs.clip };
+            }
+        }
+        if (!Object.keys(removed).length) {
+            return workflow;
+        }
+        const resolveRef = (ref) => {
+            let current = ref;
+            const seen = new Set();
+            while (Array.isArray(current) && Object.hasOwn(removed, String(current[0])) && !seen.has(String(current[0]))) {
+                seen.add(String(current[0]));
+                const src = removed[String(current[0])];
+                current = current[1] === 1 ? src.clip : src.model;
+            }
+            return current;
+        };
+        for (const id of Object.keys(removed)) {
+            delete wf[id];
+        }
+        for (const node of Object.values(wf)) {
+            if (!node?.inputs) {
+                continue;
+            }
+            for (const [key, val] of Object.entries(node.inputs)) {
+                if (Array.isArray(val) && val.length === 2 && Object.hasOwn(removed, String(val[0]))) {
+                    node.inputs[key] = resolveRef(val);
+                }
+            }
+        }
+        return JSON.stringify(wf);
+    } catch (error) {
+        console.warn('SD: could not strip unused LoRA nodes from the workflow.', error);
+        return workflow;
+    }
+}
+
+/**
+ * Fetches the list of LoRA files on the ComfyUI server for the refine dialog.
+ * @returns {Promise<string[]>} LoRA file names, always starting with 'None'
+ */
+let comfyLoraListCache = { at: 0, list: [] };
+async function getComfyLoraOptions() {
+    const now = Date.now();
+    if (!comfyLoraListCache.list.length || now - comfyLoraListCache.at > 30000) {
+        try {
+            const result = await fetch('/api/sd/comfy/loras', {
+                method: 'POST',
+                headers: getRequestHeaders(),
+                body: JSON.stringify({ url: extension_settings.sd.comfy_url }),
+            });
+            if (result.ok) {
+                const list = await result.json();
+                if (Array.isArray(list) && list.length) {
+                    comfyLoraListCache = { at: now, list: list.map(String) };
+                }
+            }
+        } catch (error) {
+            console.warn('SD: could not load the ComfyUI LoRA list.', error);
+        }
+    }
+    return ['None', ...comfyLoraListCache.list.filter(x => x !== 'None')];
+}
+
+/**
+ * Loads the LoRA registry (display names, concepts, trigger words, style fit
+ * and strength ranges) that lives next to this script as
+ * sd-lora-registry.json. Updating the registry is a data edit; if the file is
+ * missing the picker falls back to bare file names and a 0.8 strength.
+ * @returns {Promise<object>} Registry object with a `loras` map
+ */
+let comfyLoraRegistryCache = { at: 0, data: null };
+async function getComfyLoraRegistry() {
+    const now = Date.now();
+    if (comfyLoraRegistryCache.data && now - comfyLoraRegistryCache.at <= 30000) {
+        return comfyLoraRegistryCache.data;
+    }
+    try {
+        const result = await fetch('/scripts/extensions/stable-diffusion/sd-lora-registry.json', { cache: 'no-store' });
+        if (result.ok) {
+            const data = await result.json();
+            if (data && typeof data === 'object') {
+                comfyLoraRegistryCache = { at: now, data };
+                return data;
+            }
+        }
+    } catch (error) {
+        console.warn('SD: could not load the LoRA registry.', error);
+    }
+    return comfyLoraRegistryCache.data || { loras: {} };
+}
+
+/**
+ * @param {object} registry LoRA registry
+ * @param {string} file LoRA file name
+ * @returns {number} The registry's recommended strength for the LoRA, or 0.8
+ */
+function getLoraDefaultStrength(registry, file) {
+    const recommended = Number(registry?.loras?.[file]?.strengthRange?.recommended);
+    return Number.isFinite(recommended) ? recommended : 0.8;
+}
+
+/**
+ * Builds select options for the LoRA pickers: informative labels from the
+ * registry (name, concept, style fit) instead of bare file names. Utility
+ * files flagged `hidden` in the registry are left out.
+ * @param {string[]} files LoRA file names from the ComfyUI server
+ * @param {object} registry LoRA registry
+ * @returns {{value: string, text: string}[]} Select options, 'None' first
+ */
+function buildLoraSelectOptions(files, registry) {
+    const options = [{ value: 'None', text: 'None' }];
+    for (const file of files || []) {
+        if (!file || file === 'None') {
+            continue;
+        }
+        const entry = registry?.loras?.[file];
+        if (entry?.hidden) {
+            continue;
+        }
+        options.push({ value: file, text: entry ? `${entry.name} — ${entry.short} [${entry.style}]` : file });
+    }
+    return options;
+}
+
+/**
+ * Normalizes a LoRA slot selection for storage on a media attachment and for
+ * re-prefilling the Review dialog on swipe. The 3-slot shape (with nulls for
+ * empty slots) is preserved deliberately: compacting to non-empty entries would
+ * shift a slot-2-only selection into slot 1 on the next swipe.
+ * @param {Array<{file: string, strength: number}>|{file: string, strength: number}|null|undefined} loras
+ * @returns {Array<{file: string, strength: number}|null>|null} Normalized 3-slot array, or null when no slot has a LoRA
+ */
+function normalizeLoraSlots(loras) {
+    const slots = Array.isArray(loras) ? loras : (loras && typeof loras === 'object' ? [loras] : []);
+    const normalized = [null, null, null];
+    let any = false;
+    for (let slotIndex = 0; slotIndex < 3; slotIndex++) {
+        const slot = slots[slotIndex];
+        const file = slot?.file || slot?.name;
+        if (!file || file === 'None') {
+            continue;
+        }
+        const strength = Number(slot.strength);
+        normalized[slotIndex] = { file: String(file), strength: Number.isFinite(strength) ? strength : undefined };
+        any = true;
+    }
+    return any ? normalized : null;
+}
+
+/**
+ * Wires the LoRA selects inside the refine dialog once it renders: each slot
+ * gets a details block (concept, trigger words, recommended strength, style
+ * fit) under its select, picking a LoRA prefills its strength with the
+ * registry's recommended value, and the selected LoRAs' trigger words are
+ * kept appended to the main prompt field (visibly) as the selection changes.
+ * @param {object} registry LoRA registry
+ * @param {{segment: string}} slotState Shared state for the auto-added trigger segment
+ * @returns {function} Stop function that disconnects the DOM watcher
+ */
+function wireRefineLoraControls(registry, slotState) {
+    let wired = false;
+    let observer = null;
+    const stop = () => {
+        if (observer) {
+            observer.disconnect();
+            observer = null;
+        }
+    };
+    const tryWire = () => {
+        if (wired) {
+            return;
+        }
+        const firstSelect = document.querySelector('#sd_refine_lora_1');
+        if (!firstSelect) {
+            return;
+        }
+        const dialog = firstSelect.closest('dialog');
+        if (!dialog) {
+            return;
+        }
+        wired = true;
+        stop();
+        const mainInput = dialog.querySelector('.popup-input');
+        const slots = [];
+        const refreshSlot = (slot, applyStrength) => {
+            const file = slot.select.value;
+            const entry = file && file !== 'None' ? registry?.loras?.[file] : null;
+            if (!entry) {
+                slot.details.textContent = (file && file !== 'None')
+                    ? 'No registry entry for this LoRA yet — no trigger words are auto-added for it.'
+                    : (slot.index === 0 ? 'Strength: 0.8 is typical; higher = stronger effect, more artifacts. Pick a LoRA to see what it does, its trigger words and its recommended strength.' : '');
+                return;
+            }
+            if (applyStrength && slot.strengthInput) {
+                slot.strengthInput.value = String(getLoraDefaultStrength(registry, file));
+                slot.strengthInput.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+            const range = entry.strengthRange || {};
+            const lines = [
+                `${entry.name} [${entry.style}${entry.preliminary ? ' — preliminary' : ''}] — ${entry.concept}`,
+                entry.triggers?.length ? `Trigger words (auto-added to the prompt): ${entry.triggers.join(', ')}` : 'Trigger words: none known.',
+                `Recommended strength: ${range.recommended ?? 0.8} (works ${range.min ?? 0.4}–${range.max ?? 1.2})`,
+            ];
+            if (entry.notes) {
+                lines.push(entry.notes);
+            }
+            slot.details.textContent = lines.join('\n');
+        };
+        const rebuildTriggers = () => {
+            if (!mainInput) {
+                return;
+            }
+            let base = mainInput.value || '';
+            if (slotState.segment && base.endsWith(slotState.segment)) {
+                base = base.slice(0, base.length - slotState.segment.length);
+            }
+            base = base.replace(/[\s,]+$/, '');
+            const lowerBase = base.toLowerCase();
+            const wanted = [];
+            for (const slot of slots) {
+                const file = slot.select.value;
+                const entry = file && file !== 'None' ? registry?.loras?.[file] : null;
+                for (const trigger of entry?.triggers || []) {
+                    if (!lowerBase.includes(String(trigger).toLowerCase()) && !wanted.some(w => w.toLowerCase() === String(trigger).toLowerCase())) {
+                        wanted.push(String(trigger));
+                    }
+                }
+            }
+            slotState.segment = wanted.join(', ');
+            mainInput.value = slotState.segment ? (base ? `${base}, ${slotState.segment}` : slotState.segment) : base;
+            mainInput.dispatchEvent(new Event('input', { bubbles: true }));
+        };
+        for (let index = 0; index < 3; index++) {
+            const select = dialog.querySelector(`#sd_refine_lora_${index + 1}`);
+            if (!select) {
+                continue;
+            }
+            const details = document.createElement('div');
+            details.className = 'sd-lora-details';
+            details.style.cssText = 'white-space:pre-line;font-size:0.85em;opacity:0.85;margin:0.2em 0 0.6em;';
+            const label = select.closest('label');
+            if (label) {
+                label.after(details);
+            } else {
+                select.after(details);
+            }
+            const slot = { index, select, strengthInput: dialog.querySelector(`#sd_refine_lora_strength_${index + 1}`), details };
+            slots.push(slot);
+            select.addEventListener('change', () => {
+                refreshSlot(slot, true);
+                rebuildTriggers();
+            });
+            refreshSlot(slot, false);
+        }
+        rebuildTriggers();
+    };
+    observer = new MutationObserver(tryWire);
+    observer.observe(document.body, { childList: true, subtree: true });
+    tryWire();
+    return stop;
+}
+
+/**
  * Modifies prompt based on user inputs.
  * @param {string} prompt Prompt to refine
  * @param {object} [args] Additional arguments for refinement
@@ -813,58 +1331,221 @@ async function onRenameStyleClick() {
  */
 async function refinePrompt(prompt, args = null) {
     if (extension_settings.sd.refine_mode) {
-        /** @type {import('../../popup.js').CustomPopupInput[]} */
-        const customInputs = [];
+        let currentPrompt = prompt;
+        let aiEdits = 0;
+        const workflowOptions = args?.showWorkflow ? await getComfyWorkflowOptions(args.workflow) : [];
+        const loraFiles = args?.showWorkflow ? await getComfyLoraOptions() : [];
+        const loraRegistry = args?.showWorkflow ? await getComfyLoraRegistry() : null;
+        const loraSelectOptions = buildLoraSelectOptions(loraFiles, loraRegistry);
+        const loraSlotState = { segment: '' };
 
-        if (args?.negative) {
-            customInputs.push({
-                id: 'sd_refine_negative',
-                label: t`Negative prompt (optional)`,
-                type: 'textarea',
-                rows: 4,
-                defaultState: String(args.negative || ''),
-            });
-        }
+        while (true) {
+            /** @type {import('../../popup.js').CustomPopupInput[]} */
+            const customInputs = [];
 
-        if (args?.resolution) {
-            customInputs.push({
-                id: 'sd_use_saved_resolution',
-                label: t`Use saved resolution (${args.resolution})`,
-                type: 'checkbox',
-                defaultState: true,
-            });
-        }
+            if (args && typeof args.negative === 'string' && !args.packetMode) {
+                customInputs.push({
+                    id: 'sd_refine_negative',
+                    label: t`Negative prompt (optional)`,
+                    type: 'textarea',
+                    rows: 4,
+                    defaultState: String(args.negative || ''),
+                });
+            }
 
-        const refinedPrompt = await Popup.show.input(
-            t`Review and edit the prompt:`,
-            t`Press "Cancel" to abort the image generation.`,
-            prompt.trim(),
-            {
-                rows: 8,
-                okButton: t`Continue`,
-                cancelButton: t`Cancel`,
-                customInputs,
-                onClose: (popup) => {
-                    if (!popup.result || !(popup.inputResults instanceof Map) || !args) {
-                        return;
-                    }
+            if (args?.showWorkflow) {
+                if (workflowOptions.length > 1) {
+                    customInputs.push({
+                        id: 'sd_refine_workflow',
+                        label: t`Workflow (ComfyUI file name)`,
+                        type: 'select',
+                        options: workflowOptions,
+                        defaultState: String(args.workflow || ''),
+                    });
+                } else {
+                    customInputs.push({
+                        id: 'sd_refine_workflow',
+                        label: t`Workflow (ComfyUI file name)`,
+                        type: 'text',
+                        defaultState: String(args.workflow || ''),
+                    });
+                }
+            }
 
-                    const negativeInput = popup.inputResults.get('sd_refine_negative');
-                    const useSavedResolution = popup.inputResults.get('sd_use_saved_resolution');
+            if (args?.resolution) {
+                customInputs.push({
+                    id: 'sd_use_saved_resolution',
+                    label: t`Use saved resolution (${args.resolution})`,
+                    type: 'checkbox',
+                    defaultState: true,
+                });
+            }
 
-                    if (negativeInput) {
-                        args.negative = negativeInput.toString().trim();
-                    }
-                    if (!useSavedResolution) {
-                        args.resolution = null;
-                    }
-                },
-            });
+            if (args?.showWorkflow && loraFiles.length > 1) {
+                const savedSlots = Array.isArray(args.loras) ? args.loras : (args.lora && args.lora !== 'None' ? [{ file: args.lora, strength: args.loraStrength }] : []);
+                for (let slotIndex = 0; slotIndex < 3; slotIndex++) {
+                    const saved = savedSlots[slotIndex];
+                    const savedFile = String(saved?.file || saved?.name || 'None');
+                    customInputs.push({
+                        id: `sd_refine_lora_${slotIndex + 1}`,
+                        label: t`LoRA ${slotIndex + 1} (optional)`,
+                        type: 'select',
+                        options: loraSelectOptions,
+                        defaultState: savedFile,
+                    });
+                    customInputs.push({
+                        id: `sd_refine_lora_strength_${slotIndex + 1}`,
+                        label: t`Strength`,
+                        type: 'number',
+                        min: 0,
+                        max: 1.5,
+                        step: 0.05,
+                        defaultState: Number.isFinite(Number(saved?.strength)) ? Number(saved.strength) : getLoraDefaultStrength(loraRegistry, savedFile),
+                    });
+                }
+            }
 
-        if (refinedPrompt) {
-            return String(refinedPrompt);
-        } else {
-            throw new Error('Generation aborted by user.');
+            if (aiEdits < 10 && !args?.packetMode) {
+                customInputs.push({
+                    id: 'sd_refine_ai_instruction',
+                    label: t`Ask AI to edit (optional) — e.g. "wear a red dress", "remove the clipboard". Type an instruction, then press the AI Edit Prompt button to rewrite the prompt right here. Leave empty to generate.`,
+                    type: 'textarea',
+                    rows: 2,
+                    defaultState: '',
+                });
+            }
+
+            const showAiEdit = aiEdits < 10 && !args?.packetMode;
+            const aiEditState = { busy: false };
+            /** @type {import('../../popup.js').CustomPopupButton[]} */
+            const customButtons = [];
+            if (showAiEdit) {
+                customButtons.push({
+                    text: 'AI Edit Prompt',
+                    icon: 'fa-wand-magic-sparkles',
+                    tooltip: 'Trigger: apply the Ask AI to edit instruction to the prompt above, right here in this dialog. Review the rewritten prompt, then press Continue to generate.',
+                    action: async (event) => {
+                        const buttonElement = event?.currentTarget;
+                        const dialog = buttonElement?.closest('dialog');
+                        if (!dialog || aiEditState.busy) {
+                            return;
+                        }
+                        const instructionElement = dialog.querySelector('#sd_refine_ai_instruction');
+                        const instruction = instructionElement?.value?.trim() || '';
+                        if (!instruction) {
+                            toastr.warning('Type an edit instruction in the Ask AI to edit box first, then press AI Edit Prompt.', 'Image Generation');
+                            instructionElement?.focus();
+                            return;
+                        }
+                        const mainInput = dialog.querySelector('.popup-input');
+                        const negativeElement = dialog.querySelector('#sd_refine_negative');
+                        aiEditState.busy = true;
+                        buttonElement.style.opacity = '0.5';
+                        try {
+                            const edited = await aiEditPrompt(mainInput?.value || '', negativeElement?.value ?? args?.negative, instruction);
+                            if (mainInput) {
+                                mainInput.value = edited.prompt;
+                                mainInput.dispatchEvent(new Event('input', { bubbles: true }));
+                            }
+                            if (edited.negative !== null) {
+                                if (negativeElement) {
+                                    negativeElement.value = edited.negative;
+                                }
+                                if (args && typeof args.negative === 'string') {
+                                    args.negative = edited.negative;
+                                    args.negativeEdited = true;
+                                }
+                            }
+                            if (instructionElement) {
+                                instructionElement.value = '';
+                            }
+                            aiEdits++;
+                            toastr.success('Prompt updated by the AI. Review it above, press AI Edit Prompt again for another pass, or Continue to generate.', 'Image Generation');
+                        } finally {
+                            aiEditState.busy = false;
+                            buttonElement.style.opacity = '';
+                        }
+                    },
+                });
+            }
+
+            let aiInstruction = '';
+
+            const stopLoraWiring = wireRefineLoraControls(loraRegistry || { loras: {} }, loraSlotState);
+            const refinedPrompt = await Popup.show.input(
+                t`Review and edit the prompt:`,
+                t`Press "Cancel" to abort the image generation.`,
+                currentPrompt.trim(),
+                {
+                    rows: 8,
+                    okButton: t`Continue`,
+                    cancelButton: t`Cancel`,
+                    customInputs,
+                    customButtons,
+                    onClose: (popup) => {
+                        if (!popup.result || !(popup.inputResults instanceof Map)) {
+                            return;
+                        }
+
+                        const negativeInput = popup.inputResults.get('sd_refine_negative');
+                        const useSavedResolution = popup.inputResults.get('sd_use_saved_resolution');
+                        const instructionInput = popup.inputResults.get('sd_refine_ai_instruction');
+
+                        if (args && negativeInput !== undefined) {
+                            args.negative = negativeInput.toString().trim();
+                            args.negativeEdited = true;
+                        }
+                        if (args && popup.inputResults.has('sd_refine_lora_1')) {
+                            const loras = [];
+                            for (let slotIndex = 0; slotIndex < 3; slotIndex++) {
+                                const slotFile = popup.inputResults.get(`sd_refine_lora_${slotIndex + 1}`);
+                                const slotStrength = popup.inputResults.get(`sd_refine_lora_strength_${slotIndex + 1}`);
+                                const fileName = slotFile === undefined ? '' : slotFile.toString();
+                                if (!fileName || fileName === 'None') {
+                                    loras.push(null);
+                                    continue;
+                                }
+                                const parsedStrength = slotStrength === undefined ? NaN : parseFloat(slotStrength.toString());
+                                loras.push({ file: fileName, strength: Number.isFinite(parsedStrength) ? parsedStrength : getLoraDefaultStrength(loraRegistry, fileName) });
+                            }
+                            args.loras = loras;
+                            args.lora = loras[0]?.file || 'None';
+                            args.loraStrength = loras[0]?.strength;
+                        }
+                        const workflowInput = popup.inputResults.get('sd_refine_workflow');
+                        if (args && workflowInput !== undefined) {
+                            const workflowName = workflowInput.toString().trim();
+                            if (workflowName) {
+                                args.workflow = workflowName;
+                            }
+                        }
+                        if (args && !useSavedResolution) {
+                            args.resolution = null;
+                        }
+                        if (instructionInput !== undefined) {
+                            aiInstruction = instructionInput.toString().trim();
+                        }
+                    },
+                });
+            stopLoraWiring();
+
+            if (!refinedPrompt) {
+                throw new Error('Generation aborted by user.');
+            }
+
+            currentPrompt = String(refinedPrompt);
+
+            if (!aiInstruction) {
+                return currentPrompt;
+            }
+
+            aiEdits++;
+            const edited = await aiEditPrompt(currentPrompt, args?.negative, aiInstruction);
+            currentPrompt = edited.prompt;
+            if (args && typeof args.negative === 'string' && edited.negative !== null) {
+                args.negative = edited.negative;
+                args.negativeEdited = true;
+            }
         }
     }
 
@@ -2927,6 +3608,108 @@ function processReply(str) {
     return str;
 }
 
+/**
+ * Cleans an LLM-generated image prompt. The local model ignores the template's
+ * length and content rules when its response length is the full chat amount_gen:
+ * it fills the budget with synonym spam, non-visual personality traits, negated
+ * clothing phrases, and a repeating "X despite Y" degeneration loop. This pass
+ * enforces the rules in code: visual phrases only, no negated clothing, no
+ * duplicate or subset phrases (a later, more specific phrase replaces the
+ * earlier one in place), at most 3 nude-state phrases, and a hard cap of
+ * 48 phrases.
+ * @param {string} str Comma-delimited prompt (already run through processReply)
+ * @returns {string} Cleaned comma-delimited prompt
+ */
+function cleanGeneratedPrompt(str) {
+    if (!str) {
+        return '';
+    }
+    // Markdown the LLM emits despite "no markdown" instructions: fenced code
+    // blocks, ATX headers ("# Hana Mizuki" — processReply keeps '#', so the
+    // header survives to here as a phrase), and label prefixes ("PROMPT:").
+    // Strip them before phrase splitting; a header's subject words are kept
+    // (the '#' goes, the name stays), only the markup is removed.
+    // NOTE: strip fence markers only, never the fenced content — a fully
+    // fenced prompt must survive with its phrases intact.
+    const deMarkdowned = String(str).replace(/```/g, ' ');
+    const phrases = deMarkdowned
+        .split(',')
+        .map(x => x.trim().replace(/\s+/g, ' ').replace(/\.+$/, '').replace(/^#+\s*/, '').replace(/^(prompt|positive prompt|image|description|negative)\s*:\s*/i, ''))
+        .filter(Boolean);
+    const isNude = phrases.some(p => /\b(nude|naked|topless|undressed|unclothed|completely bare)\b/i.test(p));
+    const junkPattern = /\b(despite|scent|smells?|desperate\w*|submissive|submission|obedient|obedience|compliant|compliance|innocent\w*|naive|pathetic|pitiful|vulnerable|craving|craves|validation|approval|eager to please|willing|terrified|inexperienced|exploit\w*|sacrific\w*|neediness|needy|overwhelmed|facade|crumbling|useless|professionalism|resistance|failed|pure|purity|boundar\w*|impossible)\b/i;
+    const negatedPattern = /^(no|not|never|without)\b|\bnothing (else|but)\b|\bnow removed\b|\bdiscarded\b|\bremoved\b/i;
+    const garmentPattern = /\b(shirt|t-shirt|hoodie|sweater|jacket|crop top|clothing|clothes|outfit|dressed|underwear|panties|bra|bralette|skirt|shorts|pants|jeans|socks|shoes|merch)\b/i;
+    const propPattern = /\b(nearby|on the rack|on a rack|on the floor|on a hook|piled|hanging|draped)\b/i;
+    const stopWords = new Set(['a', 'an', 'the', 'of', 'on', 'in', 'at', 'with', 'and', 'over', 'down', 'up', 'to', 'from', 'her', 'his', 'she', 'he']);
+    const wordSet = (p) => new Set(p.toLowerCase().replace(/[^a-z0-9\s-]/g, '').split(/\s+/).filter(w => w && !stopWords.has(w)));
+    const isSubset = (a, b) => [...a].every(w => b.has(w));
+
+    const kept = [];
+    const keptSets = [];
+    let nudePhrases = 0;
+    for (const phrase of phrases) {
+        if (kept.length >= 48) {
+            break;
+        }
+        if (phrase.split(/\s+/).length > 8) {
+            continue;
+        }
+        if (junkPattern.test(phrase)) {
+            continue;
+        }
+        if (/\bprofessional\b/i.test(phrase) && phrase.toLowerCase() !== 'professional manager') {
+            continue;
+        }
+        if (/\b(nude|naked|bare|exposed|topless)\b/i.test(phrase)) {
+            nudePhrases++;
+            if (nudePhrases > 3) {
+                continue;
+            }
+        }
+        if (negatedPattern.test(phrase)) {
+            continue;
+        }
+        if (isNude && garmentPattern.test(phrase) && !propPattern.test(phrase)) {
+            continue;
+        }
+        const set = wordSet(phrase);
+        if (set.size === 0) {
+            continue;
+        }
+        let skip = false;
+        for (let i = 0; i < kept.length; i++) {
+            if (isSubset(set, keptSets[i])) {
+                skip = true;
+                break;
+            }
+            if (isSubset(keptSets[i], set)) {
+                kept[i] = phrase;
+                keptSets[i] = set;
+                skip = true;
+                break;
+            }
+        }
+        if (skip) {
+            continue;
+        }
+        kept.push(phrase);
+        keptSets.push(set);
+    }
+    if (isNude && kept.length > 1) {
+        // SDXL weights early phrases most; a nude state buried at the end loses
+        // to clothing cues, so put 'completely nude' right after the subject.
+        const nudeIdx = kept.findIndex(p => /^(completely (nude|naked)|nude|naked)$/i.test(p.trim()));
+        if (nudeIdx > 1) {
+            const [nudePhrase] = kept.splice(nudeIdx, 1);
+            kept.splice(1, 0, nudePhrase);
+        } else if (nudeIdx === -1) {
+            kept.splice(1, 0, 'completely nude');
+        }
+    }
+    return kept.join(', ');
+}
+
 function getRawLastMessage() {
     const getLastUsableMessage = () => {
         for (const message of context.chat.slice().reverse()) {
@@ -3006,6 +3789,13 @@ async function generatePicture(initiator, args, trigger, message, callback) {
     const generationTypeKey = Object.keys(generationMode).find(key => generationMode[key] === generationType);
     console.log(`Image generation mode ${generationTypeKey} triggered with "${trigger}"`);
 
+    // Immediate feedback: prompt generation (an LLM call) runs before any
+    // dialog or loader appears, so a menu click otherwise looks dead for
+    // 10+ seconds — the "first click did nothing" report from Oct 24 06:34.
+    if (!isTrueBoolean(args?.quiet)) {
+        toastr.info('Generating image…', 'Image Generation');
+    }
+
     const quietPrompt = getQuietPrompt(generationType, trigger);
     const context = getContext();
 
@@ -3015,14 +3805,14 @@ async function generatePicture(initiator, args, trigger, message, callback) {
 
     if (generationType === generationMode.BACKGROUND) {
         const callbackOriginal = callback;
-        callback = async function (prompt, imagePath, generationType, _negativePromptPrefix, _initiator, prefixedPrompt, format) {
+        callback = async function (prompt, imagePath, generationType, _negativePromptPrefix, _initiator, prefixedPrompt, format, loraSlots) {
             const imgUrl = `url("${encodeURI(imagePath)}")`;
             await eventSource.emit(event_types.FORCE_SET_BACKGROUND, { url: imgUrl, path: imagePath });
 
             if (typeof callbackOriginal === 'function') {
-                await callbackOriginal(prompt, imagePath, generationType, negativePromptPrefix, initiator, prefixedPrompt, format);
+                await callbackOriginal(prompt, imagePath, generationType, negativePromptPrefix, initiator, prefixedPrompt, format, loraSlots);
             } else {
-                await sendMessage(prompt, imagePath, generationType, negativePromptPrefix, initiator, prefixedPrompt, format);
+                await sendMessage(prompt, imagePath, generationType, negativePromptPrefix, initiator, prefixedPrompt, format, loraSlots);
             }
         };
     }
@@ -3048,8 +3838,13 @@ async function generatePicture(initiator, args, trigger, message, callback) {
         const combineNegatives = (prefix) => { negativePromptPrefix = combinePrefixes(negativePromptPrefix, prefix); };
 
         // generate the text prompt for the image
-        let prompt = await getPrompt(generationType, message, trigger, quietPrompt, combineNegatives);
+        const refineArgs = { negative: null };
+        let prompt = await getPrompt(generationType, message, trigger, quietPrompt, combineNegatives, refineArgs);
         console.log('Processed image prompt:', prompt);
+
+        if (!refineArgs.workflow && extension_settings.sd.source === sources.comfy) {
+            refineArgs.workflow = pickWorkflowFor(characterName, prompt);
+        }
 
         // Extension hook for prompt processing
         const eventData = { prompt, generationType, message, trigger };
@@ -3070,7 +3865,9 @@ async function generatePicture(initiator, args, trigger, message, callback) {
         });
 
         // generate the image
-        imagePath = await sendGenerationRequest(generationType, prompt, negativePromptPrefix, characterName, callback, initiator, abortController.signal);
+        const negativeOverride = typeof refineArgs.negative === 'string' ? refineArgs.negative : null;
+        const workflowOverride = refineArgs.workflow || null;
+        imagePath = await sendGenerationRequest(generationType, prompt, negativePromptPrefix, characterName, callback, initiator, abortController.signal, negativeOverride, workflowOverride, refineArgs.packetMode === true, refineArgs.loras);
     } catch (err) {
         // Check if this was an intentional abort by user
         if (abortController.signal.aborted) {
@@ -3162,9 +3959,15 @@ function restoreOriginalDimensions(savedParams) {
  * @param {function} combineNegatives A function that combines the negative prompt with other prompts.
  * @returns {Promise<string>} - A promise that resolves when the prompt generation completes.
  */
-async function getPrompt(generationType, message, trigger, quietPrompt, combineNegatives) {
+async function getPrompt(generationType, message, trigger, quietPrompt, combineNegatives, refineArgs = null) {
     let prompt;
     console.log('getPrompt: Generation mode', generationType, 'triggered with', trigger);
+    if (refineArgs && extension_settings.sd.source === sources.comfy) {
+        const packetPrompt = await tryPacketPrompt(generationType, message, trigger, refineArgs);
+        if (packetPrompt !== null) {
+            return packetPrompt;
+        }
+    }
     switch (generationType) {
         case generationMode.RAW_LAST:
             prompt = message || getRawLastMessage();
@@ -3186,8 +3989,26 @@ async function getPrompt(generationType, message, trigger, quietPrompt, combineN
         prompt = generateFreeModePrompt(prompt.trim(), combineNegatives);
     }
 
+    if (refineArgs && typeof refineArgs.negative !== 'string') {
+        const noCharNegative = [generationMode.BACKGROUND, generationMode.USER, generationMode.USER_MULTIMODAL].includes(generationType);
+        refineArgs.negative = withClothingNegatives(combinePrefixes(extension_settings.sd.negative_prompt, noCharNegative ? '' : getCharacterNegativePrefix()), prompt);
+    }
+
     if (generationType !== generationMode.FREE) {
-        prompt = await refinePrompt(prompt);
+        if (refineArgs && extension_settings.sd.source === sources.comfy) {
+            const context = getContext();
+            const activeCharacterName = context.characters?.[context.characterId]?.name || '';
+            refineArgs.showWorkflow = true;
+            refineArgs.workflow = pickWorkflowFor(activeCharacterName, prompt);
+        }
+        prompt = await refinePrompt(prompt, refineArgs);
+        // Fix 2026-10-25 (packet sticky): clear-only safety net. This
+        // path normally has packetMode false, so this is a no-op; it
+        // exists so a packet-origin run can never survive a dialog
+        // re-pick to a non-_Clean workflow on this path either. The
+        // negative here was already computed / dialog-edited for a
+        // normal prompt, so it is left untouched.
+        clearPacketModeIfWorkflowChanged(refineArgs);
     }
 
     return prompt;
@@ -3285,14 +4106,46 @@ function getUserAvatarUrl() {
 }
 
 /**
+ * Crops a character card avatar to its top (head) region for use as an
+ * IPAdapter face reference, so the card's outfit cannot leak into generations.
+ * @param {Blob} blob Avatar image blob
+ * @returns {Promise<string|null>} Base64 PNG of the head crop, or null to fall back to the full avatar
+ */
+async function cropAvatarToHead(blob) {
+    const bitmap = await createImageBitmap(blob);
+    try {
+        const cropHeight = Math.max(1, Math.round(bitmap.height * 0.38));
+        if (cropHeight >= bitmap.height || bitmap.width < 32) {
+            return null;
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = bitmap.width;
+        canvas.height = cropHeight;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+            return null;
+        }
+        ctx.drawImage(bitmap, 0, 0);
+        const croppedBlob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+        if (!croppedBlob) {
+            return null;
+        }
+        const dataUrl = await getBase64Async(croppedBlob);
+        return dataUrl.split(',')[1] || null;
+    } finally {
+        bitmap.close?.();
+    }
+}
+
+/**
  * Generates a prompt using the main LLM API.
  * @param {string} quietPrompt - The prompt to use for the image generation.
  * @returns {Promise<string>} - A promise that resolves when the prompt generation completes.
  */
 async function generatePrompt(quietPrompt) {
     const toast = toastr.info('Generating image prompt with an LLM...', 'Image Generation');
-    const reply = await generateQuietPrompt({ quietPrompt });
-    const processedReply = processReply(reply);
+    const reply = await generateQuietPrompt({ quietPrompt, responseLength: 250 });
+    const processedReply = cleanGeneratedPrompt(processReply(reply));
     toastr.clear(toast);
 
     if (!processedReply) {
@@ -3314,7 +4167,7 @@ async function generatePrompt(quietPrompt) {
  * @param {AbortSignal} signal Abort signal to cancel the request
  * @returns
  */
-async function sendGenerationRequest(generationType, prompt, additionalNegativePrefix, characterName, callback, initiator, signal) {
+async function sendGenerationRequest(generationType, prompt, additionalNegativePrefix, characterName, callback, initiator, signal, negativeOverride = null, workflowOverride = null, packetMode = false, loraSlots = null) {
     const noCharPrefix = [generationMode.FREE, generationMode.BACKGROUND, generationMode.USER, generationMode.USER_MULTIMODAL, generationMode.FREE_EXTENDED];
     const isCharChat = this_chid !== undefined && !selected_group;
     const ignoreNoCharForSwipe = initiator === initiators.swipe && isCharChat;
@@ -3329,8 +4182,8 @@ async function sendGenerationRequest(generationType, prompt, additionalNegativeP
         ? extension_settings.sd.negative_prompt
         : combinePrefixes(extension_settings.sd.negative_prompt, getCharacterNegativePrefix());
 
-    const prefixedPrompt = substituteParams(combinePrefixes(prefix, prompt, '{prompt}'));
-    const negativePrompt = substituteParams(combinePrefixes(additionalNegativePrefix, negativePrefix));
+    const prefixedPrompt = packetMode ? substituteParams(prompt) : substituteParams(combinePrefixes(prefix, prompt, '{prompt}'));
+    const negativePrompt = packetMode ? '' : substituteParams(negativeOverride !== null && negativeOverride !== undefined ? negativeOverride : combinePrefixes(additionalNegativePrefix, negativePrefix));
 
     let result = { format: '', data: '' };
     const currentChatId = getCurrentChatId();
@@ -3367,10 +4220,10 @@ async function sendGenerationRequest(generationType, prompt, additionalNegativeP
             case sources.comfy:
                 switch (extension_settings.sd.comfy_type) {
                     case comfyTypes.runpod_serverless:
-                        result = await generateComfyRunPodImage(prefixedPrompt, negativePrompt, signal);
+                        result = await generateComfyRunPodImage(prefixedPrompt, negativePrompt, signal, workflowOverride, loraSlots);
                         break;
                     case comfyTypes.standard:
-                        result = await generateComfyImage(prefixedPrompt, negativePrompt, signal);
+                        result = await generateComfyImage(prefixedPrompt, negativePrompt, signal, workflowOverride, loraSlots);
                         break;
                     default:
                         throw new Error('Unknown comfyUI server type.');
@@ -3433,6 +4286,14 @@ async function sendGenerationRequest(generationType, prompt, additionalNegativeP
 
         console.error('Image generation request error: ', err);
         toastr.error('Image generation failed. Please try again.' + '\n\n' + String(err), 'Image Generation');
+        // A toast disappears in seconds and the spinner just stops, which is
+        // how "nothing happened" failures hide. Keep the real Comfy/ST error
+        // on screen until the user dismisses it.
+        try {
+            await Popup.show.text('Image generation failed', String(err), { okButton: 'Dismiss' });
+        } catch {
+            // Popup is best-effort; the toast above already carried the error.
+        }
         return;
     }
 
@@ -3445,8 +4306,8 @@ async function sendGenerationRequest(generationType, prompt, additionalNegativeP
     const filename = characterName ? `${characterName}_${humanizedDateTime()}` : humanizedDateTime();
     const base64Image = await saveBase64AsFile(result.data, characterName, filename, result.format);
     callback
-        ? await callback(prompt, base64Image, generationType, additionalNegativePrefix, initiator, prefixedPrompt, result.format)
-        : await sendMessage(prompt, base64Image, generationType, additionalNegativePrefix, initiator, prefixedPrompt, result.format);
+        ? await callback(prompt, base64Image, generationType, additionalNegativePrefix, initiator, prefixedPrompt, result.format, loraSlots)
+        : await sendMessage(prompt, base64Image, generationType, additionalNegativePrefix, initiator, prefixedPrompt, result.format, loraSlots);
     return base64Image;
 }
 
@@ -4218,12 +5079,12 @@ async function generateAimlapiImage(prompt, signal) {
  * @param {string} url - The url of the service to call. Passed to ST server.
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
-async function generateComfyImageCommon(prompt, negativePrompt, signal, basePath, placeholders, url) {
+async function generateComfyImageCommon(prompt, negativePrompt, signal, basePath, placeholders, url, workflowOverride = null, loraSlots = null) {
     const workflowResponse = await fetch('/api/sd/comfy/workflow', {
         method: 'POST',
         headers: getRequestHeaders(),
         body: JSON.stringify({
-            file_name: extension_settings.sd.comfy_workflow,
+            file_name: workflowOverride || extension_settings.sd.comfy_workflow,
         }),
     });
     if (!workflowResponse.ok) {
@@ -4232,6 +5093,23 @@ async function generateComfyImageCommon(prompt, negativePrompt, signal, basePath
     }
     let workflow = (await workflowResponse.json()).replaceAll('"%prompt%"', JSON.stringify(prompt));
     workflow = workflow.replaceAll('"%negative_prompt%"', JSON.stringify(negativePrompt));
+
+    const loraPlaceholderPairs = [['%lora%', '%lora_strength%'], ['%lora2%', '%lora2_strength%'], ['%lora3%', '%lora3_strength%']];
+    loraPlaceholderPairs.forEach(([namePlaceholder, strengthPlaceholder], slotIndex) => {
+        if (!workflow.includes(namePlaceholder)) {
+            return;
+        }
+        const slot = Array.isArray(loraSlots) ? loraSlots[slotIndex] : null;
+        const file = slot?.file || slot?.name;
+        if (file && file !== 'None') {
+            const strength = Number.isFinite(Number(slot.strength)) ? Number(slot.strength) : 0.8;
+            workflow = workflow.replaceAll(`"${namePlaceholder}"`, JSON.stringify(String(file)));
+            workflow = workflow.replaceAll(`"${strengthPlaceholder}"`, JSON.stringify(strength));
+        }
+    });
+    if (/%lora\d*%/i.test(workflow)) {
+        workflow = stripUnusedLoraNodes(workflow);
+    }
 
     const seed = extension_settings.sd.seed >= 0 ? extension_settings.sd.seed : Math.round(Math.random() * Number.MAX_SAFE_INTEGER);
     workflow = workflow.replaceAll('"%seed%"', JSON.stringify(seed));
@@ -4264,25 +5142,146 @@ async function generateComfyImageCommon(prompt, negativePrompt, signal, basePath
         if (response.ok) {
             const avatarBlob = await response.blob();
             const avatarBase64DataUrl = await getBase64Async(avatarBlob);
-            const avatarBase64 = avatarBase64DataUrl.split(',')[1];
+            let avatarBase64 = avatarBase64DataUrl.split(',')[1];
+            try {
+                // Head-only reference: the full card avatar makes IPAdapter leak
+                // the card outfit (grey-top bug). Crop to the top of the card,
+                // which holds the head/neck, and fall back to the full avatar
+                // if anything about the crop fails.
+                avatarBase64 = await cropAvatarToHead(avatarBlob) || avatarBase64;
+            } catch (error) {
+                console.warn('SD: avatar head crop failed, using the full avatar as reference.', error);
+            }
             workflow = workflow.replaceAll('"%char_avatar%"', JSON.stringify(avatarBase64));
         } else {
             workflow = workflow.replaceAll('"%char_avatar%"', JSON.stringify(PNG_PIXEL));
         }
     }
+    // Guard: never submit a prompt with unresolved placeholders. A stale
+    // client (cached extension JS) submitting a newer multi-slot workflow
+    // leaves %lora2%/%lora3% in place; Comfy then silently drops the
+    // SaveImage branch (per-output validation: the _Clean workflow's text
+    // branch still validates, so the job "succeeds" with no image) or
+    // rejects the whole prompt (workflows with SaveImage as the only
+    // output). That is the "runs ~90s, no image" failure. Fail loudly here
+    // instead. Only input values are checked, so _meta titles like
+    // "LoRA (ST %lora%)" never trip it.
+    try {
+        const parsedWorkflow = JSON.parse(workflow);
+        for (const [nodeId, node] of Object.entries(parsedWorkflow)) {
+            const inputs = node?.inputs;
+            if (!inputs) {
+                continue;
+            }
+            for (const [key, value] of Object.entries(inputs)) {
+                if (typeof value === 'string' && /^%[A-Za-z0-9_]+%$/.test(value)) {
+                    throw new Error(`Unresolved placeholder ${value} in node ${nodeId} (${node.class_type || '?'}) input "${key}". Reload the page to refresh the extension, then try again.`);
+                }
+            }
+        }
+    } catch (error) {
+        if (/^Unresolved placeholder/.test(error.message)) {
+            throw error;
+        }
+        console.warn('SD: placeholder guard parse failed, submitting anyway.', error);
+    }
     console.log(`{
         "prompt": ${workflow}
     }`);
+    const promptBody = JSON.stringify({
+        url,
+        prompt: `{
+            "prompt": ${workflow}
+        }`,
+    });
+
+    // Local ComfyUI: submit once, then poll a status endpoint. A single
+    // long-lived request gets killed by proxy timeouts (~100s) while the
+    // generation itself is still healthy, and the kill interrupts the job.
+    if (basePath === '/api/sd/comfy') {
+        const startResult = await fetch(`${basePath}/generate-start`, {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            signal: signal,
+            body: promptBody,
+        });
+        if (!startResult.ok) {
+            const text = await startResult.text();
+            throw new Error(text);
+        }
+        const { prompt_id } = await startResult.json();
+        // Fix 2026-10-25 (poll orphan): a missing prompt_id used to be
+        // polled as /history/undefined until the 15-minute deadline.
+        // Fail immediately instead; there is no id to cancel in that case.
+        if (!prompt_id) {
+            throw new Error('ComfyUI generate-start returned no prompt_id');
+        }
+        // Fix 2026-10-25 (poll orphan): shared cancel helper, used on
+        // timeout and on exhausted status errors, not only on user abort.
+        // The abort path below keeps its original fire-and-forget call so
+        // abort timing is unchanged.
+        const cancelComfyJob = async () => {
+            try {
+                await fetch(`${basePath}/generate-cancel`, {
+                    method: 'POST',
+                    headers: getRequestHeaders(),
+                    body: JSON.stringify({ url, prompt_id }),
+                });
+            } catch (e) { /* cancel is best-effort; the original error wins */ }
+        };
+        const deadline = Date.now() + 15 * 60 * 1000;
+        while (true) {
+            if (signal?.aborted) {
+                fetch(`${basePath}/generate-cancel`, {
+                    method: 'POST',
+                    headers: getRequestHeaders(),
+                    body: JSON.stringify({ url, prompt_id }),
+                }).catch(() => { });
+                throw new DOMException('Generation aborted by user', 'AbortError');
+            }
+            await new Promise(resolve => setTimeout(resolve, 4000));
+            // Fix 2026-10-25 (poll orphan): retry transient status
+            // failures instead of throwing (and orphaning the job) on the
+            // first non-OK response. 3 attempts, 1s then 2s backoff.
+            let statusResult = null;
+            let lastStatusError = '';
+            for (let statusAttempt = 1; statusAttempt <= 3; statusAttempt++) {
+                statusResult = await fetch(`${basePath}/generate-status`, {
+                    method: 'POST',
+                    headers: getRequestHeaders(),
+                    body: JSON.stringify({ url, prompt_id }),
+                });
+                if (statusResult.ok) {
+                    break;
+                }
+                lastStatusError = await statusResult.text();
+                if (statusAttempt < 3) {
+                    await new Promise(resolve => setTimeout(resolve, 1000 * statusAttempt));
+                }
+            }
+            if (!statusResult.ok) {
+                await cancelComfyJob();
+                throw new Error(lastStatusError);
+            }
+            const status = await statusResult.json();
+            if (status.done) {
+                if (status.error) {
+                    throw new Error(status.error);
+                }
+                return { format: status.format, data: status.data };
+            }
+            if (Date.now() > deadline) {
+                await cancelComfyJob();
+                throw new Error('ComfyUI generation timed out after 15 minutes');
+            }
+        }
+    }
+
     const promptResult = await fetch(`${basePath}/generate`, {
         method: 'POST',
         headers: getRequestHeaders(),
         signal: signal,
-        body: JSON.stringify({
-            url,
-            prompt: `{
-                "prompt": ${workflow}
-            }`,
-        }),
+        body: promptBody,
     });
     if (!promptResult.ok) {
         const text = await promptResult.text();
@@ -4300,7 +5299,7 @@ async function generateComfyImageCommon(prompt, negativePrompt, signal, basePath
  * @param {AbortSignal} signal - An AbortSignal object that can be used to cancel the request.
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
-async function generateComfyImage(prompt, negativePrompt, signal) {
+async function generateComfyImage(prompt, negativePrompt, signal, workflowOverride = null, loraSlots = null) {
     const placeholders = [
         'model',
         'vae',
@@ -4311,7 +5310,7 @@ async function generateComfyImage(prompt, negativePrompt, signal) {
         'width',
         'height',
     ];
-    return generateComfyImageCommon(prompt, negativePrompt, signal, '/api/sd/comfy', placeholders, extension_settings.sd.comfy_url);
+    return generateComfyImageCommon(prompt, negativePrompt, signal, '/api/sd/comfy', placeholders, extension_settings.sd.comfy_url, workflowOverride, loraSlots);
 }
 
 /**
@@ -4322,7 +5321,7 @@ async function generateComfyImage(prompt, negativePrompt, signal) {
  * @param {AbortSignal} signal - An AbortSignal object that can be used to cancel the request.
  * @returns {Promise<{format: string, data: string}>} - A promise that resolves when the image generation and processing are complete.
  */
-async function generateComfyRunPodImage(prompt, negativePrompt, signal) {
+async function generateComfyRunPodImage(prompt, negativePrompt, signal, workflowOverride = null, loraSlots = null) {
     const placeholders = [
         'steps',
         'scale',
@@ -4330,7 +5329,7 @@ async function generateComfyRunPodImage(prompt, negativePrompt, signal) {
         'height',
     ];
 
-    return generateComfyImageCommon(prompt, negativePrompt, signal, '/api/sd/comfyrunpod', placeholders, extension_settings.sd.comfy_runpod_url);
+    return generateComfyImageCommon(prompt, negativePrompt, signal, '/api/sd/comfyrunpod', placeholders, extension_settings.sd.comfy_runpod_url, workflowOverride, loraSlots);
 }
 
 /**
@@ -4963,7 +5962,7 @@ async function onComfyRenameWorkflowClick() {
  * @param {string} prefixedPrompt Prompt with an attached specific prefix
  * @param {string} format Format of the image (e.g., 'png', 'jpg')
  */
-async function sendMessage(prompt, image, generationType, additionalNegativePrefix, initiator, prefixedPrompt, format) {
+async function sendMessage(prompt, image, generationType, additionalNegativePrefix, initiator, prefixedPrompt, format, loraSlots = null) {
     const context = getContext();
     const name = context.groupId ? systemUserName : context.name2;
     const template = extension_settings.sd.prompts[generationMode.MESSAGE] || '{{prompt}}';
@@ -4978,6 +5977,13 @@ async function sendMessage(prompt, image, generationType, additionalNegativePref
         negative: additionalNegativePrefix,
         source: MEDIA_SOURCE.GENERATED,
     };
+    // Per-message LoRA state: swiping this message re-prefills the Review
+    // dialog with exactly these slots (see generateMediaSwipe). Messages
+    // created before this fix have no `loras` key and prefill as None.
+    const storedLoras = normalizeLoraSlots(loraSlots);
+    if (storedLoras) {
+        mediaAttachment.loras = storedLoras;
+    }
     /** @type {ChatMessage} */
     const message = {
         name: name,
@@ -5068,7 +6074,13 @@ async function addSDGenButtons() {
 
         if (param) {
             console.log('doing /sd ' + param);
-            generatePicture(initiators.wand, {}, param);
+            // generatePicture already toasts its own failures before
+            // rethrowing; swallow here so a failed click doesn't also surface
+            // as an unhandled rejection with no further user feedback.
+            generatePicture(initiators.wand, {}, param).catch((error) => console.error('SD wand generation failed:', error));
+        } else {
+            // Unknown dropdown item: never fail silently.
+            toastr.warning(`Unknown image generation option: ${id}`, 'Image Generation');
         }
     });
 }
@@ -5211,13 +6223,26 @@ async function sdMessageButton($icon, { animate } = {}) {
         $media = messageElement.find(`.mes_media_container[data-index="${index}"]`).find('.mes_img, .mes_video');
     }
 
-    const newMediaAttachment = await generateMediaSwipe(
-        selectedMedia,
-        message,
-        () => setBusyIcon(true),
-        () => setBusyIcon(false),
-        abortController,
-    );
+    let newMediaAttachment = null;
+    try {
+        newMediaAttachment = await generateMediaSwipe(
+            selectedMedia,
+            message,
+            () => setBusyIcon(true),
+            () => setBusyIcon(false),
+            abortController,
+        );
+    } catch (error) {
+        // Dialog Cancel and user aborts are not errors. Anything else is
+        // surfaced once here (generation-request failures already report
+        // themselves upstream and return null instead of throwing).
+        if (abortController.signal.aborted || String(error?.message) === 'Generation aborted by user.') {
+            return;
+        }
+        console.error('SD swipe generation failed:', error);
+        toastr.error(`Image generation failed.\n\n${String(error?.message || error)}`, 'Image Generation');
+        return;
+    }
 
     if (!newMediaAttachment) {
         return;
@@ -5285,20 +6310,57 @@ async function generateMediaSwipe(mediaAttachment, message, onStart, onComplete,
     let loaderHandle = ActionLoaderHandle.EMPTY;
 
     try {
+        // Immediate feedback: the Review dialog only opens after workflow and
+        // LoRA-list fetches, so without this a swipe looks dead for a second
+        // or two before anything appears.
+        toastr.info('Generating image…', 'Image Generation');
         const callback = (_a, _b, _c, _d, _e, _f, format) => { result.type = isVideo(format) ? MEDIA_TYPE.VIDEO : MEDIA_TYPE.IMAGE; };
         const savedPrompt = mediaAttachment.title ?? message.extra.title ?? '';
         const savedNegative = mediaAttachment.negative ?? message.extra.negative ?? '';
         const refineArgs = {
             negative: savedNegative,
             resolution: mediaAttachment.width && mediaAttachment.height ? `${mediaAttachment.width}x${mediaAttachment.height}` : null,
+            // Swipe prefill: the slots this message was generated with.
+            // refinePrompt already accepts args.loras (3-slot array); it was
+            // simply never passed on this path, so every swipe reset to None.
+            loras: normalizeLoraSlots(mediaAttachment.loras),
         };
-        const prompt = await refinePrompt(savedPrompt, refineArgs);
-        dimensions = setTypeSpecificDimensions(generationType, refineArgs.resolution ? mediaAttachment : null);
+        const globalNegative = extension_settings.sd.negative_prompt || '';
+        const savedHasGlobal = !!globalNegative && savedNegative.startsWith(globalNegative.slice(0, 20));
+        refineArgs.negative = withClothingNegatives(savedHasGlobal ? savedNegative : combinePrefixes(globalNegative, getCharacterNegativePrefix(), savedNegative), savedPrompt);
 
         const context = getContext();
         const characterName = context.groupId
             ? context.groups[Object.keys(context.groups).filter(x => context.groups[x].id === context.groupId)[0]]?.id?.toString()
             : context.characters[context.characterId]?.name;
+
+        if (extension_settings.sd.source === sources.comfy) {
+            refineArgs.showWorkflow = true;
+            refineArgs.workflow = pickWorkflowFor(characterName, savedPrompt);
+        }
+        let packetSwipe = false;
+        let swipeLine = savedPrompt;
+        // Fix 2026-10-25 (packet sticky): keep the pre-packet negative so
+        // it can be restored if the dialog re-picks a non-_Clean workflow.
+        const prePacketNegative = refineArgs.negative;
+        if (extension_settings.sd.source === sources.comfy && isPacketWorkflow(refineArgs.workflow)) {
+            packetSwipe = true;
+            refineArgs.packetMode = true;
+            refineArgs.negative = '';
+            swipeLine = extractUserLine(savedPrompt);
+        }
+        const refinedSwipe = await refinePrompt(swipeLine, refineArgs);
+        // Fix 2026-10-25 (packet sticky): the dialog may have re-picked
+        // a non-_Clean workflow. Then the swipe is a normal generation:
+        // send the refined user line (not the packet) with the saved
+        // negative restored, instead of ''.
+        if (packetSwipe && !isPacketWorkflow(refineArgs.workflow)) {
+            packetSwipe = false;
+            refineArgs.packetMode = false;
+            refineArgs.negative = prePacketNegative;
+        }
+        const prompt = packetSwipe ? buildContextPacket(refinedSwipe, characterName) : refinedSwipe;
+        dimensions = setTypeSpecificDimensions(generationType, refineArgs.resolution ? mediaAttachment : null);
 
         // Show non-blocking stoppable toast for this generation
         loaderHandle = loader.show({
@@ -5310,10 +6372,14 @@ async function generateMediaSwipe(mediaAttachment, message, onStart, onComplete,
         });
 
         onStart();
-        result.url = await sendGenerationRequest(generationType, prompt, refineArgs.negative, characterName, callback, initiators.swipe, abortController.signal);
+        result.url = await sendGenerationRequest(generationType, prompt, '', characterName, callback, initiators.swipe, abortController.signal, refineArgs.negative, refineArgs.workflow || null, packetSwipe, refineArgs.loras);
         result.generation_type = generationType;
         result.title = prompt;
         result.negative = refineArgs.negative;
+        const swipeLoras = normalizeLoraSlots(refineArgs.loras);
+        if (swipeLoras) {
+            result.loras = swipeLoras;
+        }
         if (refineArgs.resolution) {
             result.width = mediaAttachment.width;
             result.height = mediaAttachment.height;

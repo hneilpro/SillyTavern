@@ -1,0 +1,15 @@
+{
+  "author": "Cola",
+  "css": "ai-chat-helper-v23.css",
+  "description": "Ask another AI about the current roleplay. Copy-paste handoff to Gemini, ChatGPT, Claude, Copilot, Perplexity, or a custom site: standing prompt + optional guidance (empty means the other AI invents freely), history .txt with token budget, preview. No API keys, no provider calls, never edits chat history. Merged from AI Chat Helper 1.14.0 + External AI Assistant 2.1.3.",
+  "display_name": "AI Chat Helper",
+  "homePage": "",
+  "hooks": {
+    "activate": "init"
+  },
+  "js": "index-v206.js",
+  "loading_order": 98,
+  "optional": [],
+  "requires": [],
+  "version": "2.0.6"
+}

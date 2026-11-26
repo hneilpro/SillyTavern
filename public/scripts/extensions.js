@@ -1780,6 +1780,34 @@ export async function installExtension(url, global, branch = '') {
  * @param {boolean} versionChanged Is this a version change?
  * @param {boolean} enableAutoUpdate Enable auto-update
  */
+/**
+ * Balance the Extensions settings drawers across the two columns.
+ * Stock extensions live in fixed placeholder containers in
+ * #extensions_settings / #extensions_settings2 and third-party extensions
+ * append their drawer to one column or the other, so the visible split
+ * drifts (5 vs 7 with 12 drawers). After all extensions activate, collect
+ * every non-empty child of both columns, sort alphabetically by drawer
+ * title, and deal them alternately so the columns differ by at most one.
+ * Moving a node keeps its id, so later lookups by id keep working.
+ * Idempotent: re-running produces the same split.
+ */
+function balanceExtensionSettingsColumns() {
+    const left = document.querySelector('#extensions_settings');
+    const right = document.querySelector('#extensions_settings2');
+    if (!left || !right) return;
+    const drawers = [...left.children, ...right.children]
+        .filter(el => (el.textContent || '').trim().length > 0);
+    const titleOf = el => {
+        const header = el.querySelector('.inline-drawer-header');
+        const text = (header ? header.textContent : el.textContent || '').trim();
+        return text.replace(/\s+/g, ' ');
+    };
+    drawers.sort((a, b) => titleOf(a).localeCompare(titleOf(b)));
+    drawers.forEach((el, i) => {
+        (i % 2 === 0 ? left : right).appendChild(el);
+    });
+}
+
 export async function loadExtensionSettings(settings, versionChanged, enableAutoUpdate) {
     if (settings.extension_settings) {
         Object.assign(extension_settings, settings.extension_settings);
@@ -1811,6 +1839,9 @@ export async function loadExtensionSettings(settings, versionChanged, enableAuto
     }
 
     await activateExtensions();
+    balanceExtensionSettingsColumns();
+    // Extensions can append their drawers slightly after activation; re-run once.
+    setTimeout(balanceExtensionSettingsColumns, 3000);
     if (extension_settings.autoConnect && extension_settings.apiUrl) {
         connectToApi(extension_settings.apiUrl);
     }

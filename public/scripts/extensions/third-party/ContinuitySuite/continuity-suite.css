@@ -1,0 +1,474 @@
+/* Continuity Suite — concatenated module styles. Each section keeps its
+   own prefixed selectors. 1.0.5: the modules no longer render their own
+   drawer blocks, so only the suite block itself carries the yellow
+   settings-header rule; each tool's controls live in a .cs_detail
+   sub-panel inside the one suite block. */
+
+/* --- GroundingChecker --- */
+/* Grounding Checker v1.1 — yellow settings header marks it as a custom
+   extension built for the owner (Keep on merge). */
+.grounding-note { border-left: 3px solid #f5c518; background: rgba(245, 197, 24, 0.08); padding: 6px 8px; margin-top: 6px; font-size: 0.9em; white-space: pre-wrap; }
+
+/* --- InventionDetector --- */
+/* Invention Detector v1.0 — same yellow note style as Grounding Checker
+   (Keep on merge): the flag note appended to a flagged reply. */
+.invention-note { border-left: 3px solid #f5c518; background: rgba(245, 197, 24, 0.08); padding: 6px 8px; margin-top: 6px; font-size: 0.9em; white-space: pre-wrap; }
+
+/* --- Scene Anchor --- */
+/* Scene Anchor panel — docked in the RIGHT gutter exactly like core's
+   #floatingPrompt docks in the left one (that CSS is ID-bound, so it is
+   replicated here), leaving the centered chat column uncovered. The
+   maximize button reuses core's global .inline-drawer-maximize handler
+   and the .drawer-content.maximized rule, which expands the panel to
+   sheldWidth, centered under the top bar. */
+#sceneAnchorPanel {
+    overflow-y: auto;
+    max-width: 90dvw;
+    max-height: 90dvh;
+    min-width: 100px;
+    min-height: 100px;
+    border-radius: 10px;
+    border: 1px solid var(--SmartThemeBorderColor);
+    background-color: var(--SmartThemeBlurTintColor);
+    position: fixed;
+    padding: 10px;
+    padding-top: 25px;
+    display: none;
+    flex-direction: column;
+    box-shadow: 0 0 10px var(--black70a);
+    z-index: 4000;
+    right: 0;
+    left: unset;
+    top: 0;
+    margin: 0;
+    width: calc(((100dvw - var(--sheldWidth)) / 2) - 1px);
+    height: unset;
+}
+
+/* Core's maximized rule sets width/top/right/margin but not left;
+   with the docked left:unset the panel would hug the right — pin left
+   so margin:auto can actually center it. */
+#sceneAnchorPanel.maximized {
+    left: 0;
+}
+
+#sceneAnchorPanel.maximized #sa_panel_text {
+    min-height: 35dvh;
+}
+
+#sceneAnchorPanel textarea {
+    width: 100%;
+}
+
+/* Phones: ST core's mobile panel recipe, copied literally from
+   css/mobile-styles.css (#floatingPrompt / nav panels) — longhands +
+   !important. Needed because the desktop gutter width collapses to
+   ~0 on a phone (the chat column IS the whole screen there), which
+   left this panel a useless sliver at the right edge. The maximized
+   rule is disabled in this range: the sheet is already full-width. */
+@media (max-width: 700px), (pointer: coarse) and (max-width: 1100px) {
+    #sceneAnchorPanel {
+        top: var(--topBarBlockSize) !important;
+        left: 0 !important;
+        right: 0 !important;
+        width: 100dvw !important;
+        max-width: 100dvw !important;
+        height: calc(100dvh - var(--topBarBlockSize)) !important;
+        max-height: calc(100dvh - var(--topBarBlockSize)) !important;
+        margin: 0 !important;
+        border-radius: 0 0 20px 20px !important;
+        backdrop-filter: blur(calc(var(--SmartThemeBlurStrength, 10px) * 2));
+        -webkit-backdrop-filter: blur(calc(var(--SmartThemeBlurStrength, 10px) * 2));
+    }
+
+    #sceneAnchorPanel #sa_panel_text {
+        min-height: 30dvh;
+        font-size: 16px;
+    }
+}
+
+/* Settings drawer (v23): the drawer is two narrow columns — buttons
+   must take the full row width and wrap, never shrink into word-wide
+   columns (the user's screenshot, 2026-10-21). 1.0.6: the suite details
+   stack their buttons one per line instead — side-by-side buttons at
+   ~130px each wrapped "Open Scene Anchor panel" to 3 lines and
+   "Show / hide panel" to 4 lines in the live 1.0.5 check. */
+#cs_detail_scene .flex-container { flex-direction: column !important; flex-wrap: nowrap !important; align-items: stretch !important; }
+#cs_detail_scene .menu_button { flex: none !important; width: 100% !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; text-align: center; padding: 6px 10px; box-sizing: border-box; }
+
+/* Panel buttons (2026-10-22): the panel never got the drawer fix above —
+   its lone Update button shrank to content width and hugged the left
+   edge. Same recipe, scoped to the panel: rows wrap, and each button
+   takes an equal share of the row (Update + Clear sit side by side). */
+#sceneAnchorPanel .flex-container { flex-wrap: wrap; }
+#sceneAnchorPanel .menu_button { flex: 1 1 130px; width: 100%; white-space: normal !important; text-align: center; padding: 8px 10px; box-sizing: border-box; }
+
+/* Custom-built: yellow title bar marks custom extensions (2026-11-25). Keep on merge. */
+
+/* --- Harsh Critic --- */
+/* Harsh Critic — docked in the LEFT gutter (the user's request), mirroring how
+   core's #floatingPrompt docks left and Scene Anchor docks right: fixed,
+   full-height-ish, width = the gutter beside the centered chat column
+   (--sheldWidth). On narrow screens the gutter vanishes, so fall back to
+   a fixed 320px panel that overlays the chat edge. */
+#harshCriticPanel {
+    overflow-y: auto;
+    max-width: 92dvw;
+    max-height: 90dvh;
+    min-width: 100px;
+    min-height: 100px;
+    border-radius: 10px;
+    border: 1px solid var(--SmartThemeBorderColor);
+    background-color: var(--SmartThemeBlurTintColor);
+    position: fixed;
+    padding: 10px;
+    padding-top: 25px;
+    display: none;
+    flex-direction: column;
+    gap: 6px;
+    box-shadow: 0 0 10px var(--black70a);
+    z-index: 4000;
+    left: 0;
+    right: unset;
+    top: 0;
+    margin: 0;
+    width: calc(((100dvw - var(--sheldWidth)) / 2) - 1px);
+    height: unset;
+}
+
+/* Phones: ST core's mobile panel recipe (same as #floatingPrompt /
+   the nav panels in css/mobile-styles.css): full 100dvw sheet hanging
+   under the top bar, remaining viewport height, bottom-rounded. */
+@media (max-width: 700px), (pointer: coarse) and (max-width: 1100px) {
+    #harshCriticPanel {
+        top: var(--topBarBlockSize, 45px);
+        left: 0;
+        width: 100dvw;
+        max-width: 100dvw;
+        height: calc(100dvh - var(--topBarBlockSize, 45px));
+        max-height: none;
+        border-radius: 0 0 20px 20px;
+        backdrop-filter: blur(calc(var(--SmartThemeBlurStrength, 10px) * 2));
+        -webkit-backdrop-filter: blur(calc(var(--SmartThemeBlurStrength, 10px) * 2));
+    }
+}
+
+@media (min-width: 701px) and (max-width: 1000px) {
+    #harshCriticPanel { width: 320px; }
+}
+
+#harshCriticPanel.maximized { right: 0; }
+
+#harshCriticPanel .hc_title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+#harshCriticPanel .hc_section {
+    border-radius: 8px;
+    padding: 7px 9px;
+}
+
+#harshCriticPanel .hc_plot {
+    border: 1px solid rgba(220, 60, 60, 0.55);
+    border-left: 4px solid rgba(220, 60, 60, 0.9);
+    background: rgba(220, 60, 60, 0.07);
+}
+
+#harshCriticPanel .hc_warn {
+    border: 1px solid rgba(230, 170, 40, 0.5);
+    border-left: 4px solid rgba(230, 170, 40, 0.9);
+    background: rgba(230, 170, 40, 0.06);
+}
+
+/* v1.3 tracking sections: movement = blue, objects = teal. */
+#harshCriticPanel .hc_move {
+    border: 1px solid rgba(80, 140, 230, 0.55);
+    border-left: 4px solid rgba(80, 140, 230, 0.9);
+    background: rgba(80, 140, 230, 0.07);
+}
+
+#harshCriticPanel .hc_obj {
+    border: 1px solid rgba(40, 190, 170, 0.5);
+    border-left: 4px solid rgba(40, 190, 170, 0.9);
+    background: rgba(40, 190, 170, 0.06);
+}
+
+#harshCriticPanel .hc_section b.hc_plot_title { color: #ff7b72; }
+#harshCriticPanel .hc_section b.hc_move_title { color: #7db3ff; }
+#harshCriticPanel .hc_section b.hc_obj_title { color: #5fd8c4; }
+#harshCriticPanel .hc_section b.hc_warn_title { color: #f0c35c; }
+
+#harshCriticPanel ul {
+    margin: 4px 0 2px 0;
+    padding-left: 18px;
+}
+
+#harshCriticPanel li { margin-bottom: 4px; }
+
+#harshCriticPanel .hc_none { opacity: 0.75; font-style: italic; }
+
+#harshCriticPanel .hc_actions {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+#harshCriticPanel .hc_actions .menu_button { flex: 1 1 auto; }
+
+/* Settings drawer (v12): 1.0.6 — same stacked one-line recipe as Scene
+   (see above): side-by-side buttons wrapped "Show / hide panel" to 4
+   lines in the live 1.0.5 check. */
+#cs_detail_critic .flex-container { flex-direction: column !important; flex-wrap: nowrap !important; align-items: stretch !important; }
+#cs_detail_critic .menu_button { flex: none !important; width: 100% !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; text-align: center; padding: 6px 10px; box-sizing: border-box; }
+
+/* Custom-built: yellow title bar marks custom extensions (2026-11-25). Keep on merge. */
+
+/* --- Story Chat --- */
+/* Story Chat — centered overlay panel (same pattern as Gemini Chat /
+   Auto Formatter). Phone layout follows ST core's mobile recipe
+   copied LITERALLY (longhands + !important, explicit
+   height: calc(100dvh - var(--topBarBlockSize)), 100dvw sheet under
+   the top bar) — the shorthand chain made a panel invisible on
+   the user's phone in Gemini Chat v1.5; never use it. Version-named
+   file to bust ST's 4h extension-file cache on first install. */
+#storyChatOverlay {
+    position: fixed;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.55);
+    z-index: 5000;
+    padding: 12px;
+    overscroll-behavior: contain;
+}
+
+#storyChatPanel {
+    width: min(720px, 94dvw);
+    max-height: 92dvh;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    border-radius: 10px;
+    border: 1px solid var(--SmartThemeBorderColor);
+    background-color: var(--SmartThemeBlurTintColor);
+    box-shadow: 0 0 18px var(--black70a);
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+/* Nothing may be compressed by the flex column — the panel scrolls. */
+#storyChatPanel > * {
+    flex-shrink: 0;
+}
+
+#storyChatPanel .sc_header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: sticky;
+    top: -14px;
+    z-index: 2;
+    background-color: var(--SmartThemeBlurTintColor);
+    padding: 6px 0;
+    margin-top: -6px;
+}
+
+#sc_panel_close {
+    cursor: pointer;
+    padding: 6px;
+    font-size: 1.25em;
+}
+
+#sc_thread {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-height: 46dvh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-right: 2px;
+}
+
+.sc_pair {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.sc_q, .sc_a {
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 8px;
+    padding: 8px 10px;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.sc_q {
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.sc_a {
+    background: rgba(255, 255, 255, 0.02);
+}
+
+.sc_q b, .sc_a b {
+    display: block;
+    margin-bottom: 3px;
+    opacity: 0.75;
+}
+
+.sc_empty {
+    opacity: 0.8;
+    padding: 8px 2px;
+}
+
+#storyChatPanel .sc_presets {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+#storyChatPanel .sc_presets .menu_button {
+    flex: 1 1 30%;
+    white-space: normal;
+    text-align: center;
+    padding: 9px 6px;
+}
+
+#storyChatPanel .sc_presets .menu_button:disabled,
+#storyChatPanel .sc_actions .menu_button:disabled {
+    opacity: 0.45;
+}
+
+#sc_input {
+    width: 100%;
+    min-height: 84px;
+}
+
+#storyChatPanel .sc_actions {
+    display: flex;
+    gap: 6px;
+}
+
+#storyChatPanel .sc_actions .menu_button {
+    flex: 1 1 0;
+    padding: 10px 6px;
+    white-space: normal;
+    text-align: center;
+}
+
+/* Settings drawer: 1.0.6 — same stacked one-line recipe as Scene/Critic:
+   "Open" / "Clear this chat's Q&A" were cut off at the bottom of the
+   drawer viewport in the live 1.0.5 check. */
+#cs_detail_story .flex-container { flex-direction: column !important; flex-wrap: nowrap !important; align-items: stretch !important; }
+#cs_detail_story .menu_button { flex: none !important; width: 100% !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; text-align: center; padding: 6px 10px; box-sizing: border-box; }
+
+/* Settings drawer: 1.0.11 (Track C) — same stacked one-line recipe:
+   the Invention Detector's "Check the latest reply now" rendered as a
+   54px min-content column (core .menu_button width) in the drawer at
+   both 1280px and 360px; the other four modules already had this rule. */
+#cs_detail_invention .flex-container { flex-direction: column !important; flex-wrap: nowrap !important; align-items: stretch !important; }
+#cs_detail_invention .menu_button { flex: none !important; width: 100% !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; text-align: center; padding: 6px 10px; box-sizing: border-box; }
+
+/* ---- Phones: ST core panel recipe (longhands + !important) ------- */
+@media (max-width: 700px), (pointer: coarse) and (max-width: 1100px) {
+    #storyChatOverlay {
+        top: var(--topBarBlockSize) !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        padding: 0 !important;
+        align-items: stretch !important;
+        justify-content: flex-start !important;
+        background: rgba(0, 0, 0, 0.35);
+    }
+
+    #storyChatPanel {
+        width: 100dvw !important;
+        max-width: 100dvw !important;
+        height: calc(100dvh - var(--topBarBlockSize)) !important;
+        max-height: calc(100dvh - var(--topBarBlockSize)) !important;
+        margin: 0 !important;
+        border: 1px solid var(--SmartThemeBorderColor);
+        border-top: none;
+        border-radius: 0 0 20px 20px !important;
+        box-shadow: 0 0 10px var(--black70a);
+        backdrop-filter: blur(calc(var(--SmartThemeBlurStrength, 10px) * 2));
+        -webkit-backdrop-filter: blur(calc(var(--SmartThemeBlurStrength, 10px) * 2));
+        padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+    }
+
+    #storyChatPanel .sc_header {
+        top: -12px;
+    }
+
+    #storyChatPanel textarea,
+    #storyChatPanel input,
+    #storyChatPanel select {
+        font-size: 16px;
+    }
+
+    #sc_thread {
+        max-height: none;
+        flex: 1 1 auto;
+        min-height: 120px;
+    }
+
+    #storyChatPanel .sc_actions {
+        flex-direction: column;
+        position: sticky;
+        bottom: calc(-12px - env(safe-area-inset-bottom, 0px));
+        z-index: 2;
+        background-color: var(--SmartThemeBlurTintColor);
+        padding: 8px 0;
+    }
+
+    #storyChatPanel .sc_actions .menu_button {
+        flex: none;
+        width: 100%;
+        padding: 13px 8px;
+    }
+}
+
+/* Custom-built: yellow title bar marks custom extensions (2026-11-25). Keep on merge. */
+
+#continuity_suite_settings .inline-drawer-header { background-color: #f5c518; color: #191919; padding: 5px 8px; border-radius: 4px; }
+/* 1.0.6 compact rows: one line per tool — toggle, name, status pill,
+   Details, help. No paragraphs in the main view.
+   1.0.5 rows wrapped to 3-4 lines in the live drawer check (checkbox
+   alone, then name + Loaded, then Details alone, then ? alone). The
+   row's minimum content width exceeded the narrow drawer column, and
+   the name's default min-width:auto refused to shrink, so the fix is
+   explicit: nowrap on the row, min-width:0 on the only shrinkable item
+   (the name, which ellipsizes), everything else flex:none with
+   nowrap, and width:auto !important on the buttons so no core
+   .menu_button width rule can stretch them to a full line. Scoped to
+   #continuity_suite_settings so it beats core rules. */
+#continuity_suite_settings .cs_row { display: flex !important; flex-wrap: nowrap !important; gap: 6px; align-items: center; padding: 3px 0; min-width: 0; width: 100%; box-sizing: border-box; }
+#continuity_suite_settings .cs_row .cs_toggle { flex: 0 0 auto; margin: 0; }
+#continuity_suite_settings .cs_row .cs_name { flex: 1 1 auto; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#continuity_suite_settings .cs_row .cs_status { flex: 0 0 auto; font-size: 0.8em; padding: 1px 6px; border-radius: 10px; background: #555; color: #fff; white-space: nowrap; }
+#continuity_suite_settings .cs_row .cs_status.cs_ok { background: #2e7d32; }
+#continuity_suite_settings .cs_row .cs_status.cs_off { background: #555; }
+#continuity_suite_settings .cs_row .cs_status.cs_bad { background: #b71c1c; }
+#continuity_suite_settings .cs_row .cs_btn { flex: 0 0 auto; width: auto !important; min-width: 0 !important; padding: 2px 6px !important; min-height: 0 !important; font-size: 0.9em; white-space: nowrap !important; }
+#continuity_suite_settings .cs_row .cs_help { flex: 0 0 auto; width: 22px !important; min-width: 22px !important; padding: 2px 0 !important; text-align: center; }
+/* 1.0.7 info icon: the help button is a standard info icon — a
+   lowercase "i" in a circle — instead of a "?". Same button, same
+   pop-up; only the glyph changed. CSS circle (not a font glyph) so it
+   renders identically everywhere. The same .st_info_icon rule is used
+   by AI Chat Helper 2.0.1 and Auto Formatter 1.7.3 for consistency. */
+#continuity_suite_settings .st_info_icon { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; flex: none; border: 1.5px solid currentColor; border-radius: 50%; font-size: 12px; font-weight: 700; line-height: 1; font-style: normal; }
+#continuity_suite_settings .cs_detail { padding: 2px 0 8px 22px; min-width: 0; max-width: 100%; box-sizing: border-box; }
+#continuity_suite_settings .cs_detail .menu_button { margin: 2px 0; }
+/* Grounding detail is a label + select row, not buttons: let it wrap
+   and keep the select inside the column. */
+#cs_detail_grounding .flex-container { flex-wrap: wrap !important; }
+#cs_detail_grounding select { max-width: 100%; min-width: 0; }
+.cs_ver { display: block; opacity: 0.7; padding-top: 4px; }

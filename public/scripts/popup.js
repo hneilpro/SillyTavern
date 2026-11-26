@@ -79,7 +79,8 @@ export const POPUP_RESULT = {
  * @property {string} label - The label text for the input
  * @property {string?} [tooltip=null] - Optional tooltip to be displayed. Default placeholder in input controls, tooltip icon behind the checkbox for those.
  * @property {boolean|string|undefined} [defaultState=false] - The default state when opening the popup (false if not set)
- * @property {('checkbox'|'text'|'textarea'|'number')?} [type='checkbox'] - The type of the input (default is checkbox)
+ * @property {('checkbox'|'text'|'textarea'|'number'|'select')?} [type='checkbox'] - The type of the input (default is checkbox)
+ * @property {(string|{value: string, text: string})[]?} [options=null] - The options for a 'select' input
  * @property {number?} [rows=1] - The number of rows for the input field, if the input is 'textarea'
  * @property {number?} [min] - The minimum value for number inputs
  * @property {number?} [max] - The maximum value for number inputs
@@ -387,6 +388,34 @@ export class Popup {
                 inputElement.rows = input.rows ?? 1;
                 inputElement.placeholder = input.tooltip ?? '';
                 inputElement.disabled = Boolean(input.disabled ?? false);
+                if (input.autoFocus) { inputElement.setAttribute('autofocus', ''); inputElement.tabIndex = 0; }
+                setTitleFromTooltip(inputElement, input.tooltip);
+
+                const labelText = document.createElement('span');
+                labelText.innerText = input.label;
+                labelText.dataset.i18n = input.label;
+
+                label.appendChild(labelText);
+                label.appendChild(inputElement);
+
+                this.inputControls.appendChild(label);
+            } else if (input.type === 'select') {
+                const label = document.createElement('label');
+                label.classList.add('text_label', 'justifyCenter');
+                label.setAttribute('for', input.id);
+
+                const inputElement = document.createElement('select');
+                inputElement.classList.add('text_pole');
+                inputElement.id = input.id;
+                inputElement.disabled = Boolean(input.disabled ?? false);
+                for (const opt of (input.options ?? [])) {
+                    const optionElement = document.createElement('option');
+                    const optValue = typeof opt === 'string' ? opt : String(opt.value ?? opt.text ?? '');
+                    optionElement.value = optValue;
+                    optionElement.textContent = typeof opt === 'string' ? opt : String(opt.text ?? opt.value ?? '');
+                    optionElement.selected = optValue === String(input.defaultState ?? '');
+                    inputElement.appendChild(optionElement);
+                }
                 if (input.autoFocus) { inputElement.setAttribute('autofocus', ''); inputElement.tabIndex = 0; }
                 setTitleFromTooltip(inputElement, input.tooltip);
 
@@ -775,7 +804,7 @@ export class Popup {
             this.inputResults = new Map(this.customInputs.map(input => {
                 /** @type {HTMLInputElement} */
                 const inputControl = this.dlg.querySelector(`#${input.id}`);
-                const value = ['text', 'textarea', 'number'].includes(input.type) ? inputControl.value : inputControl.checked;
+                const value = ['text', 'textarea', 'number', 'select'].includes(input.type) ? inputControl.value : inputControl.checked;
                 return [inputControl.id, value];
             }));
         }
