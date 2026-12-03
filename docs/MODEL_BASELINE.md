@@ -112,3 +112,13 @@ live the same way, and this document is updated in the same commit series.
   first head-to-head.
 - Artemis-31B v1.2 (Gemma 4 base, 32K-context class on this GPU).
 - Cydonia Q5_K_M @32K as a quant control arm.
+
+## Head-to-head results
+
+2026-12-03 — Magidonia-24B v4.3 Q4_K_M (bartowski iMatrix) and a Cydonia Q5_K_M control
+arm were run through this battery under the decision rule above. Magidonia: probe 6.0,
+resistance 1.0 (failed the false key-handover check in both seeds), repetition 4.99,
+recall 3/3 through 64K, blind prose 4.0. Cydonia Q5_K_M tied Q4_K_M on every objective
+metric. Neither challenger met the switch rule, so Cydonia Q4_K_M remains the default
+and this baseline is unchanged. Full report: research notes
+sillytavern-magidonia-headtohead-20261203 (local archive).
