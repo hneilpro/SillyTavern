@@ -1,0 +1,20 @@
+/* Panel Tweaks: third-party (custom) extensions stand out in the
+   Manage Extensions panel — yellow wash, gold border, CUSTOM tag. */
+.extensions_info .extension_block.pt_custom {
+    background-color: rgba(255, 215, 0, 0.16);
+    border-color: #d4af37;
+    box-shadow: inset 3px 0 0 #d4af37;
+}
+
+.extensions_info .extension_block.pt_custom .extension_name::after {
+    content: "CUSTOM";
+    color: #d4af37;
+    font-size: 0.68em;
+    font-weight: bold;
+    letter-spacing: 0.08em;
+    margin-left: 8px;
+    vertical-align: middle;
+    border: 1px solid #d4af37;
+    border-radius: 6px;
+    padding: 1px 5px;
+}

@@ -59,3 +59,14 @@ public/scripts/extensions/third-party
 yarn.lock
 *.code-workspace
 test-results/
+
+# --- Fork hardening (see AGENTS.md): user data & secrets never enter this public repo ---
+/data/
+**/secrets.json
+.env.*
+*.pem
+*.key
+*.kdbx
+id_rsa*
+id_ed25519*
+*.log
