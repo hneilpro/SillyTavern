@@ -99,6 +99,18 @@ its files are deleted from the tree.
 - Disable first; if nothing breaks for a few sessions, delete the folder,
   mark the registry row `removed` with the date, and commit both together.
 
+## Model baseline
+
+- The live model configuration (model, samplers, templates, system prompt,
+  reasoning, context) is a recorded standard: `docs/MODEL_BASELINE.md`.
+- Do not change the live default model or its settings ad hoc. A challenger
+  is adopted only by rerunning the battery in that document verbatim and
+  meeting its decision rule, and the document is updated in the same commit
+  series.
+- Edit app settings only with the server stopped — the app overwrites
+  `settings.json` from memory on shutdown and will silently revert file
+  edits. Re-audit the live config after any restart.
+
 ## Testing habits
 
 - After any change: the app must load to the main screen with no new browser
