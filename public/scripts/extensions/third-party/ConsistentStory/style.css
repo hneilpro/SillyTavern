@@ -1,0 +1,16 @@
+/* Consistent Story — settings block + notes editor, standard ST chrome. */
+.cs_settings .cs_status {
+    opacity: 0.85;
+    font-size: 0.9em;
+    margin: 6px 0;
+}
+
+.cs_editor textarea {
+    font-family: var(--monoFontFamily, monospace);
+    font-size: 0.85em;
+    min-height: 300px;
+}
+
+.cs_editor select {
+    margin-bottom: 8px;
+}

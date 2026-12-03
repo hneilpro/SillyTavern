@@ -29,11 +29,11 @@ installed when the live install runs that branch.
 | Core UI / server fixes | `public/scripts/extensions.js`, `public/scripts/popup.js`, `public/scripts/chats.js`, `src/charx.js`, `src/constants.js`, `src/endpoints/characters.js`, `src/endpoints/users-admin.js`, `src/endpoints/users-private.js` | Behaviour changes inside core flows. | 2025-11-25 | Each hunk should be re-justified at every upstream sync; drop hunks upstream has since fixed. |
 | Tests | `tests/charx-assets.test.js`, `tests/frontend/MessageStyleBlocks.e2e.js` | — | 2025-11-25 | Run before pushing core changes. |
 
+| Consistent Story | In-repo (dedicated) | 1.0.0 | Auto-generated continuity ledger — items/holders, character positions, conditions, relationships, facts, open threads — updated after each settled message by evidence-gated delta ops applied in code. One snapshot per (message, swipe); generation injects the last committed (one-behind) snapshot; swipes select their own snapshot in both directions; edits/deletes truncate and rebuild forward; owner edits are sticky. | enabled | 2026-12-03 | 2026-12-03 | `public/scripts/extensions/third-party/ConsistentStory/` | Spec completed by the owner 2026-12-03 (supersedes the earlier "proposed" placeholder). Pure core carries node tests (`test-story-core.mjs`, 8 passing). UI per the panel standard: settings in the extensions drawer, notes viewer/editor as a large center Popup. Live checks 2026-12-03: server discovers the extension, survives restart; browser-side swipe walk-through is the owner's visual check (see DESIGN.md). |
+
 ## Proposed
 
-| Name | Purpose | Status | Notes |
-|---|---|---|---|
-| Consistent Story (working title) | Story-consistency assistance, building on Continuity Suite. | proposed | Spec not yet complete (owner, 2026-12-03). Do not start building until the spec lands; this row is the placeholder the spec will replace. |
+_None open. New proposals get a row here with the owner's spec summary before any build starts._
 
 ## Removed
 

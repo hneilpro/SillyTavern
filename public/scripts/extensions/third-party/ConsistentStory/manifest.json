@@ -1,0 +1,15 @@
+{
+    "author": "the owner",
+    "css": "style.css",
+    "description": "Auto-generated continuity ledger (items, positions, conditions, relationships, facts, threads) with one snapshot per message per swipe; generation always builds on the last committed state.",
+    "display_name": "Consistent Story",
+    "homePage": "",
+    "hooks": {
+        "activate": "init"
+    },
+    "js": "index.js",
+    "loading_order": 99,
+    "optional": [],
+    "requires": [],
+    "version": "1.0.0"
+}

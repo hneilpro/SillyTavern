@@ -37,6 +37,29 @@ the live install before trusting either.
 4. Re-run the test pass below, then update `ai/NOTES.md` with the new
    upstream version and date.
 
+## UI / panel conventions (owner's standard — do not invent new chrome)
+
+Reuse SillyTavern's existing panels and drawers; never invent a new UI
+surface. The owner's map of the standard layout:
+
+- **Left panel** — AI Response Configuration. This is also where the
+  extensions settings drawer lives: every extension's settings block
+  goes there (`#extensions_settings` / `#extensions_settings2`), built
+  as a standard inline drawer, like every other extension.
+- **Center panel / drawers from the top menu bar** — Connection
+  Profiles, Advanced Formatting, and large popups such as Manage
+  Extensions. Data viewers and editors (anything the user reads or
+  edits at length) open here as a large center Popup with the standard
+  chrome — the Manage Extensions pattern.
+- **Right panel** — Character Management. Extensions do not put UI
+  here unless they are genuinely character-management tools.
+
+Decide the placement for every feature before building, and note the
+choice in the extension's DESIGN.md. After building, do a UI check:
+open the panel in place, confirm it renders inside the standard
+chrome, controls work, and nothing overlaps or breaks the existing
+layout — and record the check in the registry notes.
+
 ## Extensions: lifecycle
 
 Every extension or modification is registered in `docs/EXTENSIONS.md`
