@@ -387,6 +387,42 @@ const fullInput = {
     assert.ok(!empty.sections.includes('Post-history instructions'));
 }
 
+// ---------- requested-but-missing note (v1.4.0) ----------
+{
+    // Checked includes with no data are NAMED in the file, with
+    // the caller's reason when one is supplied — never silently
+    // omitted. Toggles that are OFF are not "missing".
+    const built = buildContextFile({
+        charName: 'Mara Venn',
+        card: {},
+        persona: {},
+        worldEntries: [],
+        ledger: null,
+        summary: '',
+        transcript: selectTranscript(chatFixture, 50),
+        include: { card: true, persona: true, lorebook: true, ledger: true, summary: true, transcript: true, scenario: false },
+        missingReasons: { ledger: 'Consistent Story is disabled — turn it on in Manage Extensions to export its ledger.' },
+    });
+    assert.deepEqual(built.sections, ['Transcript']);
+    assert.deepEqual(built.missing.map(m => m.key), ['card', 'examples', 'persona', 'authorsNote', 'systemPrompt', 'postHistory', 'lorebook', 'ledger', 'summary']);
+    assert.ok(built.markdown.includes('# Requested but not included'));
+    assert.ok(built.markdown.includes('Consistent Story ledger — Consistent Story is disabled'));
+    assert.ok(built.markdown.includes('Story summary — no data in this chat.'));
+    assert.ok(!built.markdown.includes('Scenario —'));
+    // Full data (the rich fixture carries every include): no
+    // missing note at all.
+    const full = buildContextFile({
+        ...fullInput,
+        authorsNote: 'Keep the ferry bell motif in every scene.',
+        examples: '<START>\n{{user}}: Mind the lantern.\n{{char}}: Always do, ferryman.',
+        systemPrompt: 'You are Mara Venn, keeper of Gull Rock.',
+        postHistory: 'Answer in Mara\'s voice only.',
+        include: { card: true, persona: true, lorebook: true, ledger: true, summary: true, transcript: true, authorsNote: true, scenario: true, examples: true, systemPrompt: true, postHistory: true },
+    });
+    assert.deepEqual(full.missing, []);
+    assert.ok(!full.markdown.includes('# Requested but not included'));
+}
+
 // ---------- panel mode + include counting (v1.3.0) ----------
 {
     assert.strictEqual(normalizePanelMode('center'), 'center');

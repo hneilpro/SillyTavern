@@ -281,10 +281,22 @@ export function buildContextFile(input) {
         include = {},
         promptInFile = false,
         promptText = '',
+        missingReasons = {},
     } = input ?? {};
     const on = (key) => include[key] !== false;
     const sections = [];
     const parts = [];
+    // Requested-but-missing (v1.4.0): an include that is ON but has
+    // no data used to vanish from the file without a trace, so the
+    // hosted AI (and the owner) could not tell "not requested" from
+    // "requested but empty". Every such include is now collected
+    // here and named in a closing note in the file itself, with the
+    // caller's reason when one is known (e.g. the owning extension
+    // is disabled) or a plain "no data in this chat" otherwise.
+    const missing = [];
+    const noteMissing = (key, label) => {
+        missing.push({ key, label, reason: String(missingReasons?.[key] ?? '').trim() });
+    };
 
     if (promptInFile && promptText && String(promptText).trim()) {
         parts.push(String(promptText).trim());
@@ -301,6 +313,8 @@ export function buildContextFile(input) {
         if (lines.length) {
             parts.push(`# Character — ${charName}\n\n${lines.join('\n\n')}`);
             sections.push('Character card');
+        } else {
+            noteMissing('card', 'Character card');
         }
     }
 
@@ -313,11 +327,15 @@ export function buildContextFile(input) {
     if (on('scenario') && card.scenario && String(card.scenario).trim()) {
         parts.push(`# Scenario${scenarioFromOverride ? ' (chat override)' : ''}\n\n${String(card.scenario).trim()}`);
         sections.push('Scenario');
+    } else if (on('scenario')) {
+        noteMissing('scenario', 'Scenario');
     }
 
     if (on('examples') && examples && String(examples).trim()) {
         parts.push(`# Example dialogues — ${charName}\n\n${String(examples).trim()}`);
         sections.push('Example dialogues');
+    } else if (on('examples')) {
+        noteMissing('examples', 'Example dialogues');
     }
 
     if (on('persona') && persona && (String(persona.name ?? '').trim() || String(persona.description ?? '').trim())) {
@@ -325,23 +343,34 @@ export function buildContextFile(input) {
         const desc = String(persona.description ?? '').trim();
         parts.push(`# My persona — ${name}${desc ? `\n\n${desc}` : ''}`);
         sections.push('Persona');
+    } else if (on('persona')) {
+        noteMissing('persona', 'Persona');
     }
 
     if (on('authorsNote') && authorsNote && String(authorsNote).trim()) {
         parts.push(`# Author's Note\n\n${String(authorsNote).trim()}`);
         sections.push("Author's Note");
+    } else if (on('authorsNote')) {
+        noteMissing('authorsNote', "Author's Note");
     }
 
     if (on('systemPrompt') && systemPrompt && String(systemPrompt).trim()) {
         parts.push(`# System prompt in effect\n\n${String(systemPrompt).trim()}`);
         sections.push('System prompt');
+    } else if (on('systemPrompt')) {
+        noteMissing('systemPrompt', 'System prompt');
     }
 
     if (on('postHistory') && postHistory && String(postHistory).trim()) {
         parts.push(`# Post-history instructions\n\n${String(postHistory).trim()}`);
         sections.push('Post-history instructions');
+    } else if (on('postHistory')) {
+        noteMissing('postHistory', 'Post-history instructions');
     }
 
+    if (on('lorebook') && !(Array.isArray(worldEntries) && worldEntries.length)) {
+        noteMissing('lorebook', 'Lorebook (world info)');
+    }
     if (on('lorebook') && Array.isArray(worldEntries) && worldEntries.length) {
         const lines = worldEntries.map((entry) => {
             const title = typeof entry.comment === 'string' && entry.comment.trim() ? entry.comment.trim() : null;
@@ -351,6 +380,9 @@ export function buildContextFile(input) {
         sections.push('Lorebook');
     }
 
+    if (on('ledger') && !(ledger && (String(ledger.hot ?? '').trim() || String(ledger.cold ?? '').trim()))) {
+        noteMissing('ledger', 'Consistent Story ledger');
+    }
     if (on('ledger') && ledger && (String(ledger.hot ?? '').trim() || String(ledger.cold ?? '').trim())) {
         const lines = [];
         if (String(ledger.hot ?? '').trim()) lines.push(`## Current state\n\n${String(ledger.hot).trim()}`);
@@ -362,6 +394,8 @@ export function buildContextFile(input) {
     if (on('summary') && summary && String(summary).trim()) {
         parts.push(`# Story summary so far\n\n${String(summary).trim()}`);
         sections.push('Summary');
+    } else if (on('summary')) {
+        noteMissing('summary', 'Story summary');
     }
 
     let messageCount = 0;
@@ -373,8 +407,13 @@ export function buildContextFile(input) {
         sections.push('Transcript');
     }
 
+    if (missing.length) {
+        const lines = missing.map(m => `- ${m.label}${m.reason ? ` — ${m.reason}` : ' — no data in this chat.'}`);
+        parts.push(`# Requested but not included\n\nThe following were requested for this export but are not in this file:\n\n${lines.join('\n')}`);
+    }
+
     const markdown = parts.join('\n\n') + '\n';
-    return { markdown, sections, messageCount, approxTokens: estimateTokens(markdown) };
+    return { markdown, sections, missing, messageCount, approxTokens: estimateTokens(markdown) };
 }
 
 // ---------- panel / wand-menu state (pure) ----------

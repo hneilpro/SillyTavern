@@ -161,94 +161,59 @@
     white-space: nowrap;
 }
 
-/* ---------- left panel (v1.1.0, docked in the UI audit fix) ---------- */
-/* Mirrors Consistent Story's scene panel (.cs_scene_panel, right
-   side) with the anchor flipped to the left: docked flush under
-   the top bar and against the edge like a native drawer,
-   gutter-capped width, max-height stops above the send form,
-   standard chrome vars, display toggled by the .open class only. */
+/* ---------- native left drawer (v1.4.0) ---------- */
+/* The panel is a REAL SillyTavern drawer now: a .drawer in
+   #top-settings-holder whose .drawer-content.fillLeft is opened
+   and closed by core's doNavbarIconClick. ALL geometry, theme
+   and open/close behaviour comes from public/style.css
+   (.drawer-content, .fillLeft, .openDrawer, .maximized) — the
+   same rules #left-nav-panel lives by — so the panel resizes
+   with the window, follows theme changes, and can never overlap
+   another drawer, by construction rather than by approximation.
+   What remains here is only the drawer's INNER layout: a head
+   row and a scrolling body (core gives .fillLeft height:100%
+   with overflow hidden, so the body scrolls itself), the pin
+   control's own styling (core's pin CSS is ID-locked to the
+   three native pins), the maximized two-column include grid,
+   and the dependency note. */
 
-/* Docked side panel (UI audit fix): hangs flush under the top bar
-   and flush against the screen edge, exactly like a native
-   .drawer-content (top: var(--topBarBlockSize), no floating gap),
-   instead of floating 8px off both edges as a rounded card — the
-   floating card read as a modal overlay, unlike every native panel.
-   Width is capped by the gutter beside the chat column
-   ((100dvw - var(--sheldWidth)) / 2, the same math native
-   #movingDivs panels use) so the panel can never cover the chat at
-   desktop widths, with a floor so its form rows stay usable when
-   the owner widens the chat. z-index 3000 matches #left-nav-panel:
-   below #top-bar (3005) so the bar and its drawers always win,
-   below native popups (4000). overscroll-behavior contains wheel
-   chaining so scrolling the panel never scrolls the chat behind. */
 .sh_panel {
-    position: fixed;
-    top: var(--topBarBlockSize);
-    left: 0;
-    width: clamp(280px, calc((100dvw - var(--sheldWidth)) / 2), 360px);
-    max-height: calc(100vh - var(--topBarBlockSize) - var(--bottomFormBlockSize));
-    max-height: calc(100dvh - var(--topBarBlockSize) - var(--bottomFormBlockSize));
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    background-color: var(--SmartThemeBlurTintColor);
-    color: var(--SmartThemeBodyColor);
-    border: 1px solid var(--SmartThemeBorderColor);
-    border-top: none;
-    border-left: none;
-    border-radius: 0 0 10px 0;
-    box-shadow: 0 2px 20px 0 var(--black70a);
-    backdrop-filter: blur(var(--SmartThemeBlurStrength));
-    -webkit-backdrop-filter: blur(var(--SmartThemeBlurStrength));
-    padding: 10px;
-    z-index: 3000;
-    display: none;
+    padding: 0;
     text-align: left;
 }
 
-/* Narrow windows: at <=1000px SillyTavern's own mobile styles make
-   the chat full-width, so there is no gutter to dock into — native
-   drawers simply overlay there, and so does this panel (floating
-   card form returns, clear of the edges). */
-@media screen and (max-width: 1000px) {
-    .sh_panel {
-        top: calc(var(--topBarBlockSize) + 8px);
-        left: 8px;
-        width: min(360px, calc(100dvw - 16px));
-        max-height: calc(100dvh - var(--topBarBlockSize) - var(--bottomFormBlockSize) - 16px);
-        border-top: 1px solid var(--SmartThemeBorderColor);
-        border-left: 1px solid var(--SmartThemeBorderColor);
-        border-radius: 10px;
-    }
-}
-
-.sh_panel.open {
-    display: block;
-}
-
-.sh_panel .sh_panel_head {
+/* Head row: title left, controls right, always visible — the
+   body below it is the only scrolling part. */
+.sh_panel .sh_drawer_head {
     display: flex;
     justify-content: space-between;
     align-items: center;
     gap: 8px;
-    margin-bottom: 6px;
-    /* Sticky: title and close stay reachable however far the
-       panel content is scrolled (the head used to scroll away). */
-    position: sticky;
-    top: -10px;
-    z-index: 1;
-    background-color: var(--SmartThemeBlurTintColor);
-    padding-top: 4px;
-    padding-bottom: 4px;
+    flex: 0 0 auto;
+    padding: 8px 10px 6px;
 }
 
-/* Header controls (v1.3.0 header fix): the NATIVE floating-panel
-   pattern, exactly as the Author's Note panel (#floatingPrompt)
-   does it — title left, and a small control group at the top-right
-   of the SAME row holding plain glyphs styled by upstream's own
-   .floating_panel_maximize / .floating_panel_close classes (20px,
-   50% opacity, full on hover, pointer cursor). No bordered
-   menu_button boxes: those read as pasted-on custom chrome next
-   to every built-in panel. Only the group's flex layout is ours. */
+.sh_panel .sh_scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0 6px 8px;
+}
+
+.sh_panel .sh_body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 2px 2px 4px;
+}
+
+/* Header controls: title left, and a small control group at the
+   top-right of the SAME row holding plain glyphs styled by
+   upstream's own .floating_panel_maximize class (20px, 50%
+   opacity, full on hover, pointer cursor) plus the pin. No
+   bordered menu_button boxes: those read as pasted-on custom
+   chrome next to every built-in panel. */
 .sh_panel .sh_panel_controls {
     display: flex;
     align-items: center;
@@ -262,31 +227,64 @@
     display: flex;
     align-items: center;
     flex: 0 0 auto;
+    cursor: pointer;
 }
 
-.sh_panel .sh_panel_close {
-    flex: 0 0 auto;
-    display: flex;
-    align-items: center;
+/* Pin: core's pin visuals are ID-locked to the native pins
+   (#lm_button_panel_pin_div etc.), so the same pattern is
+   restated here for this drawer's own checkbox — 24px glyph,
+   50% opacity until hover, lock shown while pinned, unlock
+   while not. The input itself is hidden, exactly like core's. */
+.sh_panel .sh_pin_div {
+    font-size: 24px;
+    display: inline;
+    padding: 1px;
+    opacity: 0.5;
+    transition: opacity var(--animation-duration-2x, 0.3s);
 }
 
-/* ---------- center pop-out (v1.3.0) ---------- */
-/* The Author's Note move-to-center pattern: upstream's maximized
-   drawer-content takes width var(--sheldWidth), centered, top at
-   the top bar. Same geometry here for the same panel element, so
-   the chat column itself frames the pop-out. The extra room is
-   used, not just stretched: the include list goes two-column and
-   the template / extra-request fields grow. */
-.sh_panel.maximized {
-    left: 50%;
-    right: auto;
-    transform: translateX(-50%);
-    width: min(var(--sheldWidth), 97dvw);
-    border-left: 1px solid var(--SmartThemeBorderColor);
-    border-radius: 0 0 10px 10px;
-    z-index: 3001;
+.sh_panel .sh_pin_div:hover {
+    opacity: 1;
 }
 
+.sh_panel .sh_panel_pin {
+    display: none;
+}
+
+.sh_panel .sh_panel_pin:checked + .sh_pin_label .checked {
+    display: inline;
+}
+
+.sh_panel .sh_panel_pin:checked + .sh_pin_label .unchecked {
+    display: none;
+}
+
+.sh_panel .sh_panel_pin:not(:checked) + .sh_pin_label .checked {
+    display: none;
+}
+
+.sh_panel .sh_panel_pin:not(:checked) + .sh_pin_label .unchecked {
+    display: inline;
+}
+
+/* Dependency note (v1.4.0): shown under an include whose owning
+   extension is off, with the checkbox itself disabled. Muted and
+   small — it explains, it does not alarm. */
+.sh_settings .sh_dep_note {
+    font-size: 0.85em;
+    opacity: 0.75;
+    margin: -4px 0 2px 28px;
+}
+
+.sh_settings label.sh_dep_off {
+    opacity: 0.55;
+}
+
+/* ---------- center pop-out ---------- */
+/* Core's .maximized class on the .drawer-content supplies the
+   geometry (chat-column width, centered, under the top bar).
+   The extra room is used, not just stretched: the include list
+   goes two-column and the template / extra-request fields grow. */
 .sh_panel.maximized .sh_inc.open .sh_inc_body {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -309,18 +307,7 @@
 }
 
 @media screen and (max-width: 1000px) {
-    .sh_panel.maximized {
-        width: calc(100dvw - 16px);
-    }
-
     .sh_panel.maximized .sh_inc.open .sh_inc_body {
         grid-template-columns: 1fr;
     }
-}
-
-.sh_panel .sh_body {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 2px 2px 4px;
 }

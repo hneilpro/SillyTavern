@@ -581,3 +581,86 @@ and, where marked, pinned by a node test:
   profile load (`getBackgrounds` fetch, core code, immediately
   after the server restart); it did not recur on reload or in the
   export pass, and no Story Handoff errors appeared anywhere.
+
+## v1.4.0 — native drawer migration + dependency-aware includes (2026-12-04)
+
+Owner's question: why was this panel a custom overlay instead of
+SillyTavern's built-in flow, and why did it not resize/lock into
+the theme like the built-ins? Answer, from the code:
+
+- The original reasoning (v1.1.0) was half right: the built-in
+  LEFT drawer (#left-nav-panel) is one specific core panel (AI
+  Response Configuration) whose content and open/pin state belong
+  to core, so a third-party panel cannot live INSIDE it, and the
+  only other ready-made surface (the gallery popup) is a bottom
+  sheet the owner did not want. So the panel was built as a
+  private fixed overlay that COPIED the native gutter formula,
+  theme variables and header styling by hand.
+- What that reasoning missed: core's drawer system is a reusable
+  PATTERN, not that one panel. Any .drawer placed in
+  #top-settings-holder with a .drawer-toggle and a
+  .drawer-content.fillLeft gets core's geometry
+  (width calc((100dvw - var(--sheldWidth) - 2px) / 2), full
+  height, flush left), core's theme, and core's open/close
+  behaviour — and core EXPORTS the toggle handler
+  (doNavbarIconClick, public/script.js) for reuse; RossAscends-
+  mods calls it the same way. Extensions are not limited to the
+  one built-in drawer.
+- v1.4.0 is that migration: #sh_panel is a native .fillLeft
+  drawer. Deleted: the copied geometry, the hand-rolled
+  close-all-other-drawers code, and the body-class
+  MutationObserver that watched for native drawers. Core's
+  doNavbarIconClick closes every other
+  .openDrawer:not(.pinnedOpen) before opening one, so overlap
+  with AI-config / world-info / character drawers is impossible
+  by construction. Pop-out is core's own .inline-drawer-maximize
+  delegated handler toggling .maximized (the v1.3.0 comment
+  claimed it could not be reused because the overlay was not a
+  .drawer-content — true then, and the actual fix was becoming
+  one). A pin checkbox (core's pattern, restated CSS because
+  core's pin styles are ID-locked to the native pins) sets
+  .pinnedOpen, exempting the drawer from the close-all.
+- What the native flow CANNOT do: stack two left surfaces one
+  below the other. .fillLeft drawers are full-height and
+  identically positioned per side, and the toggle logic is
+  one-at-a-time by design — stacking below does not exist
+  upstream. The pin is the native answer to "keep it open".
+- The one deliberate deviation that remains: the Author's Note.
+  It is NOT a drawer in this build — #floatingPrompt is a
+  movable floating panel with its own show/hide module, outside
+  the class system — so core exclusivity never sees it. The
+  owner's confirmed behaviour (note open → open Handoff → note
+  closes, and vice versa) is kept with two small hooks on the
+  note only: opening the drawer clicks the note's own #ANClose;
+  the note showing itself (edge-triggered observer + the
+  #option_toggle_AN click hook) closes the drawer through the
+  native toggle.
+- State: panelOpen/panelMode are now SYNCED FROM the drawer's
+  real classes via a class observer (however it was opened or
+  closed — icon, wand, exclusivity, pin), never the other way
+  round. panelPinned is new and persisted the same way.
+
+Dependency-aware includes (same release, owner's audit ask):
+- Before: the "Consistent Story ledger" include read
+  chatMetadata snapshots without checking whether Consistent
+  Story was enabled — with the extension disabled it silently
+  exported STALE leftover snapshots as current, and with no data
+  the section (like every empty include) was silently omitted
+  from the file; the last-export line and the estimate named
+  only the sections present. The "Story summary" include had
+  the same silent-omission behaviour when Summarize was off.
+- Now: the ledger and summary checkboxes consult their owning
+  extension (findExtension for the app-level disabled list, plus
+  Consistent Story's own enabled setting). Unavailable →
+  checkbox disabled (saved on/off state untouched), label
+  dimmed, and a reason line under it ("Consistent Story is
+  disabled — turn it on in Manage Extensions to export its
+  ledger."). gatherLedger refuses to read snapshots while the
+  dependency is off.
+- The export itself is explicit: buildContextFile collects every
+  checked-but-empty include into a `missing` list and appends a
+  "# Requested but not included" section to the context file
+  naming each with its reason (dependency reason when supplied,
+  else "no data in this chat."). The panel's last-export line
+  and the estimate append "Requested but no data: …" likewise.
+  Core tests pin all of this.

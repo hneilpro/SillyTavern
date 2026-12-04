@@ -1,4 +1,4 @@
-// Consistent Story v1.5.0 — auto-generated continuity ledger for the
+// Consistent Story v1.8.0 — auto-generated continuity ledger for the
 // current chat: who is where, who holds what, conditions, relationships,
 // facts and open threads. See DESIGN.md for the full design and the
 // research behind it. Short version:
@@ -40,7 +40,7 @@
 import { getContext } from '../../../extensions.js';
 import {
     eventSource, event_types, chat_metadata, setExtensionPrompt,
-    generateRaw, saveChatConditional,
+    generateRaw, saveChatConditional, doNavbarIconClick,
 } from '../../../../script.js';
 import { callGenericPopup, POPUP_TYPE } from '../../../popup.js';
 import {
@@ -87,6 +87,7 @@ const defaultSettings = {
     sceneEnabled: true,    // track outfits + scene objects; show the panel
     sceneInject: true,     // add the compact "Right now" line to the hot tier
     scenePanelOpen: false, // panel visibility, persisted across reloads
+    scenePanelPinned: false, // native drawer pin (v1.8.0): exempt from core's drawer close-all
 };
 
 function settings() {
@@ -1089,11 +1090,54 @@ function refreshScenePanel() {
     }
 }
 
+// ---------- native right drawer (v1.8.0) ----------
+// The scene panel is a REAL SillyTavern drawer now, for the same
+// reason Story Handoff's panel is (see its v1.4.0 note): core's
+// drawer system is a reusable pattern — a .drawer in
+// #top-settings-holder with a .drawer-content.fillRight, toggled
+// by core's exported doNavbarIconClick — not a single core-owned
+// panel. Migrating in gives the panel core's geometry (the exact
+// right-gutter formula the custom overlay had copied by hand),
+// theme, full-height sizing that resizes with the window, and
+// one-at-a-time exclusivity against every other drawer, instead
+// of a private fixed overlay approximating all four. Stacking
+// below another right-side surface does not exist in the native
+// flow (fillRight drawers are full-height and identically
+// positioned, and the toggle closes the others first); the pin
+// below is the native "keep it open" answer. The drawer's inner
+// structure (head / body / meta footer) and all scene rendering
+// are unchanged — only the shell moved.
 function setScenePanelOpen(open) {
-    settings().scenePanelOpen = open;
-    getContext().saveSettingsDebounced();
+    const target = !!open && sceneFeatureOn();
     const panel = document.getElementById('cs_scene_panel');
-    if (panel) panel.classList.toggle('open', open);
+    const toggle = document.querySelector('#cs_drawer .drawer-toggle');
+    if (!panel || !toggle) {
+        // Drawer not built (feature was off at build time): fall
+        // back to recording the state; buildSceneDrawer restores.
+        settings().scenePanelOpen = target;
+        getContext().saveSettingsDebounced();
+        syncPanelToggleLabels();
+        return;
+    }
+    if (target === panel.classList.contains('openDrawer')) {
+        syncScenePanelStateFromDrawer();
+        return;
+    }
+    doNavbarIconClick.call(toggle);
+}
+
+// State sync: however the drawer was opened or closed — its
+// top-bar icon, the wand entry, the settings button, another
+// drawer's exclusivity — the persisted setting and both toggle
+// labels follow the drawer's real class state.
+function syncScenePanelStateFromDrawer() {
+    const panel = document.getElementById('cs_scene_panel');
+    if (!panel) return;
+    const open = panel.classList.contains('openDrawer');
+    if (open !== !!settings().scenePanelOpen) {
+        settings().scenePanelOpen = open;
+        getContext().saveSettingsDebounced();
+    }
     if (open) refreshScenePanel();
     syncPanelToggleLabels();
 }
@@ -1108,34 +1152,79 @@ function syncPanelToggleLabels() {
     if (btn) btn.textContent = open ? 'Hide scene panel' : 'Show scene panel';
 }
 
-function buildScenePanel() {
-    if (document.getElementById('cs_scene_panel')) return;
-    const panel = document.createElement('div');
-    panel.id = 'cs_scene_panel';
-    panel.classList.add('cs_scene_panel');
+function buildScenePanel(attempt = 0) {
+    if (document.getElementById('cs_drawer')) return;
+    if (!sceneFeatureOn()) return; // syncWandMenuItem builds it when the feature turns on
+    const holder = document.getElementById('top-settings-holder');
+    if (!holder) {
+        if (attempt < 10) setTimeout(() => buildScenePanel(attempt + 1), 500);
+        return;
+    }
+    const drawer = document.createElement('div');
+    drawer.classList.add('drawer');
+    drawer.id = 'cs_drawer';
     // Static chrome only — no story text ever enters via innerHTML.
-    panel.innerHTML = `
-        <div class="cs_panel_head">
-            <b>Scene right now</b>
-            <span class="cs_panel_btns">
-                <button class="menu_button cs_panel_edit">Edit notes</button>
-                <div class="fa-fw fa-solid fa-circle-xmark floating_panel_close cs_panel_close" title="Close scene panel"></div>
-            </span>
+    drawer.innerHTML = `
+        <div class="drawer-toggle drawer-header">
+            <div id="csDrawerIcon" class="drawer-icon fa-solid fa-clapperboard fa-fw closedIcon" title="Scene right now (Consistent Story)"></div>
         </div>
-        <div class="cs_panel_body"></div>
-        <div class="cs_panel_meta"></div>`;
-    document.body.appendChild(panel);
+        <div id="cs_scene_panel" class="drawer-content fillRight closedDrawer cs_scene_panel">
+            <div class="cs_panel_head">
+                <b>Scene right now</b>
+                <span class="cs_panel_btns">
+                    <button class="menu_button cs_panel_edit">Edit notes</button>
+                    <span class="cs_pin_div" title="Locked = Scene panel will stay open">
+                        <input type="checkbox" class="cs_panel_pin" ${settings().scenePanelPinned ? 'checked' : ''}>
+                        <label class="cs_pin_label">
+                            <span class="unchecked fa-solid fa-unlock right_menu_button"></span>
+                            <span class="checked fa-solid fa-lock right_menu_button"></span>
+                        </label>
+                    </span>
+                    <span class="fa-fw fa-solid fa-circle-xmark floating_panel_close cs_panel_close" title="Close scene panel"></span>
+                </span>
+            </div>
+            <div class="cs_scroll">
+                <div class="cs_panel_body"></div>
+                <div class="cs_panel_meta"></div>
+            </div>
+        </div>`;
+    holder.appendChild(drawer);
+    const panel = drawer.querySelector('#cs_scene_panel');
+    const toggle = drawer.querySelector('.drawer-toggle');
+    // Core binds .drawer-toggle clicks once at startup, before
+    // this element exists, so the drawer wires its own toggle to
+    // the SAME core handler (this = the toggle element).
+    toggle.addEventListener('click', () => doNavbarIconClick.call(toggle));
     panel.querySelector('.cs_panel_close').addEventListener('click', () => setScenePanelOpen(false));
     panel.querySelector('.cs_panel_edit').addEventListener('click', () => openNotesEditor());
-    // The panel never opens itself (owner requirement): it appears
-    // only when the owner toggles it, and its open/closed state
-    // persists in the settings across messages and reloads — a
-    // panel left open is restored open here; one left closed stays
-    // closed. Scene data keeps updating in the background either
-    // way (refreshInjection re-renders the panel), so whenever it
-    // is opened it is already current. If the feature is off, the
-    // persisted state is not restored (syncWandMenuItem closes it).
-    if (settings().scenePanelOpen && sceneFeatureOn()) panel.classList.add('open');
+    // Pin: the native pattern — .pinnedOpen on the drawer exempts
+    // it from core's close-all, .drawerPinnedOpen on the icon
+    // exempts the icon reset. Unpinning while another drawer is
+    // open closes this one, exactly like core's own pin handler.
+    const pinBox = panel.querySelector('.cs_panel_pin');
+    pinBox.addEventListener('click', () => {
+        const pinned = pinBox.checked;
+        settings().scenePanelPinned = pinned;
+        getContext().saveSettingsDebounced();
+        panel.classList.toggle('pinnedOpen', pinned);
+        drawer.querySelector('#csDrawerIcon').classList.toggle('drawerPinnedOpen', pinned);
+        if (!pinned && panel.classList.contains('openDrawer')
+            && document.querySelectorAll('.drawer-content.openDrawer').length > 1) {
+            doNavbarIconClick.call(toggle);
+        }
+    });
+    if (settings().scenePanelPinned) {
+        panel.classList.add('pinnedOpen');
+        drawer.querySelector('#csDrawerIcon').classList.add('drawerPinnedOpen');
+    }
+    new MutationObserver(() => syncScenePanelStateFromDrawer()).observe(panel, { attributes: true, attributeFilter: ['class'] });
+    // The drawer exists only while the scene feature is on
+    // (syncWandMenuItem removes the whole drawer otherwise), and
+    // it never opens itself beyond the persisted state: left
+    // open, it is restored open here; left closed, it stays.
+    if (settings().scenePanelOpen && sceneFeatureOn()) {
+        doNavbarIconClick.call(toggle);
+    }
     refreshScenePanel();
 }
 
@@ -1164,21 +1253,23 @@ function sceneFeatureOn() {
     return !!settings().enabled && !!settings().sceneEnabled;
 }
 
-// The wand entry and the drawer button exist ONLY while the scene
-// feature is on (owner requirement): turning Consistent Story or
-// scene tracking off removes the entry, hides the button, and
-// closes the panel if it is open; turning them back on restores
-// both toggles.
+// The wand entry, the drawer button and the native drawer itself
+// exist ONLY while the scene feature is on (owner requirement):
+// turning Consistent Story or scene tracking off removes the
+// entry, hides the button, closes the drawer if it is open and
+// removes it from the top bar; turning them back on restores all
+// three (buildScenePanel re-applies the persisted open state).
 function syncWandMenuItem() {
     if (!sceneFeatureOn()) {
         document.getElementById('cs_wand_scene')?.remove();
         const row = document.getElementById('cs_panel_btn_row');
         if (row) row.style.display = 'none';
         if (settings().scenePanelOpen) setScenePanelOpen(false);
-        document.getElementById('cs_scene_panel')?.classList.remove('open');
+        document.getElementById('cs_drawer')?.remove();
         return;
     }
     buildWandMenuItem();
+    buildScenePanel();
     const row = document.getElementById('cs_panel_btn_row');
     if (row) row.style.display = '';
     syncPanelToggleLabels();

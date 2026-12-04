@@ -137,84 +137,26 @@
 }
 
 /* ---------- scene panel (v1.5.0) ---------- */
-/* A compact overlay anchored to the right edge, surfaced in the
-   standard drawer chrome vars (blur tint, border, radius) — the
-   same surface language as .drawer-content. It stops above the
-   send form (bottomFormBlockSize) so it never covers the chat
-   input, and caps its width on narrow windows. z-index matches
-   the fillRight drawers (3000): it sits above the chat, below
-   popups. */
+/* ---------- native right drawer (v1.8.0) ---------- */
+/* The scene panel is a REAL SillyTavern drawer now: a .drawer in
+   #top-settings-holder whose .drawer-content.fillRight is opened
+   and closed by core's doNavbarIconClick. ALL geometry, theme
+   and open/close behaviour comes from public/style.css
+   (.drawer-content, .fillRight, .openDrawer) — the same rules
+   #right-nav-panel lives by — so the panel resizes with the
+   window, follows theme changes, and can never overlap another
+   drawer, by construction. What remains here is only the inner
+   layout: core gives .fillRight height:100% with overflow
+   hidden, so the body scrolls itself under a fixed head row.
+   (The custom fixed overlay this replaces — gutter-width clamp,
+   top-bar offset, mobile floating-card fallbacks, a 700px
+   z-index tiebreak against Story Handoff — is gone entirely;
+   the native flow made every one of those approximations
+   unnecessary.) */
 
-/* Docked side panel (UI audit fix): hangs flush under the top bar
-   and flush against the screen edge, exactly like a native
-   .drawer-content (top: var(--topBarBlockSize), no floating gap),
-   instead of floating 8px off both edges as a rounded card — the
-   floating card read as a modal overlay, unlike every native panel.
-   Width is capped by the gutter beside the chat column
-   ((100dvw - var(--sheldWidth)) / 2, the same math native
-   #movingDivs panels use) so the panel can never cover the chat at
-   desktop widths, with a floor so its rows stay usable when the
-   owner widens the chat. z-index 3000 matches #left-nav-panel:
-   below #top-bar (3005) so the bar and its drawers always win,
-   below native popups (4000). overscroll-behavior contains wheel
-   chaining so scrolling the panel never scrolls the chat behind. */
 .cs_scene_panel {
-    position: fixed;
-    top: var(--topBarBlockSize);
-    right: 0;
-    width: clamp(260px, calc((100dvw - var(--sheldWidth)) / 2), 330px);
-    max-height: calc(100vh - var(--topBarBlockSize) - var(--bottomFormBlockSize));
-    max-height: calc(100dvh - var(--topBarBlockSize) - var(--bottomFormBlockSize));
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    background-color: var(--SmartThemeBlurTintColor);
-    color: var(--SmartThemeBodyColor);
-    border: 1px solid var(--SmartThemeBorderColor);
-    border-top: none;
-    border-right: none;
-    border-radius: 0 0 0 10px;
-    box-shadow: 0 2px 20px 0 var(--black70a);
-    backdrop-filter: blur(var(--SmartThemeBlurStrength));
-    -webkit-backdrop-filter: blur(var(--SmartThemeBlurStrength));
-    padding: 10px;
-    z-index: 3000;
-    display: none;
+    padding: 0;
     text-align: left;
-}
-
-/* Narrow windows: at <=1000px SillyTavern's own mobile styles make
-   the chat full-width, so there is no gutter to dock into — native
-   drawers simply overlay there, and so do these panels (floating
-   card form returns, clear of the edges). At <=700px, when both
-   panels are open and must overlap, the scene panel raises its
-   z-index above Story Handoff so it stays reachable. */
-@media screen and (max-width: 1000px) {
-    .cs_scene_panel {
-        top: calc(var(--topBarBlockSize) + 8px);
-        right: 8px;
-        width: min(330px, calc(100dvw - 16px));
-        max-height: calc(100dvh - var(--topBarBlockSize) - var(--bottomFormBlockSize) - 16px);
-        border-top: 1px solid var(--SmartThemeBorderColor);
-        border-right: 1px solid var(--SmartThemeBorderColor);
-        border-radius: 10px;
-    }
-}
-
-@media screen and (max-width: 700px) {
-    /* Both panels open at this width must overlap horizontally.
-       The scene panel paints above Story Handoff (3001 vs 3000,
-       still below #top-bar at 3005) so its header and close stay
-       reachable. Bottom-anchoring was tried and removed: this app
-       sizes html/body for its own absolute layout, so a
-       bottom-anchored fixed element renders off the top of the
-       viewport — every native panel top-anchors, and so does this. */
-    .cs_scene_panel {
-        z-index: 3001;
-    }
-}
-
-.cs_scene_panel.open {
-    display: block;
 }
 
 .cs_scene_panel .cs_panel_head {
@@ -222,15 +164,8 @@
     justify-content: space-between;
     align-items: center;
     gap: 8px;
-    margin-bottom: 2px;
-    /* Sticky: title and close stay reachable however far the
-       panel content is scrolled (the head used to scroll away). */
-    position: sticky;
-    top: -10px;
-    z-index: 1;
-    background-color: var(--SmartThemeBlurTintColor);
-    padding-top: 4px;
-    padding-bottom: 4px;
+    flex: 0 0 auto;
+    padding: 8px 10px 6px;
 }
 
 .cs_scene_panel .cs_panel_head b {
@@ -252,20 +187,60 @@
     padding: 2px 8px;
 }
 
-/* Close is the NATIVE floating-panel close (v1.7.0 header fix):
-   the same fa-circle-xmark glyph with upstream's own
-   .floating_panel_close styling (20px, 50% opacity, full on
-   hover) that the Author's Note panel uses — no custom round
-   button chrome, so the header row reads as built-in. The class
-   comes from upstream style.css; only its flex alignment in the
-   header row is set here. */
+.cs_scene_panel .cs_scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0 10px 8px;
+}
+
+/* Close is the NATIVE floating-panel close: the same
+   fa-circle-xmark glyph with upstream's own .floating_panel_close
+   styling (20px, 50% opacity, full on hover) that the Author's
+   Note panel uses — no custom round button chrome, so the header
+   row reads as built-in. */
 .cs_scene_panel .cs_panel_close {
     flex: 0 0 auto;
     display: flex;
     align-items: center;
 }
 
-/* Snapshot provenance is a footer, under a hairline — not content. */
+/* Pin: core's pin visuals are ID-locked to the native pins, so
+   the same pattern is restated here — 24px glyph, 50% opacity
+   until hover, lock while pinned, unlock while not. */
+.cs_scene_panel .cs_pin_div {
+    font-size: 24px;
+    display: inline;
+    padding: 1px;
+    opacity: 0.5;
+    transition: opacity var(--animation-duration-2x, 0.3s);
+}
+
+.cs_scene_panel .cs_pin_div:hover {
+    opacity: 1;
+}
+
+.cs_scene_panel .cs_panel_pin {
+    display: none;
+}
+
+.cs_scene_panel .cs_panel_pin:checked + .cs_pin_label .checked {
+    display: inline;
+}
+
+.cs_scene_panel .cs_panel_pin:checked + .cs_pin_label .unchecked {
+    display: none;
+}
+
+.cs_scene_panel .cs_panel_pin:not(:checked) + .cs_pin_label .checked {
+    display: none;
+}
+
+.cs_scene_panel .cs_panel_pin:not(:checked) + .cs_pin_label .unchecked {
+    display: inline;
+}
+
 .cs_scene_panel .cs_panel_meta {
     opacity: 0.6;
     font-size: 0.78em;

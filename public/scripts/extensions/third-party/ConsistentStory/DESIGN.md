@@ -788,3 +788,37 @@ planExtractionBatches.
 - Live checks: server discovery of the extension, restart survival,
   and the state-machine paths exercised against the real event wiring
   are recorded in the registry row's notes.
+
+## v1.8.0 — scene panel migrated to a native right drawer (2026-12-04)
+
+Same owner question and same answer as Story Handoff v1.4.0: the
+scene panel was a private fixed overlay that copied the native
+right-gutter formula, top-bar offset and drawer chrome by hand
+(including a mobile floating-card fallback and a 700px z-index
+tiebreak against Story Handoff). Core's drawer system is a
+reusable pattern — a .drawer in #top-settings-holder with a
+.drawer-content.fillRight, toggled by core's exported
+doNavbarIconClick — so v1.8.0 migrates the panel into it:
+
+- Geometry, theme, full-height sizing and resize behaviour are
+  core's (.drawer-content / .fillRight / .openDrawer in
+  public/style.css), identical to #right-nav-panel. Exclusivity
+  is core's: opening any other drawer closes this one and vice
+  versa; overlap is impossible by construction. Stacking below
+  another right-side surface does not exist in the native flow
+  (full-height, identically positioned, one-at-a-time by
+  design); a pin checkbox (.pinnedOpen, core's pattern) is the
+  native "keep it open" answer and is persisted
+  (scenePanelPinned).
+- The custom overlay CSS (gutter clamp, top-bar offset, mobile
+  card form, z-index tiebreak) is deleted; only the inner layout
+  remains (fixed head row, self-scrolling body, meta footer).
+- scenePanelOpen is synced FROM the drawer's real class state
+  via a class observer; the wand entry, the settings-block
+  button and the top-bar icon all drive the same native toggle.
+- Feature-off behaviour unchanged in effect, stronger in form:
+  with Consistent Story or scene tracking off, the wand entry
+  and button hide as before AND the whole .drawer is removed
+  from the top bar (a native drawer has no disabled state);
+  turning the feature back on rebuilds it and restores the
+  persisted open state.
