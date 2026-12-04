@@ -381,6 +381,122 @@ Screenshots viewed: cs-v140-drawer.png (drawer unchanged from
 v1.3.0, status line live), cs-v140-editor.png (editor on the base
 snapshot, reconstructed ledger).
 
+## v1.5.0 — scene state: outfits, scene objects, scene panel, swipe isolation (2026-12-03)
+
+From the owner's live complaint: mid-roleplay he asked what the
+character was currently wearing and the model could not answer —
+nothing tracked it. And his follow-up: a quick at-a-glance scene
+view, on the right side, that follows swipes.
+
+- **Ledger.** Two additions, evidence-gated like every op:
+  `set_outfit {entity, outfit}` sets a character's current outfit
+  (a new `outfit` field on the character record), and `set_scene`
+  gains `objects`: the FULL current list of notable physical
+  objects in the scene, replaced wholesale like `present`. The
+  extraction prompt asks for them only while scene tracking is on
+  (a "Scene state" settings section: Track scene state / Add the
+  "Right now" line, both default on); when it is off,
+  `filterSceneOps` strips scene ops from model replies before
+  validation, so the toggle means what it says. Stored deltas from
+  when it was on are untouched.
+- **Injection.** `renderSceneLine` distils the state into ONE
+  compact line ("Right now in <location>, <time> — <name> is
+  wearing <outfit> (at <elsewhere>); …; in the scene: <objects>.")
+  built only from ledger strings verbatim. With scene injection on
+  it is unshifted as the FIRST hot-tier line — current-moment state
+  is what the model most needs, and truncation drops from the end —
+  word-clipped to the hot cap if it alone would exceed it. It
+  counts against the owner's hot budget like everything else.
+- **Scene panel.** A compact right-side overlay in the standard
+  drawer chrome vars (blur tint, border, radius — the
+  `.drawer-content` surface language), top-anchored below the top
+  bar, stopping above the send form, 330px wide (viewport-capped).
+  Placement: the fork panel standard reserves the right nav panel
+  for Character Management and upstream drawers are top-anchored,
+  so a fixed overlay toggled from the wand menu is the least
+  invasive right-side surface; the owner explicitly asked for the
+  right side for this view. It renders the SAME committed snapshot
+  `refreshInjection()` injects, refreshed from that one funnel, so
+  the panel can never disagree with the prompt; its meta line
+  names the snapshot and flags "catching up" / "last extraction
+  failed" when the tail is ahead of it. All story text is written
+  with `textContent` — ledger strings are displayed, never parsed
+  as HTML. Characters show outfit / elsewhere-location / held
+  items; the scene line lists objects plus loose dropped items.
+- **Opening rule (owner's exact words).** The panel opens ONLY
+  from the wand (extensions) menu — a "Scene panel" entry beside
+  Token Counter / Show Gallery, following the built-in
+  `#extensionsMenu` item pattern. No auto-open: it starts closed
+  on every load (an earlier draft restored the persisted
+  open-state and carried a second opener button in the drawer
+  block; both were removed in the ship pass — the drawer now
+  carries only a hint line saying where the panel opens from).
+  The wand entry exists ONLY while the extension is enabled:
+  `syncWandMenuItem()` removes it (and closes the panel if open)
+  the moment Enabled is unchecked, and restores it on re-enable.
+- **Swipe isolation (owner-verified requirement).** `swipe` joins
+  `continue`/`regenerate` in the GENERATION_STARTED tail
+  exclusion: a replacement variant is generated from the snapshot
+  BEFORE its message — identical for every swipe — never from the
+  variant being replaced. Plus `pruneDeadSwipes`: snapshots keyed
+  by swipe slots that no longer exist (a deleted swipe shrinks the
+  swipes array) are pruned on chain validation even when the
+  selected path is consistent, so a recycled slot id can never
+  resurrect a thrown-away variant's facts as a new variant's base
+  (owner-edited dead-slot snapshots are kept, flagged stale, per
+  the stickiness rule).
+
+Live verification 2026-12-03 (headless Edge over CDP against the
+live server, fresh profiles, no restart; server served v1.5.0
+including the ship-pass fixes): zero console errors throughout.
+On crafted throwaway chats on the stock Assistant card (deleted
+afterwards with their auto-backups, disk-verified): a real
+extraction committed Msg 2 with the outfit + held item applied;
+the hot slot's first content line was the scene line ("Right now
+in old observatory, dusk — Mara Venn is wearing crimson velvet
+dress…; in the scene: oak chart table, green-shaded lamp, star
+charts."), 387 chars total against the 2000 cap. The wand menu
+listed "Scene panel" between Token Counter and Copy prompt;
+clicking it opened the panel showing location/time, the outfit,
+the elsewhere location, the held item and the scene objects; the
+left extensions drawer and the panel were open simultaneously
+with no overlap (drawer right edge left of panel left edge).
+Swipe proof: the captured generation request for a fresh swipe
+contained the pre-tail ledger (observatory + objects) and did NOT
+contain the replaced variant's outfit, its held item, or its
+message text; after the new variant settled and extracted, the
+panel showed swipe 1's state, and swiping back restored swipe 0's
+crimson dress exactly. Recycled-slot proof: a crafted chat with a
+lingering snapshot for a deleted swipe slot (state carrying a
+brass sextant + oilskin outfit found nowhere else) had that
+snapshot pruned on load, and its facts were absent from the hot
+slot. Empty state ("No scene notes yet…"), a floor-length outfit
+with six scene objects (wraps cleanly, no overflow), the disable
+test (wand entry removed + panel closed; re-enable restored the
+entry), and half-window geometry (900×800: panel on-screen, no
+overlap with the send form) all verified. Screenshots viewed:
+cs-scene-panel-drawer.png, cs-scene-panel-wand.png,
+cs-scene-panel-open-a.png, cs-scene-panel-both-open.png,
+cs-scene-panel-panel-b.png, cs-scene-panel-back-a.png,
+cs-scene-panel-empty.png, cs-scene-panel-long-clip.png,
+cs-scene-panel-half.png.
+
+Harsh critique of those screenshots, and what changed in the same
+pass: (1) the empty-state panel kept an empty meta line's 6px gap
+above the text — fixed with a `:empty` rule hiding the meta row,
+and the meta opacity raised 0.8 → 0.9 (it read dim against the
+blur tint); (2) wrapped outfit lines sat flush under the
+character's name with tight leading — body line-height set to
+1.35 and character-row spacing widened; re-shot after the fix,
+no breakage. Noted, not code defects: the extractor's outfit
+strings are the model's own wording (one swipe variant's outfit
+came back as a junk "not specified, but visible…" sentence the
+model produced for an outfit-less reply — an extraction-quality
+observation for a future prompt-tightening pass, the evidence
+gate cannot reject a quote the message arguably supports); the
+panel intentionally covers the right edge of the chat while open
+(it is a toggle overlay, and it closes from the same wand entry).
+
 ## Long-story design target (owner addendum, 2026-12-03)
 
 Stories are assumed to get LONG — hundreds to thousands of messages,
@@ -407,6 +523,10 @@ events, so the design targets unbounded story length:
   extension's settings live.
 - Notes viewer/editor: a large center Popup — the same chrome as
   Manage Extensions. No new panels or drawers invented.
+- Scene panel (v1.5.0, owner's explicit ask, overriding the
+  right-panel reservation for this view only): a compact right-side
+  overlay in the standard chrome vars, opened only from the wand
+  menu. See the v1.5.0 section.
 
 ## Testing
 
@@ -422,6 +542,12 @@ events, so the design targets unbounded story length:
   losslessness, batch planning, cold-tier compaction and relevance
   ordering). 37 passing at v1.4.0; the v1.4.0 tests fail against the
   v1.3.0 core (the storage/compaction exports do not exist there).
+  47 passing at v1.5.0, adding: set_outfit/set_scene-objects apply
+  + validation, per-swipe scene-state isolation (two swipes, two
+  outfits, switching restores each exactly), scene state identical
+  through delta+checkpoint reconstruction, renderSceneLine /
+  panelSceneView shaping, and pruneDeadSwipes (recycled slots
+  removed, live slots kept, owner-edited kept stale).
 - Live checks: server discovery of the extension, restart survival,
   and the state-machine paths exercised against the real event wiring
   are recorded in the registry row's notes.

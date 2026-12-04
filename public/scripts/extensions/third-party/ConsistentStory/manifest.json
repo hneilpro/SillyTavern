@@ -1,7 +1,7 @@
 {
     "author": "the owner",
     "css": "style.css",
-    "description": "Auto-generated continuity ledger (items, positions, conditions, relationships, facts, threads) with one snapshot per message per swipe; generation injects the last committed state through owner-configurable per-tier injection controls (position, depth, role, WI scan, size budget).",
+    "description": "Auto-generated continuity ledger (items, positions, outfits, scene objects, conditions, relationships, facts, threads) with one snapshot per message per swipe; generation injects the last committed state through owner-configurable per-tier injection controls (position, depth, role, WI scan, size budget), plus a compact current-scene line and a right-side scene panel.",
     "display_name": "Consistent Story",
     "homePage": "",
     "hooks": {
@@ -11,5 +11,5 @@
     "loading_order": 99,
     "optional": [],
     "requires": [],
-    "version": "1.4.0"
+    "version": "1.5.0"
 }

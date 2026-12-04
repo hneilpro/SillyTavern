@@ -1,4 +1,4 @@
-// Consistent Story v1.4.0 — auto-generated continuity ledger for the
+// Consistent Story v1.5.0 — auto-generated continuity ledger for the
 // current chat: who is where, who holds what, conditions, relationships,
 // facts and open threads. See DESIGN.md for the full design and the
 // research behind it. Short version:
@@ -21,6 +21,19 @@
 //    one call per message.
 //  - Snapshots live in chat_metadata (index of record) and are mirrored
 //    into message.extra / swipe_info[swipeId].extra when present.
+//  - Scene state (v1.5.0): the ledger also tracks each character's
+//    current outfit and the scene's notable objects, evidence-gated
+//    like everything else. A compact "Right now" line rides the hot
+//    injection tier, and a right-side scene panel shows the current
+//    snapshot at a glance (outfits, locations, items in the room).
+//  - Swipe isolation (v1.5.0, owner-verified): while the tail message
+//    is being (re)written — swipe, regenerate, continue — its own
+//    snapshot is excluded from injection, so a replacement variant
+//    is generated from the state BEFORE that message, identical for
+//    every swipe; and snapshots of deleted swipe slots are pruned,
+//    so a recycled slot id can never resurrect a thrown-away
+//    variant's facts. Proven by prompt capture on the live install
+//    (see DESIGN.md).
 //  - Edits/deletes/swipes are caught by a content-hash scan: the first
 //    divergent message truncates the chain and re-extraction runs
 //    forward from there. Owner-edited snapshots are sticky.
@@ -35,9 +48,9 @@ import {
     firstMismatchIndex, truncateFrom, SNAPSHOT_VERSION,
     sortedSnapshotKeys, baseSnapshotKey, stepSnapshotKey,
     canStepSnapshot, snapshotLabel, stripUnsupportedSamplers,
-    parseDeltaResponse, pruneBeyondLength, helpIconHtml,
+    parseDeltaResponse, pruneBeyondLength, pruneDeadSwipes, helpIconHtml,
     reconstructState, migrateSnapshotIndex, descendantKeys,
-    planExtractionBatches, CHECKPOINT_INTERVAL, isCheckpointDepth,
+    planExtractionBatches, panelSceneView, locationPhrase, CHECKPOINT_INTERVAL, isCheckpointDepth,
 } from './story-core.js';
 
 const MODULE = 'consistent_story';
@@ -70,6 +83,10 @@ const defaultSettings = {
     // extraction
     extractResponseLength: 1200,  // was hard-coded 600 (audit B6)
     extractAttempts: 2,           // attempt 2+ = repair prompt
+    // scene state (v1.5.0)
+    sceneEnabled: true,    // track outfits + scene objects; show the panel
+    sceneInject: true,     // add the compact "Right now" line to the hot tier
+    scenePanelOpen: false, // panel visibility, persisted across reloads
 };
 
 function settings() {
@@ -122,10 +139,12 @@ function chat() {
 }
 
 // True between GENERATION_STARTED and GENERATION_ENDED for a
-// Continue / regenerate-in-place: the tail message is the one being
-// (re)generated, so its own snapshot must not be injected into it
-// (audit B5). Normal sends keep the tail — it is settled, and the
-// NEXT message is the one being generated.
+// generation that (re)writes the tail message (Continue /
+// regenerate / swipe): the tail's own snapshot must not be
+// injected into its own replacement (audit B5; swipe added
+// v1.5.0 for the owner's swipe-isolation requirement). Normal
+// sends keep the tail — it is settled, and the NEXT message is
+// the one being generated.
 let excludeTailForGeneration = false;
 
 // What refreshInjection last wrote, for the status line (audit G9).
@@ -180,9 +199,13 @@ function refreshInjection() {
         setExtensionPrompt(INJECT_COLD, '', s.coldPosition, s.coldDepth, s.coldScan, s.coldRole);
         lastInjection = { key: null, chars: 0 };
         updateStatusLine();
+        refreshScenePanel();
         return;
     }
-    const { hot, cold } = renderState(found.state, { hotCap: s.hotMaxChars, coldCap: s.coldMaxChars });
+    const { hot, cold } = renderState(found.state, {
+        hotCap: s.hotMaxChars, coldCap: s.coldMaxChars,
+        sceneLine: s.sceneEnabled && s.sceneInject,
+    });
     const header = '[Story state — authoritative continuity ledger. If the reply would contradict it, follow the ledger.]';
     const hotText = hot ? `${header}\n${hot}` : '';
     const coldText = cold ? `[Established facts]\n${cold}` : '';
@@ -190,6 +213,7 @@ function refreshInjection() {
     setExtensionPrompt(INJECT_COLD, coldText, s.coldPosition, s.coldDepth, s.coldScan, s.coldRole);
     lastInjection = { key: found.key, chars: hotText.length + coldText.length };
     updateStatusLine();
+    refreshScenePanel();
 }
 
 // ---------- extraction ----------
@@ -200,13 +224,22 @@ function refreshInjection() {
 const EXTRACTION_RULES = [
     'You maintain a story continuity ledger. Given the CURRENT LEDGER and ONE new message, output ONLY the changes the message makes, as delta ops.',
     'Rules: every op needs "evidence": a verbatim quote copied exactly from the message. Only record durable facts: scene location/time, who is present, character locations, conditions/injuries, who holds which item, item state changes, relationship changes, hard facts, and plot threads opened or resolved. No style, no dialogue summaries, no guesses. If nothing durable changed, return {"ops": []}.',
-    'Op shapes: set_scene {location?, time?, present?[]}; move {entity, to}; set_condition {entity, condition}; set_relationship {entity, with, text}; give_item {item, holder}; drop_item {item, location?}; set_item_status {item, status: intact|damaged|lost|gone}; add_fact {text}; resolve_fact {id or text}; add_thread {text}; resolve_thread {id or text}.',
+    'Op shapes: set_scene {location?, time?, present?[], objects?[]}; move {entity, to}; set_outfit {entity, outfit}; set_condition {entity, condition}; set_relationship {entity, with, text}; give_item {item, holder}; drop_item {item, location?}; set_item_status {item, status: intact|damaged|lost|gone}; add_fact {text}; resolve_fact {id or text}; add_thread {text}; resolve_thread {id or text}.',
     'Output format: ONLY a JSON object {"ops": [ ... ]}. Every op is a JSON object with "op" set to the op name and "evidence" set to its verbatim quote, plus the fields shown for that op.',
+];
+// Scene-state rules (v1.5.0), appended only while scene tracking is
+// enabled in settings — when it is off the model is never asked for
+// outfits/objects, and filterSceneOps drops them if they arrive
+// anyway, so the toggle means what it says.
+const SCENE_RULES = [
+    'Scene state: when the message states what a character is wearing (or that their clothing changed), emit set_outfit {entity, outfit} — outfit is a short description of what the character is wearing now, in the message\'s own terms. When the notable physical objects in the scene change (furniture, props, things visibly present in the room — NOT items someone holds), emit set_scene with "objects": the FULL current list of notable objects in the scene, replacing the old list.',
+    'If the message does not say what a character is wearing, emit NO set_outfit for them — never fill the field with a placeholder or hedge (no "not specified", no describing that they are merely visible or present); leaving their recorded outfit unchanged is correct.',
+    'A character location (move) is a place — a room, a building, an area, a town. A position inside the scene ("by the table", "near the window", "at the chart table") is NOT a location: do not emit a move for it; the scene location already says where they are.',
 ];
 const EXTRACTION_REPAIR_LINE = 'IMPORTANT: your previous reply was not valid JSON ops. Reply with ONLY the JSON object — no prose, no code fences — and keep evidence quotes short.';
 
-function buildExtractionPrompt(baseState, speaker, text, { repair = false } = {}) {
-    const lines = [...EXTRACTION_RULES];
+function buildExtractionPrompt(baseState, speaker, text, { repair = false, scene = true } = {}) {
+    const lines = [...EXTRACTION_RULES, ...(scene ? SCENE_RULES : [])];
     if (repair) lines.push(EXTRACTION_REPAIR_LINE);
     lines.push(`CURRENT LEDGER:\n${JSON.stringify(baseState)}`, `NEW MESSAGE (${speaker}):\n${text}`);
     return lines.join('\n\n');
@@ -214,12 +247,30 @@ function buildExtractionPrompt(baseState, speaker, text, { repair = false } = {}
 
 // Batch form (B16 coalescing): several settled messages, ONE call.
 // Same rules; the evidence pool is the union of the batch's texts.
-function buildBatchExtractionPrompt(baseState, entries, { repair = false } = {}) {
-    const lines = [...EXTRACTION_RULES];
+function buildBatchExtractionPrompt(baseState, entries, { repair = false, scene = true } = {}) {
+    const lines = [...EXTRACTION_RULES, ...(scene ? SCENE_RULES : [])];
     if (repair) lines.push(EXTRACTION_REPAIR_LINE);
     lines.push(`CURRENT LEDGER:\n${JSON.stringify(baseState)}`);
     lines.push(`NEW MESSAGES (in order — evidence quotes may come from any of them):\n${entries.map(e => `(${e.speaker}):\n${e.text}`).join('\n\n')}`);
     return lines.join('\n\n');
+}
+
+// Scene tracking off (settings): strip the scene-only ops from a
+// model's reply before validation — set_outfit entirely, and the
+// objects list off set_scene (its location/time/present are core
+// ledger, not scene extras, and keep working). Stored deltas from
+// when tracking was on are untouched: history stays history, and
+// reconstruction replays them as recorded.
+function filterSceneOps(ops) {
+    if (settings().sceneEnabled) return ops;
+    return (Array.isArray(ops) ? ops : []).filter(op => op?.op !== 'set_outfit')
+        .map(op => {
+            if (op?.op === 'set_scene' && 'objects' in op) {
+                const { objects: _dropped, ...rest } = op;
+                return rest;
+            }
+            return op;
+        });
 }
 
 const queue = [];
@@ -468,7 +519,7 @@ async function extractForMessage(mesId, { force = false, epoch = chatEpoch, stor
     const parentSnap = mesId === 0 ? null : parentSnapshotFor(mesId, storeRef);
 
     const result = await runExtractionAttempts(
-        (repair) => buildExtractionPrompt(base, message.name || (message.is_user ? 'User' : 'Character'), text, { repair }),
+        (repair) => buildExtractionPrompt(base, message.name || (message.is_user ? 'User' : 'Character'), text, { repair, scene: settings().sceneEnabled }),
     );
     if (!stillCurrent()) {
         // The owner switched chats while the model was answering.
@@ -486,7 +537,7 @@ async function extractForMessage(mesId, { force = false, epoch = chatEpoch, stor
         updateStatusLine('extraction failed — keeping previous state');
         return 'ok';
     }
-    const { state, applied, rejected } = applyDelta(base, result.ops, text, mesId);
+    const { state, applied, rejected } = applyDelta(base, filterSceneOps(result.ops), text, mesId);
     if (rejected.length) console.warn(LOG, `message ${mesId}: ${rejected.length} op(s) rejected`, rejected);
     const snapshot = makeSnapshot({
         mesId, swipeId, text, parentKey, parentSnap, delta: { ops: applied }, state,
@@ -529,7 +580,7 @@ async function extractBatch(mesIds, { epoch = chatEpoch, storeRef = store() } = 
     const combinedText = entries.map(e => e.text).join('\n');
     console.log(LOG, `batch extraction: ${entries.length} messages (${first}-${last}) in one call`);
     const result = await runExtractionAttempts(
-        (repair) => buildBatchExtractionPrompt(base, entries, { repair }),
+        (repair) => buildBatchExtractionPrompt(base, entries, { repair, scene: settings().sceneEnabled }),
     );
     if (!stillCurrent()) {
         console.log(LOG, `discarding batch ${first}-${last}: the chat changed during the call`);
@@ -555,7 +606,7 @@ async function extractBatch(mesIds, { epoch = chatEpoch, storeRef = store() } = 
         updateStatusLine('extraction failed — keeping previous state');
         return 'ok';
     }
-    const { state, applied, rejected } = applyDelta(base, result.ops, combinedText, last);
+    const { state, applied, rejected } = applyDelta(base, filterSceneOps(result.ops), combinedText, last);
     if (rejected.length) console.warn(LOG, `batch ${first}-${last}: ${rejected.length} op(s) rejected`, rejected);
     for (const entry of entries.slice(0, -1)) commit(entry, null, base, { coalesced: true });
     commit(entries[entries.length - 1], { ops: applied }, state);
@@ -599,7 +650,23 @@ function validateChainAndRepair() {
         persist();
     }
     const mismatch = firstMismatchIndex(st.snapshots, messages);
-    if (mismatch === -1) { refreshInjection(); return; }
+    if (mismatch === -1) {
+        // Swipe isolation (v1.5.0): snapshots keyed by swipe slots
+        // that no longer exist (a deleted swipe shrinks the array)
+        // are pruned even when the selected path is consistent —
+        // the mismatch scan only visits selected swipes, and a
+        // lingering snapshot at a recycled slot id would otherwise
+        // be read as a future variant's base.
+        const deadPruned = pruneDeadSwipes(st.snapshots, messages);
+        const deadChanged = Object.keys(deadPruned).length !== Object.keys(st.snapshots).length
+            || Object.entries(deadPruned).some(([k, v]) => v.stale && !st.snapshots[k]?.stale);
+        if (deadChanged) {
+            st.snapshots = deadPruned;
+            persist();
+        }
+        refreshInjection();
+        return;
+    }
     console.log(LOG, `chain diverges at message ${mismatch}; truncating and rebuilding forward`);
     st.snapshots = truncateFrom(st.snapshots, mismatch);
     persist();
@@ -647,7 +714,18 @@ function bindEvents() {
         eventSource.on(event_types.GENERATION_STARTED, (type, _options, dryRun) => {
             if (dryRun) return;
             generationInProgress = true;
-            excludeTailForGeneration = (type === 'continue' || type === 'regenerate');
+            // Swipe joins continue/regenerate here (v1.5.0): all
+            // three (re)write the tail message, so the tail's own
+            // snapshot — state extracted FROM the variant being
+            // replaced — must never be injected into its
+            // replacement. The base becomes the snapshot from
+            // before that message, identical for every swipe of
+            // it. (For a fresh swipe, swipe_id already points at
+            // the new slot, which has no snapshot; the exclusion
+            // makes the guarantee structural, including recycled
+            // slot ids.) Owner-verified by prompt capture, see
+            // DESIGN.md.
+            excludeTailForGeneration = (type === 'continue' || type === 'regenerate' || type === 'swipe');
             refreshInjection();
         });
     }
@@ -855,6 +933,153 @@ async function openNotesEditor() {
     await callGenericPopup(wrap, POPUP_TYPE.TEXT, '', { okButton: 'Close', wide: true });
 }
 
+// ---------- scene panel (v1.5.0) ----------
+// A small right-side overlay in the standard drawer chrome (the
+// theme's blur tint, border and radius vars — the same surface the
+// .drawer-content panels use). Placement rationale is in DESIGN.md:
+// the right nav panel is Character Management (reserved by the
+// fork's panel standard) and upstream's drawers are top-anchored,
+// so a compact fixed overlay toggled from the wand menu / drawer
+// block is the least invasive right-side surface. It renders the
+// SAME committed snapshot refreshInjection injects, refreshed from
+// that one funnel, so the panel can never disagree with the
+// prompt. All story text is written with textContent — the panel
+// displays ledger strings, it never parses them as HTML.
+
+function panelLag(baseKey) {
+    const messages = chat();
+    if (!messages?.length) return { behind: false, failed: false };
+    const tailIdx = messages.length - 1;
+    const tailKey = snapshotKey(tailIdx, messages[tailIdx].swipe_id ?? 0);
+    if (tailKey === baseKey) return { behind: false, failed: false };
+    const tailSnap = store().snapshots[tailKey];
+    return { behind: true, failed: !!tailSnap?.failed };
+}
+
+function refreshScenePanel() {
+    const panel = document.getElementById('cs_scene_panel');
+    if (!panel) return;
+    const meta = panel.querySelector('.cs_panel_meta');
+    const body = panel.querySelector('.cs_panel_body');
+    if (!meta || !body) return;
+    body.replaceChildren();
+    const s = settings();
+    const line = (text, cls) => {
+        const d = document.createElement('div');
+        if (cls) d.classList.add(cls);
+        d.textContent = text;
+        body.appendChild(d);
+        return d;
+    };
+    if (!s.enabled || !s.sceneEnabled) {
+        meta.textContent = '';
+        line(s.enabled ? 'Scene tracking is off — turn it on in the Consistent Story settings (left panel).' : 'Consistent Story is disabled.');
+        return;
+    }
+    const found = committedSnapshot();
+    if (!found) {
+        meta.textContent = '';
+        line('No scene notes yet — they appear after the first tracked message.');
+        return;
+    }
+    const [mesId, swipeId] = found.key.split(':');
+    const lag = panelLag(found.key);
+    meta.textContent = `Msg ${mesId} · swipe ${swipeId}${lag.behind ? (lag.failed ? ' · last extraction failed — showing earlier state' : ' · catching up — showing earlier state') : ''}`;
+    const view = panelSceneView(found.state);
+    if (!view) { line('Nothing recorded for the current scene yet.'); return; }
+    if (view.location || view.time) {
+        line(`${view.location || 'Somewhere'}${view.time ? ` · ${view.time}` : ''}`, 'cs_panel_loc');
+    }
+    for (const c of view.characters) {
+        const row = document.createElement('div');
+        row.classList.add('cs_panel_char');
+        const nameEl = document.createElement('b');
+        nameEl.textContent = c.name;
+        row.appendChild(nameEl);
+        const bits = [];
+        if (c.outfit) bits.push(`wearing ${c.outfit}`);
+        if (c.elsewhere) bits.push(locationPhrase(c.location));
+        if (c.holding.length) bits.push(`holding ${c.holding.join(', ')}`);
+        if (bits.length) {
+            const span = document.createElement('span');
+            span.textContent = ` — ${bits.join('; ')}`;
+            row.appendChild(span);
+        }
+        body.appendChild(row);
+    }
+    const sceneBits = [...view.objects];
+    for (const item of view.looseItems) {
+        sceneBits.push(item.location && item.location !== view.location ? `${item.name} (${locationPhrase(item.location)})` : item.name);
+    }
+    if (sceneBits.length) line(`In the scene: ${sceneBits.join(', ')}`, 'cs_panel_items');
+    if (!view.characters.length && !sceneBits.length && !view.location) {
+        line('Nothing recorded for the current scene yet.');
+    }
+}
+
+function setScenePanelOpen(open) {
+    settings().scenePanelOpen = open;
+    getContext().saveSettingsDebounced();
+    const panel = document.getElementById('cs_scene_panel');
+    if (panel) panel.classList.toggle('open', open);
+    if (open) refreshScenePanel();
+}
+
+function buildScenePanel() {
+    if (document.getElementById('cs_scene_panel')) return;
+    const panel = document.createElement('div');
+    panel.id = 'cs_scene_panel';
+    panel.classList.add('cs_scene_panel');
+    // Static chrome only — no story text ever enters via innerHTML.
+    panel.innerHTML = `
+        <div class="cs_panel_head">
+            <b>Scene right now</b>
+            <span class="cs_panel_btns">
+                <button class="menu_button cs_panel_edit">Edit notes</button>
+                <button class="menu_button cs_panel_close" title="Close scene panel"><i class="fa-solid fa-xmark"></i></button>
+            </span>
+        </div>
+        <div class="cs_panel_meta"></div>
+        <div class="cs_panel_body"></div>`;
+    document.body.appendChild(panel);
+    panel.querySelector('.cs_panel_close').addEventListener('click', () => setScenePanelOpen(false));
+    panel.querySelector('.cs_panel_edit').addEventListener('click', () => openNotesEditor());
+    // The panel never auto-opens (owner requirement): it starts
+    // closed on every load and opens only from the wand menu entry.
+    settings().scenePanelOpen = false;
+    refreshScenePanel();
+}
+
+// Wand-menu entry (the built-in pattern: an item appended into
+// #extensionsMenu, like the gallery / token-counter entries).
+function buildWandMenuItem() {
+    const menu = document.getElementById('extensionsMenu');
+    if (!menu || document.getElementById('cs_wand_scene')) return;
+    const item = document.createElement('div');
+    item.id = 'cs_wand_scene';
+    item.classList.add('list-group-item', 'flex-container', 'flexGap5');
+    const icon = document.createElement('div');
+    icon.classList.add('fa-solid', 'fa-clapperboard', 'extensionsMenuExtensionButton');
+    const label = document.createElement('span');
+    label.textContent = 'Scene panel';
+    item.append(icon, label);
+    item.addEventListener('click', () => setScenePanelOpen(!settings().scenePanelOpen));
+    menu.appendChild(item);
+}
+
+// The wand entry exists ONLY while the extension is enabled (owner
+// requirement): disabling removes the entry and closes the panel if
+// it is open; re-enabling restores the entry.
+function syncWandMenuItem() {
+    if (!settings().enabled) {
+        document.getElementById('cs_wand_scene')?.remove();
+        if (settings().scenePanelOpen) setScenePanelOpen(false);
+        document.getElementById('cs_scene_panel')?.classList.remove('open');
+        return;
+    }
+    buildWandMenuItem();
+}
+
 // One injection tier's controls, copied from the built-in injector
 // pattern (Author's Note / Summarize / Vectors): a .radio_group of
 // the three positions plus None, the depth number and role select
@@ -903,6 +1128,9 @@ function renderSettings() {
                     <label class="checkbox_label"><input type="checkbox" id="cs_auto" ${s.autoUpdate ? 'checked' : ''}><span>Auto-update notes after each message (uncheck to pause)</span>${helpIconHtml('autoUpdate')}</label>
                     ${tierControlsHtml('hot', 'Current state injection', s)}
                     ${tierControlsHtml('cold', 'Established facts injection', s)}
+                    <div class="cs_section"><span>Scene state</span>${helpIconHtml('sceneSection')}</div>
+                    <label class="checkbox_label"><input type="checkbox" id="cs_scene_enabled" ${s.sceneEnabled ? 'checked' : ''}><span>Track scene state (outfits + objects in the scene)</span>${helpIconHtml('sceneTracking')}</label>
+                    <label class="checkbox_label"><input type="checkbox" id="cs_scene_inject" ${s.sceneInject ? 'checked' : ''}><span>Add the "Right now" scene line to Current state injection</span>${helpIconHtml('sceneInject')}</label>
                     <div class="cs_section"><span>Injection size</span>${helpIconHtml('sizeSection')}</div>
                     <div class="cs_numrow">
                         <label><span>Current state max characters</span>${helpIconHtml('hotMaxChars')}<input id="cs_hot_maxchars" class="text_pole widthUnset" type="number" min="0" max="100000" value="${s.hotMaxChars}"></label>
@@ -918,6 +1146,7 @@ function renderSettings() {
                         <button id="cs_open_editor" class="menu_button">View / edit notes</button>
                         <button id="cs_extract_last" class="menu_button">Update notes now</button>
                     </div>
+                    <div class="cs_hint">Scene panel: open it from the wand (extensions) menu beside the message box.${helpIconHtml('scenePanelBtn')}</div>
                 </div>
             </div>
         </div>`;
@@ -966,8 +1195,10 @@ function renderSettings() {
     wireNum('#cs_cold_maxchars', 'coldMaxChars');
     wireNum('#cs_extract_len', 'extractResponseLength', { reinject: false });
     wireNum('#cs_extract_attempts', 'extractAttempts', { reinject: false });
-    block.querySelector('#cs_enabled').addEventListener('change', (e) => { settings().enabled = e.target.checked; save(); refreshInjection(); });
+    block.querySelector('#cs_enabled').addEventListener('change', (e) => { settings().enabled = e.target.checked; save(); refreshInjection(); syncWandMenuItem(); });
     block.querySelector('#cs_auto').addEventListener('change', (e) => { settings().autoUpdate = e.target.checked; save(); });
+    block.querySelector('#cs_scene_enabled').addEventListener('change', (e) => { settings().sceneEnabled = e.target.checked; save(); refreshInjection(); });
+    block.querySelector('#cs_scene_inject').addEventListener('change', (e) => { settings().sceneInject = e.target.checked; save(); refreshInjection(); });
     block.querySelector('#cs_open_editor').addEventListener('click', openNotesEditor);
     block.querySelector('#cs_extract_last').addEventListener('click', () => {
         // Manual means manual (audit B12): bypass the Auto-update
@@ -982,7 +1213,9 @@ function renderSettings() {
 
 export function init() {
     renderSettings();
+    buildScenePanel();
+    syncWandMenuItem();
     bindEvents();
     validateChainAndRepair();
-    console.log(LOG, 'active: per-swipe continuity ledger, one-behind injection');
+    console.log(LOG, 'active: per-swipe continuity ledger, one-behind injection, scene state + panel');
 }

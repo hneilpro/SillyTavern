@@ -1,11 +1,11 @@
 // Node tests for Consistent Story's state core. Run: node test-story-core.mjs
 import assert from 'node:assert';
 import {
-    emptyState, applyDelta, renderState, hashText, snapshotKey,
+    emptyState, applyDelta, renderState, renderSceneLine, panelSceneView, hashText, snapshotKey,
     firstMismatchIndex, truncateFrom, itemIdFromName,
     sortedSnapshotKeys, baseSnapshotKey, stepSnapshotKey,
     canStepSnapshot, snapshotLabel, stripUnsupportedSamplers,
-    parseDeltaResponse, truncateLines, pruneBeyondLength, validateOp,
+    parseDeltaResponse, truncateLines, pruneBeyondLength, pruneDeadSwipes, validateOp,
     HELP_TEXTS, helpIconHtml,
     replayDelta, reconstructState, descendantKeys, migrateSnapshotIndex,
     planExtractionBatches, renderColdTier, clipText, isCheckpointDepth,
@@ -289,7 +289,8 @@ ok('item id normalisation is stable', () => {
 
 ok('help texts cover every drawer control, short and plain (v1.3.0)', () => {
     const required = ['enabled', 'autoUpdate', 'hotTier', 'coldTier', 'positionDepthRole',
-        'scan', 'sizeSection', 'hotMaxChars', 'coldMaxChars', 'extractLength', 'extractAttempts', 'status'];
+        'scan', 'sizeSection', 'hotMaxChars', 'coldMaxChars', 'extractLength', 'extractAttempts', 'status',
+        'sceneSection', 'sceneTracking', 'sceneInject', 'scenePanelBtn'];
     for (const key of required) {
         assert.equal(typeof HELP_TEXTS[key], 'string', `missing help text: ${key}`);
         assert.ok(HELP_TEXTS[key].length >= 40, `help text too thin: ${key}`);
@@ -599,6 +600,221 @@ ok('resolved facts fold when there is room, count when there is not', () => {
 ok('snapshot label flags a batched (coalesced) snapshot', () => {
     const label = snapshotLabel({ mesId: 2, swipeId: 0, coalesced: true }, 'x');
     assert.equal(label, 'Msg 2 · swipe 0 · batched — x…');
+});
+
+// ---------- v1.5.0: scene state (outfits + scene objects) ----------
+
+const outfitMsg = 'Mara arrived at the harbour wearing a crimson velvet dress, the lighthouse lamp room behind her.';
+const outfitMsgB = 'Mara arrived at the harbour wearing oilskin trousers and a sou\'wester, the lighthouse lamp room behind her.';
+
+ok('set_outfit applies with evidence; set_scene objects replaces the list', () => {
+    const { state, rejected } = applyDelta(emptyState(), [
+        { op: 'set_scene', location: 'the harbour', present: ['Mara'], objects: ['brass lantern', 'oak chart table'], evidence: 'arrived at the harbour' },
+        { op: 'set_outfit', entity: 'Mara', outfit: 'a crimson velvet dress', evidence: 'wearing a crimson velvet dress' },
+    ], outfitMsg, 0);
+    assert.equal(rejected.length, 0);
+    assert.equal(state.characters.Mara.outfit, 'a crimson velvet dress');
+    assert.deepEqual(state.scene.objects, ['brass lantern', 'oak chart table']);
+    // A later set_scene replaces the objects wholesale (full current list).
+    const next = applyDelta(state, [
+        { op: 'set_scene', objects: ['brass lantern'], evidence: 'the lighthouse lamp room behind her' },
+    ], outfitMsg, 1);
+    assert.deepEqual(next.state.scene.objects, ['brass lantern']);
+    // Non-string / blank entries are filtered, never stored.
+    const junk = applyDelta(state, [
+        { op: 'set_scene', objects: ['rope coil', 42, '  ', null], evidence: 'arrived at the harbour' },
+    ], outfitMsg, 1);
+    assert.deepEqual(junk.state.scene.objects, ['rope coil']);
+});
+
+ok('set_outfit validation: entity + outfit required, evidence gated (B8 pattern)', () => {
+    const state = emptyState();
+    assert.match(validateOp({ op: 'set_outfit', outfit: 'x', evidence: 'wearing a crimson velvet dress' }, state, outfitMsg), /entity/);
+    assert.match(validateOp({ op: 'set_outfit', entity: 'Mara', evidence: 'wearing a crimson velvet dress' }, state, outfitMsg), /outfit/);
+    const { applied, rejected } = applyDelta(state, [
+        { op: 'set_outfit', entity: 'Mara', outfit: 'a silver spacesuit', evidence: 'wearing a silver spacesuit' },
+    ], outfitMsg, 0);
+    assert.equal(applied.length, 0);
+    assert.equal(rejected.length, 1);
+    assert.equal(state.characters.Mara, undefined); // fabricated outfit minted nobody
+});
+
+ok('SWIPE ISOLATION: two swipes of one message hold two different scene states; switching restores each exactly', () => {
+    // Base: message 0 puts Mara at the harbour (no outfit yet).
+    const base = applyDelta(emptyState(), [
+        { op: 'set_scene', location: 'the harbour', present: ['Mara'], evidence: 'arrived at the harbour' },
+    ], outfitMsg, 0).state;
+    // Message 1, swipe 0: the crimson dress variant.
+    const swipeA = applyDelta(base, [
+        { op: 'set_outfit', entity: 'Mara', outfit: 'a crimson velvet dress', evidence: 'wearing a crimson velvet dress' },
+    ], outfitMsg, 1);
+    // Message 1, swipe 1: the oilskins variant, extracted from the SAME base.
+    const swipeB = applyDelta(base, [
+        { op: 'set_outfit', entity: 'Mara', outfit: 'oilskin trousers and a sou\'wester', evidence: 'wearing oilskin trousers' },
+    ], outfitMsgB, 1);
+    const snaps = {
+        '0:0': { v: 2, mesId: 0, swipeId: 0, hash: hashText(outfitMsg), parent: null, delta: { ops: [] }, state: base, failed: false, editedByUser: false, depth: 0 },
+        '1:0': { v: 2, mesId: 1, swipeId: 0, hash: hashText(outfitMsg), parent: '0:0', delta: { ops: swipeA.applied }, failed: false, editedByUser: false, depth: 1 },
+        '1:1': { v: 2, mesId: 1, swipeId: 1, hash: hashText(outfitMsgB), parent: '0:0', delta: { ops: swipeB.applied }, failed: false, editedByUser: false, depth: 1 },
+    };
+    const stateA = reconstructState(snaps, '1:0');
+    const stateB = reconstructState(snaps, '1:1');
+    assert.equal(stateA.characters.Mara.outfit, 'a crimson velvet dress');
+    assert.equal(stateB.characters.Mara.outfit, 'oilskin trousers and a sou\'wester');
+    assert.notDeepEqual(stateA, stateB);
+    // Switching back and forth restores each exactly — reconstruction
+    // is per-swipe and neither variant contaminates the other.
+    assert.deepEqual(reconstructState(snaps, '1:0'), stateA);
+    assert.deepEqual(reconstructState(snaps, '1:1'), stateB);
+    assert.deepEqual(reconstructState(snaps, '1:0'), stateA);
+    // The base for (re)generating message 1 — tail excluded — is the
+    // snapshot from BEFORE the message, identical whichever swipe is
+    // selected: no variant's facts can leak into a replacement.
+    for (const swipeId of [0, 1]) {
+        const messages = [{ mes: outfitMsg, swipe_id: 0 }, { mes: swipeId === 0 ? outfitMsg : outfitMsgB, swipe_id: swipeId }];
+        assert.equal(baseSnapshotKey(snaps, messages, { excludeTail: true }), '0:0');
+    }
+    // And without the exclusion the base follows the SELECTED swipe —
+    // the panel/injection view of the variant the owner is reading.
+    assert.equal(baseSnapshotKey(snaps, [{ mes: outfitMsg, swipe_id: 0 }, { mes: outfitMsg, swipe_id: 0 }]), '1:0');
+    assert.equal(baseSnapshotKey(snaps, [{ mes: outfitMsg, swipe_id: 0 }, { mes: outfitMsgB, swipe_id: 1 }]), '1:1');
+});
+
+ok('scene state survives delta+checkpoint reconstruction identical to full state (30-message chain)', () => {
+    const snaps = {};
+    let state = emptyState();
+    for (let i = 0; i < 30; i++) {
+        const text = `Mara, wearing outfit number ${i}, crossed the harbour square past the rope coil.`;
+        const res = applyDelta(state, [
+            { op: 'set_outfit', entity: 'Mara', outfit: `outfit number ${i}`, evidence: `wearing outfit number ${i}` },
+            { op: 'set_scene', objects: [`rope coil`, `cart ${i}`], evidence: 'past the rope coil' },
+        ], text, i);
+        assert.equal(res.rejected.length, 0);
+        state = res.state;
+        snaps[snapshotKey(i, 0)] = {
+            v: 2, mesId: i, swipeId: 0, hash: hashText(text), parent: i === 0 ? null : snapshotKey(i - 1, 0),
+            delta: { ops: res.applied }, state, failed: false, editedByUser: false, depth: i,
+        };
+    }
+    const delta = toDeltaForm(snaps);
+    assert.ok(!('state' in delta['17:0']), 'mid-chain snapshot should be delta-only');
+    for (const key of Object.keys(snaps)) {
+        assert.deepEqual(reconstructState(delta, key), snaps[key].state, `scene state mismatch at ${key}`);
+    }
+    const final = reconstructState(delta, '29:0');
+    assert.equal(final.characters.Mara.outfit, 'outfit number 29');
+    assert.deepEqual(final.scene.objects, ['rope coil', 'cart 29']);
+});
+
+ok('renderSceneLine: outfits, location, objects — and empty when nothing is known', () => {
+    assert.equal(renderSceneLine(null), '');
+    assert.equal(renderSceneLine(emptyState()), '');
+    const { state } = applyDelta(emptyState(), [
+        { op: 'set_scene', location: 'the harbour', time: 'dusk', present: ['Mara', 'Tom'], objects: ['brass lantern'], evidence: 'arrived at the harbour' },
+        { op: 'set_outfit', entity: 'Mara', outfit: 'a crimson velvet dress', evidence: 'wearing a crimson velvet dress' },
+        { op: 'move', entity: 'Tom', to: 'the lighthouse', evidence: 'the lighthouse lamp room behind her' },
+    ], outfitMsg, 0);
+    const withTom = applyDelta(state, [
+        { op: 'set_outfit', entity: 'Tom', outfit: 'a keeper\'s uniform', evidence: 'Tom wore a keeper\'s uniform by the lamp.' },
+    ], 'Tom wore a keeper\'s uniform by the lamp.', 1).state;
+    const line = renderSceneLine(withTom);
+    assert.match(line, /^Right now in the harbour, dusk — /);
+    assert.ok(line.includes('Mara is wearing a crimson velvet dress'));
+    assert.ok(line.includes('Tom is wearing a keeper\'s uniform (at the lighthouse)')); // elsewhere annotated
+    assert.ok(line.includes('in the scene: brass lantern'));
+    // A dropped tracked item joins the scene objects.
+    const dropped = applyDelta(withTom, [
+        { op: 'drop_item', item: 'brass key', location: 'the harbour', evidence: 'Tom wore a keeper\'s uniform by the lamp.' },
+    ], 'Tom wore a keeper\'s uniform by the lamp.', 1).state;
+    assert.ok(renderSceneLine(dropped).includes('brass key'));
+});
+
+ok('renderState scene line: first hot line, off by default, counts against the hot budget', () => {
+    const { state } = applyDelta(emptyState(), [
+        { op: 'set_scene', location: 'the harbour', present: ['Mara'], evidence: 'arrived at the harbour' },
+        { op: 'set_outfit', entity: 'Mara', outfit: 'a crimson velvet dress', evidence: 'wearing a crimson velvet dress' },
+    ], outfitMsg, 0);
+    const off = renderState(state);
+    assert.ok(!off.hot.includes('Right now'), 'scene line must be opt-in at the core level');
+    const on = renderState(state, { sceneLine: true });
+    assert.ok(on.hot.split('\n')[0].startsWith('Right now in the harbour'));
+    // Tiny budget: the whole hot tier still fits, scene line clipped whole-word.
+    const tight = renderState(state, { sceneLine: true, hotCap: 60 });
+    assert.ok(tight.hot.length <= 60, `hot over budget: ${tight.hot.length}`);
+});
+
+ok('panelSceneView shapes the panel: present first, elsewhere flagged, loose items listed', () => {
+    assert.equal(panelSceneView(null), null);
+    const { state } = applyDelta(emptyState(), [
+        { op: 'set_scene', location: 'the harbour', time: 'dusk', present: ['Mara'], objects: ['brass lantern'], evidence: 'arrived at the harbour' },
+        { op: 'set_outfit', entity: 'Mara', outfit: 'a crimson velvet dress', evidence: 'wearing a crimson velvet dress' },
+        { op: 'give_item', item: 'brass key', holder: 'Mara', evidence: 'wearing a crimson velvet dress' },
+    ], outfitMsg, 0);
+    const view = panelSceneView(state);
+    assert.equal(view.location, 'the harbour');
+    assert.equal(view.time, 'dusk');
+    assert.deepEqual(view.objects, ['brass lantern']);
+    assert.equal(view.characters.length, 1);
+    assert.equal(view.characters[0].name, 'Mara');
+    assert.equal(view.characters[0].outfit, 'a crimson velvet dress');
+    assert.equal(view.characters[0].elsewhere, false);
+    assert.deepEqual(view.characters[0].holding, ['brass key']);
+    // A character away from the scene is flagged elsewhere.
+    const away = applyDelta(state, [
+        { op: 'move', entity: 'Mara', to: 'the lighthouse', evidence: 'the lighthouse lamp room behind her' },
+    ], outfitMsg, 1).state;
+    assert.equal(panelSceneView(away).characters[0].elsewhere, true);
+});
+
+ok('pruneDeadSwipes removes recycled-slot snapshots, keeps live slots, edited kept stale', () => {
+    const messages = [
+        { mes: 'a', swipe_id: 0, swipes: ['a'] },
+        { mes: 'b', swipe_id: 0, swipes: ['b', 'b-alt'] }, // slots 0 and 1 exist
+    ];
+    const snapshots = {
+        '0:0': { hash: 'a' },
+        '1:0': { hash: 'b' },
+        '1:1': { hash: 'b-alt' },
+        '1:2': { hash: 'deleted variant' },            // slot 2 was deleted — recycled-id hazard
+        '1:3': { hash: 'edited', editedByUser: true }, // also dead, but the owner's edit is sticky
+        '9:0': { hash: 'future' },                     // missing message: pruneBeyondLength's job
+    };
+    const out = pruneDeadSwipes(snapshots, messages);
+    assert.deepEqual(Object.keys(out).sort(), ['0:0', '1:0', '1:1', '1:3', '9:0']);
+    assert.equal(out['1:3'].stale, true);
+    // A message with no swipes array counts as one slot.
+    const noSwipes = pruneDeadSwipes({ '0:1': { hash: 'x' } }, [{ mes: 'a', swipe_id: 0 }]);
+    assert.deepEqual(Object.keys(noSwipes), []);
+});
+
+ok('locationPhrase: positional locations render bare, place names get "at"', () => {
+    const { state } = applyDelta(emptyState(), [
+        { op: 'set_scene', location: 'the old observatory', time: 'dusk', present: ['Mara'], objects: [], evidence: 'arrived at the harbour' },
+        { op: 'set_outfit', entity: 'Mara', outfit: 'a crimson velvet dress', evidence: 'wearing a crimson velvet dress' },
+        { op: 'move', entity: 'Mara', to: 'by the oak chart table', evidence: 'stands by the oak chart table' },
+    ], 'She stands by the oak chart table, wearing a crimson velvet dress, having arrived at the harbour.', 0);
+    const line = renderSceneLine(state);
+    assert.ok(line.includes('(by the oak chart table)'), line);
+    assert.ok(!line.includes('at by'), line);
+    const { hot } = renderState(state, { sceneLine: true });
+    assert.ok(!hot.includes('at by'), hot);
+    // A real place name still gets its "at".
+    const moved = applyDelta(state, [
+        { op: 'move', entity: 'Mara', to: 'the lighthouse', evidence: 'the lighthouse lamp room behind her' },
+    ], 'the lighthouse lamp room behind her', 1).state;
+    assert.ok(renderSceneLine(moved).includes('(at the lighthouse)'));
+});
+
+ok('set_outfit: a hedge instead of an outfit is dropped, a real outfit applies', () => {
+    const msg = 'She stood in the doorway, saying nothing about clothes.';
+    const hedged = applyDelta(emptyState(), [
+        { op: 'set_outfit', entity: 'Mara', outfit: 'not specified, but visible and wearing enough to be present', evidence: 'stood in the doorway' },
+    ], msg, 0);
+    assert.equal(hedged.state.characters.Mara?.outfit ?? '', '');
+    const real = applyDelta(hedged.state, [
+        { op: 'set_outfit', entity: 'Mara', outfit: 'a green travelling cloak', evidence: 'stood in the doorway' },
+    ], msg, 0);
+    assert.equal(real.state.characters.Mara.outfit, 'a green travelling cloak');
 });
 
 console.log(`\n${passed} tests passed`);

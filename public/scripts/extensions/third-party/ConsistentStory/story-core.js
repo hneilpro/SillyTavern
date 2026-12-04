@@ -35,8 +35,8 @@ export function snapshotKey(mesId, swipeId) {
 
 export function emptyState() {
     return {
-        scene: { location: '', time: '', present: [] },
-        characters: {}, // name -> { location, condition, holding: [itemId], relationships: {name: text} }
+        scene: { location: '', time: '', present: [], objects: [] },
+        characters: {}, // name -> { location, outfit, condition, holding: [itemId], relationships: {name: text} }
         items: {},      // itemId -> { name, holder: name|null, location: string|null, status }
         facts: [],      // { id, text, evidenceMsg, status: 'active'|'resolved' }
         threads: [],    // { id, text, status: 'open'|'resolved' }
@@ -49,13 +49,13 @@ export function itemIdFromName(name) {
 
 function ensureCharacter(state, name) {
     if (!state.characters[name]) {
-        state.characters[name] = { location: '', condition: '', holding: [], relationships: {} };
+        state.characters[name] = { location: '', outfit: '', condition: '', holding: [], relationships: {} };
     }
     return state.characters[name];
 }
 
 const KNOWN_OPS = new Set([
-    'set_scene', 'move', 'set_condition', 'set_relationship',
+    'set_scene', 'move', 'set_outfit', 'set_condition', 'set_relationship',
     'give_item', 'drop_item', 'set_item_status',
     'add_fact', 'resolve_fact', 'add_thread', 'resolve_thread',
 ]);
@@ -77,6 +77,9 @@ function missingField(op) {
     switch (op.op) {
         case 'move':
             return needText(op.entity) ? null : 'move requires entity';
+        case 'set_outfit':
+            if (!needText(op.entity)) return 'set_outfit requires entity';
+            return typeof op.outfit === 'string' ? null : 'set_outfit requires outfit';
         case 'set_condition':
             if (!needText(op.entity)) return 'set_condition requires entity';
             return typeof op.condition === 'string' ? null : 'set_condition requires condition';
@@ -133,10 +136,25 @@ function applyOpUnchecked(state, op, mesId) {
             if (typeof op.location === 'string') state.scene.location = op.location;
             if (typeof op.time === 'string') state.scene.time = op.time;
             if (Array.isArray(op.present)) state.scene.present = op.present.filter(x => typeof x === 'string');
+            // Scene objects (v1.5.0): the full current list of notable
+            // physical objects in the scene, replaced wholesale like
+            // `present` — the extractor states the scene as it now is.
+            if (Array.isArray(op.objects)) state.scene.objects = op.objects.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim());
             break;
         case 'move': {
             const c = ensureCharacter(state, op.entity);
             c.location = String(op.to ?? '');
+            break;
+        }
+        case 'set_outfit': {
+            const outfit = String(op.outfit ?? '').trim();
+            // Hedge guard (v1.5.0 live find): the extractor sometimes
+            // fills the field with a non-answer ("not specified, but
+            // visible and wearing enough to be present...") when the
+            // message never mentions clothing. A hedge is not a fact —
+            // drop the op instead of storing prose as an outfit.
+            if (/^(not specified|unspecified|unknown|not mentioned|not stated)\b/i.test(outfit)) break;
+            ensureCharacter(state, op.entity).outfit = outfit;
             break;
         }
         case 'set_condition':
@@ -424,19 +442,108 @@ export function renderColdTier(state, coldCap = 1200) {
     return lines.join('\n');
 }
 
+// ---------- scene state: compact line + panel view (v1.5.0) ----------
+// The owner's live complaint: the model could not say what a
+// character was currently wearing, because nothing tracked it. The
+// ledger now carries per-character outfits and the scene's notable
+// objects (set_outfit / set_scene.objects, evidence-gated like every
+// op). renderSceneLine distils that into ONE compact line for the
+// hot injection tier; panelSceneView shapes the same state for the
+// right-side scene panel. Both are pure reads — no wording is
+// invented here either: every fragment is a ledger string verbatim.
+
+// One line: who is wearing what (and where, when a character is
+// somewhere other than the scene location), plus the notable
+// objects in the scene (the extractor's scene.objects list, then
+// loose/dropped tracked items not already named there).
+// A "location" the extractor recorded as a position inside the scene
+// ("by the oak chart table") reads wrong with an "at" prefix ("at by
+// the..."). Positional phrases render bare; real place names get
+// "at". One helper so the scene line, the hot tier and the panel all
+// phrase locations the same way.
+const POSITIONAL_LOCATION = /^(by|near|beside|behind|in front of|next to|at|on|under|over)\s/i;
+export function locationPhrase(location) {
+    const loc = String(location || '').trim();
+    if (!loc) return '';
+    return POSITIONAL_LOCATION.test(loc) ? loc : `at ${loc}`;
+}
+
+export function renderSceneLine(state) {
+    if (!state) return '';
+    const s = state.scene || {};
+    const present = Array.isArray(s.present) ? s.present : [];
+    const chars = state.characters || {};
+    const names = [];
+    for (const n of present) if (chars[n] && !names.includes(n)) names.push(n);
+    for (const n of Object.keys(chars)) {
+        if (!names.includes(n) && (chars[n].outfit || (chars[n].location && chars[n].location !== s.location))) names.push(n);
+    }
+    const worn = [];
+    for (const n of names) {
+        const c = chars[n];
+        if (!c.outfit) continue;
+        const elsewhere = c.location && s.location && c.location !== s.location;
+        worn.push(`${n} is wearing ${c.outfit}${elsewhere ? ` (${locationPhrase(c.location)})` : ''}`);
+    }
+    const objects = [...(Array.isArray(s.objects) ? s.objects : [])];
+    for (const item of Object.values(state.items || {})) {
+        if (item.status === 'dropped' && item.name && !objects.includes(item.name)) objects.push(item.name);
+    }
+    if (!worn.length && !objects.length) return '';
+    const head = s.location ? `Right now in ${s.location}${s.time ? `, ${s.time}` : ''}` : 'Right now';
+    const parts = [...worn];
+    if (objects.length) parts.push(`in the scene: ${objects.join(', ')}`);
+    return `${head} — ${parts.join('; ')}.`;
+}
+
+// View model for the scene panel: scene location/time, one row per
+// character (present first, in scene order; then anyone else the
+// ledger knows), the scene's objects and loose tracked items.
+// Returns null for no state — the panel shows its empty text then.
+export function panelSceneView(state) {
+    if (!state) return null;
+    const s = state.scene || {};
+    const present = Array.isArray(s.present) ? s.present : [];
+    const chars = state.characters || {};
+    const names = [];
+    for (const n of present) if (!names.includes(n)) names.push(n);
+    for (const n of Object.keys(chars)) if (!names.includes(n)) names.push(n);
+    const characters = names.map(name => {
+        const c = chars[name] || {};
+        return {
+            name,
+            outfit: c.outfit || '',
+            location: c.location || '',
+            elsewhere: !!(c.location && s.location && c.location !== s.location),
+            holding: (c.holding || []).map(id => state.items?.[id]?.name || id),
+        };
+    }).filter(c => c.outfit || c.location || c.holding.length || present.includes(c.name));
+    const looseItems = [];
+    for (const item of Object.values(state.items || {})) {
+        if (item.status === 'dropped' && item.name) looseItems.push({ name: item.name, location: item.location || '' });
+    }
+    return {
+        location: s.location || '',
+        time: s.time || '',
+        characters,
+        objects: [...(Array.isArray(s.objects) ? s.objects : [])],
+        looseItems,
+    };
+}
+
 // Render the ledger as compact prompt text in two tiers.
 // Hot tier (scene + characters + held items + open threads) is capped at
 // hotCap chars with line-wise truncation in priority order (scene line
 // first); cold tier (established facts) is relevance-ordered and
 // deterministically compacted into coldCap chars (see renderColdTier).
-export function renderState(state, { hotCap = 2000, coldCap = 1200 } = {}) {
+export function renderState(state, { hotCap = 2000, coldCap = 1200, sceneLine = false } = {}) {
     if (!state) return { hot: '', cold: '' };
     const hotLines = [];
     const s = state.scene || {};
     hotLines.push(`Scene: ${s.location || 'unknown'}${s.time ? `, ${s.time}` : ''}${s.present?.length ? ` — present: ${s.present.join(', ')}` : ''}`);
     for (const [name, c] of Object.entries(state.characters || {})) {
         const bits = [];
-        if (c.location) bits.push(`at ${c.location}`);
+        if (c.location) bits.push(locationPhrase(c.location));
         if (c.condition) bits.push(c.condition);
         if (c.holding?.length) {
             const names = c.holding.map(id => state.items?.[id]?.name || id);
@@ -448,9 +555,18 @@ export function renderState(state, { hotCap = 2000, coldCap = 1200 } = {}) {
         }
     }
     const droppedItems = Object.values(state.items || {}).filter(i => i.status === 'dropped');
-    for (const item of droppedItems) hotLines.push(`Loose: ${item.name}${item.location ? ` at ${item.location}` : ''}`);
+    for (const item of droppedItems) hotLines.push(`Loose: ${item.name}${item.location ? ` ${locationPhrase(item.location)}` : ''}`);
     const openThreads = (state.threads || []).filter(t => t.status === 'open');
     for (const t of openThreads) hotLines.push(`Open thread: ${t.text}`);
+    // The scene line goes FIRST (v1.5.0): it is the current-moment
+    // state the model most needs, and truncateLines drops from the
+    // end, so leading is what keeps it inside the budget. A line
+    // longer than the whole cap is word-clipped to fit (clipText),
+    // never sliced mid-word by the joiner.
+    if (sceneLine) {
+        const line = renderSceneLine(state);
+        if (line) hotLines.unshift(line.length > hotCap ? clipText(line, Math.max(16, hotCap - 1)) : line);
+    }
     const hot = truncateLines(hotLines, hotCap, 'more lines');
 
     // Cold tier: relevance-ordered facts with deterministic
@@ -580,6 +696,29 @@ export function pruneBeyondLength(snapshots, length) {
     for (const [key, snap] of Object.entries(snapshots ?? {})) {
         const id = Number(key.split(':')[0]);
         if (id < length) { out[key] = snap; continue; }
+        if (snap.editedByUser) out[key] = { ...snap, stale: true };
+    }
+    return out;
+}
+
+// Prune snapshots whose swipe slot no longer exists (v1.5.0, swipe
+// isolation): when a swipe is deleted, SillyTavern shrinks the
+// message's swipes array, but the snapshot keyed by that slot id
+// used to linger — and a later swipe generation RECYCLES the slot
+// id, so the deleted variant's snapshot could be read as the new
+// variant's base, leaking facts that exist only in a variant the
+// owner threw away into the prompt for its replacement. Snapshots
+// for live slots and for missing messages (pruneBeyondLength's
+// job) pass through; owner-edited ones are kept flagged stale,
+// matching the established stickiness rule.
+export function pruneDeadSwipes(snapshots, messages) {
+    const out = {};
+    for (const [key, snap] of Object.entries(snapshots ?? {})) {
+        const { mesId, swipeId } = parseSnapshotKey(key);
+        const message = messages?.[mesId];
+        if (!message) { out[key] = snap; continue; }
+        const slots = Array.isArray(message.swipes) && message.swipes.length ? message.swipes.length : 1;
+        if (swipeId < slots) { out[key] = snap; continue; }
         if (snap.editedByUser) out[key] = { ...snap, stale: true };
     }
     return out;
@@ -790,6 +929,10 @@ export const HELP_TEXTS = {
     extractLength: 'How long the model reply that updates the notes may be, in tokens. Default: 1200. Raise it if updates for busy messages keep failing or coming back cut short.',
     extractAttempts: 'How many times note-taking is tried for one message before giving up. Default: 2 — a failed try is retried once with a stricter format reminder. More attempts cost more time and more model calls.',
     status: 'Injecting Msg N, swipe S names the saved snapshot whose notes are added to the next reply — the story state up to that message, never the reply currently being written. The character count is how much prompt space the notes take.',
+    sceneSection: 'Scene state is the current moment of the story: what each character is wearing, where everyone is, and the notable objects in the room. The tracker reads it from each message the same way as the rest of the notes.',
+    sceneTracking: 'Also track outfits and the objects in the scene, and show them in the scene panel. Default: on. Turn it off to keep only the older notes (positions, items, facts) — outfits and scene objects stop being recorded.',
+    sceneInject: 'Add one compact "Right now" line — current outfits, location and key objects — at the top of the Current state text sent to the model, so the model itself knows what everyone is wearing. Default: on. It counts against the Current state size cap.',
+    scenePanelBtn: 'The scene panel opens from the wand (extensions) menu beside the message box — the "Scene panel" entry there toggles it open and closed. It shows the current scene at a glance: location, time, who is wearing what, and what is in the room, following the same snapshot the status line names and following swipes.',
 };
 
 export function helpIconHtml(key) {

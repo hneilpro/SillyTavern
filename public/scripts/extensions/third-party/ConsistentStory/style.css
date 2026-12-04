@@ -119,6 +119,11 @@
     margin: 0;
 }
 
+.cs_settings .cs_hint {
+    opacity: 0.85;
+    font-size: 0.92em;
+}
+
 .cs_settings .cs_btnrow {
     display: flex;
     gap: 10px;
@@ -129,6 +134,86 @@
     width: auto;
     margin: 0;
     white-space: nowrap;
+}
+
+/* ---------- scene panel (v1.5.0) ---------- */
+/* A compact overlay anchored to the right edge, surfaced in the
+   standard drawer chrome vars (blur tint, border, radius) — the
+   same surface language as .drawer-content. It stops above the
+   send form (bottomFormBlockSize) so it never covers the chat
+   input, and caps its width on narrow windows. z-index matches
+   the fillRight drawers (3000): it sits above the chat, below
+   popups. */
+
+.cs_scene_panel {
+    position: fixed;
+    top: calc(var(--topBarBlockSize) + 8px);
+    right: 8px;
+    width: min(330px, calc(100vw - 16px));
+    max-height: calc(100vh - var(--topBarBlockSize) - var(--bottomFormBlockSize) - 16px);
+    max-height: calc(100dvh - var(--topBarBlockSize) - var(--bottomFormBlockSize) - 16px);
+    overflow-y: auto;
+    background-color: var(--SmartThemeBlurTintColor);
+    color: var(--SmartThemeBodyColor);
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 10px;
+    backdrop-filter: blur(var(--SmartThemeBlurStrength));
+    -webkit-backdrop-filter: blur(var(--SmartThemeBlurStrength));
+    padding: 10px;
+    z-index: 3000;
+    display: none;
+    text-align: left;
+}
+
+.cs_scene_panel.open {
+    display: block;
+}
+
+.cs_scene_panel .cs_panel_head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+}
+
+.cs_scene_panel .cs_panel_btns {
+    display: flex;
+    gap: 6px;
+    flex: 0 0 auto;
+}
+
+.cs_scene_panel .cs_panel_btns .menu_button {
+    width: auto;
+    margin: 0;
+    white-space: nowrap;
+}
+
+.cs_scene_panel .cs_panel_meta {
+    opacity: 0.9;
+    font-size: 0.85em;
+    margin-bottom: 6px;
+}
+
+.cs_scene_panel .cs_panel_meta:empty {
+    display: none;
+}
+
+.cs_scene_panel .cs_panel_body {
+    line-height: 1.35;
+}
+
+.cs_scene_panel .cs_panel_loc {
+    font-weight: bold;
+    margin-bottom: 4px;
+}
+
+.cs_scene_panel .cs_panel_char {
+    margin: 5px 0;
+}
+
+.cs_scene_panel .cs_panel_items {
+    margin-top: 6px;
 }
 
 /* ---------- notes editor popup ---------- */
