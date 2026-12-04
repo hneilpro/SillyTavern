@@ -33,6 +33,17 @@ export function snapshotKey(mesId, swipeId) {
     return `${mesId}:${swipeId}`;
 }
 
+// Story notes (v1.7.0): a deliberately SMALL free-form list beside
+// facts/threads — the one place the extractor may record a short
+// storytelling detail that fits no structured field (a promise's
+// exact wording, a recurring motif, a beat to pay off later). Hard
+// caps keep it from becoming a second summary: at most
+// NOTE_MAX_COUNT notes of at most NOTE_MAX_CHARS each; when full,
+// the OLDEST note drops (the same deterministic compaction spirit
+// as the cold tier — no model call, no rewriting).
+export const NOTE_MAX_COUNT = 20;
+export const NOTE_MAX_CHARS = 240;
+
 export function emptyState() {
     return {
         scene: { location: '', time: '', present: [], objects: [] },
@@ -40,7 +51,23 @@ export function emptyState() {
         items: {},      // itemId -> { name, holder: name|null, location: string|null, status }
         facts: [],      // { id, text, evidenceMsg, status: 'active'|'resolved' }
         threads: [],    // { id, text, status: 'open'|'resolved' }
+        notes: [],      // { id, text, evidenceMsg } — capped, see above
     };
+}
+
+// Fill any ledger arrays a pre-notes snapshot lacks (v1.7.0
+// backwards compatibility): states written before notes existed
+// have no notes[] — they read as an empty list, never an error.
+// Idempotent and safe on any state-shaped object.
+export function normalizeState(state) {
+    if (!state || typeof state !== 'object') return emptyState();
+    if (!Array.isArray(state.notes)) state.notes = [];
+    if (!Array.isArray(state.facts)) state.facts = [];
+    if (!Array.isArray(state.threads)) state.threads = [];
+    if (!state.scene || typeof state.scene !== 'object') state.scene = { location: '', time: '', present: [], objects: [] };
+    if (!state.characters || typeof state.characters !== 'object') state.characters = {};
+    if (!state.items || typeof state.items !== 'object') state.items = {};
+    return state;
 }
 
 export function itemIdFromName(name) {
@@ -57,7 +84,7 @@ function ensureCharacter(state, name) {
 const KNOWN_OPS = new Set([
     'set_scene', 'move', 'set_outfit', 'set_condition', 'set_relationship',
     'give_item', 'drop_item', 'set_item_status',
-    'add_fact', 'resolve_fact', 'add_thread', 'resolve_thread',
+    'add_fact', 'resolve_fact', 'add_thread', 'resolve_thread', 'add_note',
 ]);
 
 // Evidence matching normalises whitespace runs on BOTH sides before
@@ -97,6 +124,8 @@ function missingField(op) {
             return needText(op.text) ? null : 'add_fact requires text';
         case 'add_thread':
             return needText(op.text) ? null : 'add_thread requires text';
+        case 'add_note':
+            return needText(op.text) ? null : 'add_note requires text';
         case 'resolve_fact':
             return (needText(op.id) || needText(op.text)) ? null : 'resolve_fact requires id or text';
         case 'resolve_thread':
@@ -117,6 +146,14 @@ export function validateOp(op, state, messageText) {
     if (!normalizeForEvidence(messageText).includes(normalizeForEvidence(op.evidence))) return 'evidence is not a verbatim quote from the message';
     const missing = missingField(op);
     if (missing) return missing;
+    if (op.op === 'add_note') {
+        // Notes stay SMALL by validation, not by clipping after the
+        // fact: an over-long or duplicate note is rejected whole,
+        // like every other invalid op.
+        if (String(op.text).trim().length > NOTE_MAX_CHARS) return `add_note text exceeds ${NOTE_MAX_CHARS} characters`;
+        const notes = Array.isArray(state?.notes) ? state.notes : [];
+        if (notes.some(n => String(n?.text ?? '').trim() === String(op.text).trim())) return 'duplicate note';
+    }
     if (op.op === 'set_item_status' && op.item) {
         const item = state.items[itemIdFromName(op.item)];
         if (item && item.status === 'gone' && op.status === 'gone') return 'item already tombstoned';
@@ -225,12 +262,19 @@ function applyOpUnchecked(state, op, mesId) {
             if (thread) thread.status = 'resolved';
             break;
         }
+        case 'add_note': {
+            if (!Array.isArray(state.notes)) state.notes = [];
+            state.notes.push({ id: `n${mesId}-${state.notes.length + 1}`, text: String(op.text ?? '').trim(), evidenceMsg: mesId });
+            // Cap: oldest drops first — deterministic, no rewriting.
+            while (state.notes.length > NOTE_MAX_COUNT) state.notes.shift();
+            break;
+        }
     }
 }
 
 // Apply validated ops to a deep copy of state. Returns { state, applied, rejected }.
 export function applyDelta(baseState, ops, messageText, mesId) {
-    const state = JSON.parse(JSON.stringify(baseState ?? emptyState()));
+    const state = normalizeState(JSON.parse(JSON.stringify(baseState ?? emptyState())));
     const applied = [];
     const rejected = [];
     for (const op of Array.isArray(ops) ? ops : []) {
@@ -250,7 +294,7 @@ export function applyDelta(baseState, ops, messageText, mesId) {
 // prove against full-copy chains). Unknown ops are skipped, never
 // half-applied. Returns a new state object.
 export function replayDelta(baseState, ops, mesId) {
-    const state = JSON.parse(JSON.stringify(baseState ?? emptyState()));
+    const state = normalizeState(JSON.parse(JSON.stringify(baseState ?? emptyState())));
     applyOpsInPlace(state, ops, mesId);
     return state;
 }
@@ -531,6 +575,9 @@ export function panelSceneView(state) {
         characters,
         objects: [...(Array.isArray(s.objects) ? s.objects : [])],
         looseItems,
+        notes: (Array.isArray(state.notes) ? state.notes : [])
+            .map(n => (typeof n === 'string' ? n : String(n?.text ?? '')).trim())
+            .filter(Boolean),
     };
 }
 
@@ -570,6 +617,14 @@ export function renderState(state, { hotCap = 2000, coldCap = 1200, sceneLine = 
     for (const item of droppedItems) hotLines.push(`Loose: ${item.name}${item.location ? ` ${locationPhrase(item.location)}` : ''}`);
     const openThreads = (state.threads || []).filter(t => t.status === 'open');
     for (const t of openThreads) hotLines.push(`Open thread: ${t.text}`);
+    // Story notes ride the SAME hot tier and cap (v1.7.0) — no new
+    // injection tier: they are lines like any other here, in story
+    // order, and truncateLines elides them from the end first when
+    // the budget is tight, ahead of scene/character state.
+    for (const n of (Array.isArray(state.notes) ? state.notes : [])) {
+        const text = typeof n === 'string' ? n : String(n?.text ?? '');
+        if (text.trim()) hotLines.push(`Note: ${text.trim()}`);
+    }
     // The scene line goes FIRST (v1.5.0): it is the current-moment
     // state the model most needs, and truncateLines drops from the
     // end, so leading is what keeps it inside the budget. A line
@@ -817,7 +872,7 @@ export function reconstructState(snapshots, key) {
         // stored it (failed and pass-through snapshots stored the
         // parent's state; coalesced intermediates likewise).
     }
-    return state;
+    return normalizeState(state);
 }
 
 // All keys whose reconstruction chain passes through `key` (its

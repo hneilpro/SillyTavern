@@ -1,4 +1,126 @@
-# Story Handoff — design note (v1.2.2, 2026-12-04; v1.2.1, v1.2.0, v1.1.0 2026-12-04; v1.0.0 2026-12-03)
+# Story Handoff — design note (v1.3.0, 2026-12-04; v1.2.2, v1.2.1, v1.2.0, v1.1.0 2026-12-04; v1.0.0 2026-12-03)
+
+v1.3.0 (owner's asks, 2026-12-04): five new include toggles, a
+collapsible include group with a live size estimate, a center
+pop-out for the panel, native-format panel headers, and left-side
+exclusivity with the built-in panels.
+
+New includes (each its own checkbox, mirrored in the left panel
+and the drawer block; section order in the file: prompt, card,
+scenario, examples, persona, Author's Note, system prompt,
+post-history, world info, ledger, summary, transcript):
+- Author's Note: the chat's own note text (chat_metadata
+  .note_prompt) — the note SillyTavern actually applies to this
+  chat. There is no separate global/default note value in this
+  build; the per-chat note IS the applied one.
+- Scenario: split out of the character-card section into its own
+  toggle. Uses the app's own resolver (chat scenario override
+  wins over the card's scenario); an override is labelled
+  "# Scenario (chat override)" in the file so its source is
+  never ambiguous.
+- Example dialogues: the resolved example messages (chat
+  mes_example override, else the card's), macros substituted.
+- System prompt: the character system prompt in effect (chat
+  system_prompt override, else the card's data.system_prompt).
+  Read from the raw fields as a fallback because the app's
+  resolver returns '' when the "prefer character prompt" power
+  setting is off — the export's job is to hand over what the
+  card/chat carries. The GLOBAL main/preset prompt is NOT
+  included: this build exposes no clean getter for the active
+  preset's main prompt to extensions, and scraping preset DOM
+  or internals would be fragile. Skipped deliberately, not
+  faked.
+- Post-history instructions: the card's data
+  .post_history_instructions, taken raw for the same reason
+  (the resolver blanks it when "prefer character jailbreak"
+  is off).
+
+Lorebook: unchanged mechanism, now documented as the contract —
+only entries that would actually trigger are exported:
+constant entries always, keyword entries only when a key
+matches the exported transcript text, via the app's
+getSortedEntries() plus the same key-matching the app uses.
+The whole book is never dumped.
+
+Collapsible includes: the whole "Include in the context file"
+group collapses (persisted; starts collapsed; the heading shows
+how many of the 12 are on). A live estimate line under the
+group rebuilds the actual context file through the same code
+path as Download (~tokens / characters / messages / section
+names), debounced, refreshed on any include or count change,
+on panel open, on expanding the group, and on chat switch.
+
+Pop-out: the panel header carries the same pop-out control the
+Author's Note panel has. It follows the native convention
+(upstream's .floating_panel_maximize / .floating_panel_close
+icon classes and the .maximized geometry family) but is wired
+by this extension: upstream's maximize click handler is a
+delegated listener for core .drawer-content elements, and
+this panel is not one. The SAME panel element gains/loses
+.maximized, so every control's state (checkboxes, group
+open/closed, mode, extra-request text, estimate) is preserved
+by construction; the drawer block stays mirrored through the
+shared settings. Mode persists across reloads (panelMode).
+Center mode spends the room: two-column include grid, taller
+template and extra-request fields.
+
+Headers (defect fix, owner's screenshot): both custom panels
+(Story Handoff, Consistent Story scene panel) now use the
+native floating-panel header format — one row, title left,
+plain upstream-styled glyphs (20px, 50% opacity, full on
+hover) right-aligned in that row. The bordered menu_button
+boxes that read as pasted-on custom chrome are gone; the
+scene panel keeps its Edit notes button as the one labelled
+action in the row.
+
+Left-side exclusivity (defect fix): the panel is a left-side
+surface and now follows the native rule — one left surface at
+a time. Native top-bar drawers are exclusive by class
+(doNavbarIconClick closes every .openDrawer and resets every
+.openIcon before opening another; pinned drawers exempt).
+Opening Story Handoff performs that same close-all first,
+and a MutationObserver closes Story Handoff the moment any
+native drawer gains .openDrawer. The Author's Note is the
+exception in this build: it is NOT in the drawer class system
+(its own module shows/hides #floatingPrompt by display). So
+opening Handoff closes it through its own #ANClose button,
+and its opening is detected two ways — an edge-triggered
+observer on the note element (hidden-to-visible only, so the
+note's own close fade never masquerades as an opening) and a
+capture-phase click hook on its one opening action
+(#option_toggle_AN), which is the deterministic signal when
+CSS transitions stall in background/headless tabs. The wand
+entry re-syncs through the same setPanelOpen path both ways.
+The center pop-out is the same element, so no side copy is
+ever left behind it.
+
+Vector memory: NOT included. This build exposes no clean,
+reliable source for a chat's vector-store insertions to
+extensions; bolting on a scrape of the Vectors extension's
+internals would be fragile. Skipped deliberately.
+
+Verification: node suite for handoff-core covers every new
+toggle removing exactly its section, the scenario/override
+split, empty-input suppression, panel-mode/count helpers, and
+help-text coverage. Live (headless Edge over CDP, throwaway
+chat on the stock Seraphina card, removed afterwards): real
+downloads contained exactly the checked sections — Author's
+Note and Scenario proven with in-memory chat fixtures,
+Example dialogues and System prompt proven with in-memory
+chat overrides (Seraphina's card genuinely carries none of
+those three fields, verified from the card data), toggling
+off removed exactly those sections; the side/center round
+trip preserved a changed checkbox, the group state, and
+typed extra-request text in panel AND drawer; exclusivity
+verified both directions over two full cycles (Author's Note
+opens -> Handoff closes; Handoff opens -> note closes and
+stays open; same for the center mode); screenshots at full
+and half window of collapsed/expanded/center/drawer/scene
+states reviewed, headers compared side-by-side with the
+Author's Note header. Zero app console errors. Owner
+settings restored from a pre-test snapshot and re-verified
+after reload; his real chat untouched.
+
 
 v1.2.2 (UI audit fix, 2026-12-04): the left panel no longer floats
 8px off the top bar and screen edge as a rounded card — that

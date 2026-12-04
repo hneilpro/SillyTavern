@@ -1,5 +1,55 @@
 # Consistent Story — design notes
 
+Story notes (v1.7.0, 2026-12-04, owner's ask): the ledger gains
+ONE deliberately simple extra capability — a capped list of
+short free-form notes (notes[] alongside facts/threads) for
+storytelling details that fit no other field. Design kept
+minimal on purpose:
+- Schema: notes is a plain string array on the ledger state.
+  normalizeState() backfills it (and any other missing field)
+  on every state load path — applyDelta, replayDelta, and the
+  end of reconstructState — so pre-v1.7 snapshots without
+  notes[] load as empty notes with no migration step, and
+  delta-stored snapshots keep working exactly like facts.
+- Writes: extraction may propose add_note with the same
+  verbatim-evidence gate as every other op (the quote must
+  appear in the message text). Deterministic validation:
+  text capped at 240 chars (NOTE_MAX_CHARS), exact duplicates
+  rejected, count capped at 20 (NOTE_MAX_COUNT) with the
+  OLDEST note dropped when full. The extraction prompt asks
+  for notes rarely — at most one short note per message, and
+  never for anything a fact, location, or thread already
+  covers, and never as a summary.
+- Injection: notes render inside the EXISTING hot tier (no
+  new tier, no new budget) as "Note: ..." lines after the
+  open threads, subject to the same whole-line truncation.
+- Surfaces: the snapshot viewer's JSON editor shows/edits
+  notes[] like any other field; the scene panel gains a small
+  "Story notes" section fed by panelSceneView().notes.
+- Explicitly NOT added (owner's decisions, same day):
+  who-knows-what / knowledge tracking (too complex, would
+  risk the ledger), and per-chat settings (global settings
+  are enough).
+
+Header fix (v1.7.0, owner's screenshot): the scene panel
+header now matches the native Author's Note / drawer header
+format — one row, title left, actions right-aligned in that
+row, and the close is upstream's own .floating_panel_close
+glyph (fa-circle-xmark, 20px, 50% opacity) instead of the
+custom round button that sat out of line. Story Handoff's
+panel header was fixed to the same format in its v1.3.0.
+
+Verification: core suite 55/55 — new tests cover add_note
+applying with evidence, the evidence/length/duplicate gates,
+the cap dropping the oldest, hot-tier + panel rendering, and
+pre-notes snapshots loading as empty notes through both
+direct state and delta reconstruction. Live: a real
+extraction on a throwaway stock-card chat committed an
+add_note whose text appeared in the scene panel's Story
+notes section in the same pass; headers screenshot-compared
+against the Author's Note panel. Zero app console errors.
+
+
 UI audit fix (v1.6.2, 2026-12-04): the scene panel no longer floats
 8px off the top bar and screen edge as a rounded card — that
 floating-card form read as a modal overlay, unlike every native

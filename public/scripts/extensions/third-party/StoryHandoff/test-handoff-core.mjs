@@ -22,6 +22,9 @@ import {
     panelToggleLabel,
     wandEntryVisible,
     panelVisible,
+    normalizePanelMode,
+    panelMode,
+    countIncludesOn,
     HELP_TEXTS,
     helpIconHtml,
 } from './handoff-core.js';
@@ -263,11 +266,11 @@ const fullInput = {
 {
     const built = buildContextFile(fullInput);
     const md = built.markdown;
-    assert.deepEqual(built.sections, ['Character card', 'Persona', 'Lorebook', 'Ledger', 'Summary', 'Transcript']);
+    assert.deepEqual(built.sections, ['Character card', 'Scenario', 'Persona', 'Lorebook', 'Ledger', 'Summary', 'Transcript']);
     assert.strictEqual(built.messageCount, 4);
     assert.strictEqual(built.approxTokens, estimateTokens(md));
-    // Section order per spec: title, card, persona, WI, ledger, summary, transcript.
-    const order = ['# Story context — Mara Venn', '# Character — Mara Venn', '# My persona — Tobin',
+    // Section order per spec: title, card, scenario, persona, WI, ledger, summary, transcript.
+    const order = ['# Story context — Mara Venn', '# Character — Mara Venn', '# Scenario', '# My persona — Tobin',
         '# World info', '# Story ledger', '# Story summary so far', '# Conversation so far'];
     let last = -1;
     for (const h of order) {
@@ -306,7 +309,7 @@ const fullInput = {
     // exports in a hosted chat that already has the card/persona/WI).
     const noCardEtc = buildContextFile({
         ...fullInput,
-        include: { card: false, persona: false, lorebook: false, ledger: true, summary: true, transcript: true },
+        include: { card: false, persona: false, lorebook: false, scenario: false, ledger: true, summary: true, transcript: true },
     });
     assert.deepEqual(noCardEtc.sections, ['Ledger', 'Summary', 'Transcript']);
     assert.ok(!noCardEtc.markdown.includes('Gull Rock lighthouse'));
@@ -316,7 +319,7 @@ const fullInput = {
         ...fullInput,
         include: { card: true, persona: true, lorebook: true, ledger: true, summary: true, transcript: false },
     });
-    assert.deepEqual(noTranscript.sections, ['Character card', 'Persona', 'Lorebook', 'Ledger', 'Summary']);
+    assert.deepEqual(noTranscript.sections, ['Character card', 'Scenario', 'Persona', 'Lorebook', 'Ledger', 'Summary']);
     assert.strictEqual(noTranscript.messageCount, 0);
 
     // Ledger with only a hot tier still renders.
@@ -338,11 +341,74 @@ const fullInput = {
     assert.ok(!separate.markdown.includes('You are helping continue a roleplay story.'));
 }
 
+// ---------- new includes (v1.3.0): author's note, scenario split,
+// examples, system prompt, post-history ----------
+{
+    const rich = {
+        ...fullInput,
+        authorsNote: 'Keep the ferry bell motif in every scene.',
+        examples: '<START>\n{{user}}: Mind the lantern.\n{{char}}: Always do, ferryman.',
+        systemPrompt: 'You are Mara Venn, keeper of Gull Rock.',
+        postHistory: 'Answer in Mara\'s voice only.',
+        include: { card: true, persona: true, lorebook: true, ledger: true, summary: true, transcript: true, authorsNote: true, scenario: true, examples: true, systemPrompt: true, postHistory: true },
+    };
+    const built = buildContextFile(rich);
+    assert.deepEqual(built.sections, ['Character card', 'Scenario', 'Example dialogues', 'Persona', "Author's Note", 'System prompt', 'Post-history instructions', 'Lorebook', 'Ledger', 'Summary', 'Transcript']);
+    assert.ok(built.markdown.includes('# Author\'s Note\n\nKeep the ferry bell motif in every scene.'));
+    assert.ok(built.markdown.includes('# Example dialogues — Mara Venn'));
+    assert.ok(built.markdown.includes('# System prompt in effect\n\nYou are Mara Venn, keeper of Gull Rock.'));
+    assert.ok(built.markdown.includes('# Post-history instructions\n\nAnswer in Mara\'s voice only.'));
+    // Scenario is no longer inside the card section.
+    const cardBlock = built.markdown.slice(built.markdown.indexOf('# Character —'), built.markdown.indexOf('# Scenario'));
+    assert.ok(!cardBlock.includes('A night ferry crossing.'));
+    assert.ok(built.markdown.includes('# Scenario\n\nA night ferry crossing.'));
+
+    // Each new toggle removes exactly its own section.
+    for (const [key, marker] of [['authorsNote', 'ferry bell motif'], ['examples', 'Always do, ferryman'], ['systemPrompt', 'keeper of Gull Rock'], ['postHistory', 'Answer in Mara']]) {
+        const off = buildContextFile({ ...rich, include: { ...rich.include, [key]: false } });
+        assert.ok(!off.markdown.includes(marker), `toggle off failed: ${key}`);
+    }
+    // Scenario off: scenario text gone even though the card is on.
+    const noScenario = buildContextFile({ ...rich, include: { ...rich.include, scenario: false } });
+    assert.ok(!noScenario.markdown.includes('A night ferry crossing.'));
+    assert.ok(noScenario.markdown.includes('Mara Venn keeps the Gull Rock lighthouse.'));
+    // Card off but scenario on: scenario still exports on its own.
+    const scenarioOnly = buildContextFile({ ...rich, include: { ...rich.include, card: false } });
+    assert.ok(scenarioOnly.sections.includes('Scenario'));
+    assert.ok(!scenarioOnly.sections.includes('Character card'));
+    // Override labelling.
+    const overridden = buildContextFile({ ...rich, scenarioFromOverride: true });
+    assert.ok(overridden.markdown.includes('# Scenario (chat override)'));
+    // Empty new inputs emit nothing even with toggles on.
+    const empty = buildContextFile({ ...fullInput, authorsNote: '  ', examples: '', systemPrompt: '', postHistory: '' });
+    assert.ok(!empty.sections.includes("Author's Note"));
+    assert.ok(!empty.sections.includes('Example dialogues'));
+    assert.ok(!empty.sections.includes('System prompt'));
+    assert.ok(!empty.sections.includes('Post-history instructions'));
+}
+
+// ---------- panel mode + include counting (v1.3.0) ----------
+{
+    assert.strictEqual(normalizePanelMode('center'), 'center');
+    assert.strictEqual(normalizePanelMode('side'), 'side');
+    assert.strictEqual(normalizePanelMode('bogus'), 'side');
+    assert.strictEqual(normalizePanelMode(undefined), 'side');
+    assert.strictEqual(panelMode({ panelMode: 'center' }), 'center');
+    assert.strictEqual(panelMode({}), 'side');
+    assert.strictEqual(panelMode(null), 'side');
+    assert.strictEqual(countIncludesOn({ a: true, b: false, c: true }, ['a', 'b', 'c']), 2);
+    assert.strictEqual(countIncludesOn({}, ['a']), 0);
+    assert.strictEqual(countIncludesOn(null, ['a']), 0);
+    assert.strictEqual(countIncludesOn({ a: true }, null), 0);
+}
+
 // ---------- help texts ----------
 {
     const required = ['enabled', 'mode', 'promptTemplate', 'polishTemplate', 'extraRequest', 'framing',
         'transcriptCount', 'includeCard', 'includePersona', 'includeLorebook',
-        'includeLedger', 'includeSummary', 'includeTranscript', 'promptInFile', 'status'];
+        'includeLedger', 'includeSummary', 'includeTranscript', 'promptInFile', 'status',
+        'includeScenario', 'includeExamples', 'includeAuthorsNote', 'includeSystemPrompt',
+        'includePostHistory', 'includesToggle', 'estimate', 'popout'];
     for (const key of required) {
         assert.ok(typeof HELP_TEXTS[key] === 'string' && HELP_TEXTS[key].length > 20, `help text missing/short: ${key}`);
         const html = helpIconHtml(key);

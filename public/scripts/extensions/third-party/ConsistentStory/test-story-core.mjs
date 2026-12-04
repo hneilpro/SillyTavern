@@ -9,6 +9,7 @@ import {
     HELP_TEXTS, helpIconHtml,
     replayDelta, reconstructState, descendantKeys, migrateSnapshotIndex,
     planExtractionBatches, renderColdTier, clipText, isCheckpointDepth,
+    normalizeState, NOTE_MAX_COUNT, NOTE_MAX_CHARS,
     SNAPSHOT_VERSION,
 } from './story-core.js';
 
@@ -920,6 +921,87 @@ ok('regression v1.6.1: delete a scene-changing reply + edit the user message bef
     assert.ok(finalState.facts.some(f => f.text.includes('inside before soundcheck')));
     assert.ok(!finalState.facts.some(f => f.text.includes('blue towels')));
     assert.equal(firstMismatchIndex(snaps, [...messages, { mes: m2, swipe_id: 0 }]), -1);
+});
+
+// ---------- story notes (v1.7.0) ----------
+const noteMsg = 'Mara said, "I promise I will ring the ferry bell twice when I return," and smiled.';
+
+ok('add_note applies with verbatim evidence', () => {
+    const { state, applied, rejected } = applyDelta(emptyState(), [
+        { op: 'add_note', text: 'Mara promised to ring the ferry bell twice when she returns', evidence: 'ring the ferry bell twice when I return' },
+    ], noteMsg, 3);
+    assert.equal(rejected.length, 0);
+    assert.equal(applied.length, 1);
+    assert.equal(state.notes.length, 1);
+    assert.equal(state.notes[0].evidenceMsg, 3);
+    assert.ok(state.notes[0].id.startsWith('n3-'));
+});
+
+ok('add_note is evidence-gated, length-capped and de-duplicated', () => {
+    const base = applyDelta(emptyState(), [
+        { op: 'add_note', text: 'The bell promise matters', evidence: 'ring the ferry bell twice' },
+    ], noteMsg, 0).state;
+    const fabricated = applyDelta(base, [
+        { op: 'add_note', text: 'A made-up motif', evidence: 'this text is not in the message' },
+    ], noteMsg, 1);
+    assert.equal(fabricated.applied.length, 0);
+    assert.equal(fabricated.state.notes.length, 1);
+    const tooLong = applyDelta(base, [
+        { op: 'add_note', text: 'x'.repeat(NOTE_MAX_CHARS + 1), evidence: 'ring the ferry bell twice' },
+    ], noteMsg, 1);
+    assert.equal(tooLong.applied.length, 0);
+    assert.match(tooLong.rejected[0].error, /exceeds/);
+    const dupe = applyDelta(base, [
+        { op: 'add_note', text: 'The bell promise matters', evidence: 'ring the ferry bell twice' },
+    ], noteMsg, 1);
+    assert.equal(dupe.applied.length, 0);
+    assert.match(dupe.rejected[0].error, /duplicate/);
+});
+
+ok('notes cap drops the oldest, never the newest', () => {
+    let state = emptyState();
+    for (let i = 0; i < NOTE_MAX_COUNT + 5; i++) {
+        state = applyDelta(state, [
+            { op: 'add_note', text: `Note number ${i}`, evidence: 'ring the ferry bell twice' },
+        ], noteMsg, i).state;
+    }
+    assert.equal(state.notes.length, NOTE_MAX_COUNT);
+    assert.equal(state.notes[0].text, 'Note number 5');
+    assert.equal(state.notes[state.notes.length - 1].text, `Note number ${NOTE_MAX_COUNT + 4}`);
+});
+
+ok('notes render inside the existing hot tier and panel view', () => {
+    const { state } = applyDelta(emptyState(), [
+        { op: 'set_scene', location: 'dock', evidence: 'slipped into the library' },
+        { op: 'add_note', text: 'The bell promise matters', evidence: 'ring the ferry bell twice' },
+    ], noteMsg + ' Mara slipped into the library.', 0);
+    const { hot } = renderState(state, { hotCap: 2000, coldCap: 1200 });
+    assert.ok(hot.includes('Note: The bell promise matters'));
+    const view = panelSceneView(state);
+    assert.deepEqual(view.notes, ['The bell promise matters']);
+});
+
+ok('pre-notes snapshots load as empty notes (backwards compatibility)', () => {
+    const legacy = emptyState();
+    delete legacy.notes; // a state written before v1.7.0
+    const { state } = applyDelta(legacy, [
+        { op: 'add_fact', text: 'The ferry runs until October', evidence: 'ring the ferry bell twice' },
+    ], noteMsg, 0);
+    assert.deepEqual(state.notes, []);
+    // Reconstruction from a stored legacy checkpoint state.
+    const snaps = { '0:0': { mesId: 0, swipeId: 0, parent: null, state: legacy, delta: null } };
+    const rebuilt = reconstructState(snaps, '0:0');
+    assert.deepEqual(rebuilt.notes, []);
+    assert.deepEqual(panelSceneView(rebuilt).notes, []);
+    assert.deepEqual(normalizeState({}).notes, []);
+    assert.deepEqual(normalizeState(null).notes, []);
+});
+
+ok('notes survive delta replay exactly like facts (swipe/rebuild path)', () => {
+    const ops = [{ op: 'add_note', text: 'The bell promise matters', evidence: 'ring the ferry bell twice' }];
+    const viaApply = applyDelta(emptyState(), ops, noteMsg, 2).state;
+    const viaReplay = replayDelta(emptyState(), ops, 2);
+    assert.deepEqual(viaReplay.notes, viaApply.notes);
 });
 
 console.log(`\n${passed} tests passed`);

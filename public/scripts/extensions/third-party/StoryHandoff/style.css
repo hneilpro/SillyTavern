@@ -46,6 +46,50 @@
     gap: 6px;
 }
 
+/* ---------- collapsible include group (v1.3.0) ---------- */
+/* Twelve toggles dominated the panel; the group now collapses
+   behind its heading, which always shows the on-count so the
+   state reads while closed. Body shows only while .open. */
+.sh_settings .sh_inc_head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: bold;
+    margin-top: 4px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.sh_settings .sh_inc_head .sh_inc_title {
+    flex: 0 0 auto;
+}
+
+.sh_settings .sh_inc_count {
+    flex: 1 1 auto;
+    font-weight: normal;
+    font-size: 0.85em;
+    opacity: 0.75;
+    white-space: nowrap;
+}
+
+.sh_settings .sh_inc_body {
+    display: none;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 6px;
+}
+
+.sh_settings .sh_inc.open .sh_inc_body {
+    display: flex;
+}
+
+.sh_settings .sh_estimate {
+    opacity: 0.85;
+    font-size: 0.9em;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
 .sh_settings .sh_numrow {
     display: flex;
     flex-direction: column;
@@ -197,11 +241,81 @@
     padding-bottom: 4px;
 }
 
-.sh_panel .sh_panel_close {
-    width: auto;
-    margin: 0;
+/* Header controls (v1.3.0 header fix): the NATIVE floating-panel
+   pattern, exactly as the Author's Note panel (#floatingPrompt)
+   does it — title left, and a small control group at the top-right
+   of the SAME row holding plain glyphs styled by upstream's own
+   .floating_panel_maximize / .floating_panel_close classes (20px,
+   50% opacity, full on hover, pointer cursor). No bordered
+   menu_button boxes: those read as pasted-on custom chrome next
+   to every built-in panel. Only the group's flex layout is ours. */
+.sh_panel .sh_panel_controls {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
     flex: 0 0 auto;
-    white-space: nowrap;
+    min-width: 55px;
+}
+
+.sh_panel .sh_panel_popout {
+    display: flex;
+    align-items: center;
+    flex: 0 0 auto;
+}
+
+.sh_panel .sh_panel_close {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+}
+
+/* ---------- center pop-out (v1.3.0) ---------- */
+/* The Author's Note move-to-center pattern: upstream's maximized
+   drawer-content takes width var(--sheldWidth), centered, top at
+   the top bar. Same geometry here for the same panel element, so
+   the chat column itself frames the pop-out. The extra room is
+   used, not just stretched: the include list goes two-column and
+   the template / extra-request fields grow. */
+.sh_panel.maximized {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: min(var(--sheldWidth), 97dvw);
+    border-left: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 0 0 10px 10px;
+    z-index: 3001;
+}
+
+.sh_panel.maximized .sh_inc.open .sh_inc_body {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 18px;
+    row-gap: 8px;
+    align-items: start;
+}
+
+.sh_panel.maximized .sh_inc_body .sh_numrow,
+.sh_panel.maximized .sh_inc_body .sh_statusrow {
+    grid-column: 1 / -1;
+}
+
+.sh_panel.maximized .sh_template {
+    min-height: 230px;
+}
+
+.sh_panel.maximized .sh_extra {
+    min-height: 96px;
+}
+
+@media screen and (max-width: 1000px) {
+    .sh_panel.maximized {
+        width: calc(100dvw - 16px);
+    }
+
+    .sh_panel.maximized .sh_inc.open .sh_inc_body {
+        grid-template-columns: 1fr;
+    }
 }
 
 .sh_panel .sh_body {

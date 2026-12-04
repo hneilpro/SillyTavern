@@ -224,7 +224,8 @@ function refreshInjection() {
 const EXTRACTION_RULES = [
     'You maintain a story continuity ledger. Given the CURRENT LEDGER and ONE new message, output ONLY the changes the message makes, as delta ops.',
     'Rules: every op needs "evidence": a verbatim quote copied exactly from the message. Only record durable facts: scene location/time, who is present, character locations, conditions/injuries, who holds which item, item state changes, relationship changes, hard facts, and plot threads opened or resolved. No style, no dialogue summaries, no guesses. If nothing durable changed, return {"ops": []}.',
-    'Op shapes: set_scene {location?, time?, present?[], objects?[]}; move {entity, to}; set_outfit {entity, outfit}; set_condition {entity, condition}; set_relationship {entity, with, text}; give_item {item, holder}; drop_item {item, location?}; set_item_status {item, status: intact|damaged|lost|gone}; add_fact {text}; resolve_fact {id or text}; add_thread {text}; resolve_thread {id or text}.',
+    'Op shapes: set_scene {location?, time?, present?[], objects?[]}; move {entity, to}; set_outfit {entity, outfit}; set_condition {entity, condition}; set_relationship {entity, with, text}; give_item {item, holder}; drop_item {item, location?}; set_item_status {item, status: intact|damaged|lost|gone}; add_fact {text}; resolve_fact {id or text}; add_thread {text}; resolve_thread {id or text}; add_note {text}.',
+    'Story notes (add_note): RARELY, when the message holds a small storytelling detail that fits NO other op — the exact wording of a promise, a recurring motif or symbol, a mood beat clearly meant to pay off later — record it as ONE short add_note (a single sentence, under 240 characters). Never use add_note for facts, locations, items or threads (those have their own ops), never summarise the message, and never add more than one note per message. Most messages need no note at all.',
     'Output format: ONLY a JSON object {"ops": [ ... ]}. Every op is a JSON object with "op" set to the op name and "evidence" set to its verbatim quote, plus the fields shown for that op.',
     'Location transitions are the highest-priority change in any message: when anyone enters or leaves a place, goes indoors or outdoors, passes a checkpoint, guard, gate or door, or arrives somewhere new, emit set_scene with the location where the action ENDS (never a place that is only mentioned, faced, or looked at), the FULL updated present list (anyone left behind — a guard at his post, someone who stayed outside — is REMOVED from present), and a move op for each character whose place changed.',
     'Completed one-time events must be closed out in the same delta so they are never replayed: when a blocker is removed or an obstacle is passed (a guard lets someone through, a door is unlocked, entry is granted, a journey arrives), emit resolve_thread for the open thread it resolves (match its text) AND add_fact stating the completed outcome (e.g. "X is inside the venue; she was let past the security guard — entry is finished"). If the CURRENT LEDGER still shows an old location, a stale present list, or an open blocked/entry thread that this message has overtaken, fix it in this same delta.',
@@ -1074,7 +1075,16 @@ function refreshScenePanel() {
         items.textContent = sceneBits.join(', ');
         sec.appendChild(items);
     }
-    if (!view.characters.length && !sceneBits.length && !view.location) {
+    if (view.notes?.length) {
+        const sec = section('Story notes');
+        for (const note of view.notes) {
+            const el = document.createElement('div');
+            el.classList.add('cs_panel_items');
+            el.textContent = note;
+            sec.appendChild(el);
+        }
+    }
+    if (!view.characters.length && !sceneBits.length && !view.location && !view.notes?.length) {
         line('Nothing recorded for the current scene yet.');
     }
 }
@@ -1109,7 +1119,7 @@ function buildScenePanel() {
             <b>Scene right now</b>
             <span class="cs_panel_btns">
                 <button class="menu_button cs_panel_edit">Edit notes</button>
-                <button class="cs_panel_close" title="Close scene panel"><i class="fa-solid fa-xmark"></i></button>
+                <div class="fa-fw fa-solid fa-circle-xmark floating_panel_close cs_panel_close" title="Close scene panel"></div>
             </span>
         </div>
         <div class="cs_panel_body"></div>

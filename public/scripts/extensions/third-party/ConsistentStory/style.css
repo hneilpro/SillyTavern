@@ -252,20 +252,17 @@
     padding: 2px 8px;
 }
 
-/* Close is a quiet icon button, not a second bordered action. */
+/* Close is the NATIVE floating-panel close (v1.7.0 header fix):
+   the same fa-circle-xmark glyph with upstream's own
+   .floating_panel_close styling (20px, 50% opacity, full on
+   hover) that the Author's Note panel uses — no custom round
+   button chrome, so the header row reads as built-in. The class
+   comes from upstream style.css; only its flex alignment in the
+   header row is set here. */
 .cs_scene_panel .cs_panel_close {
-    background: none;
-    border: none;
-    color: inherit;
-    opacity: 0.75;
-    cursor: pointer;
-    padding: 4px 6px;
-    font-size: 1em;
-    line-height: 1;
-}
-
-.cs_scene_panel .cs_panel_close:hover {
-    opacity: 1;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
 }
 
 /* Snapshot provenance is a footer, under a hairline — not content. */

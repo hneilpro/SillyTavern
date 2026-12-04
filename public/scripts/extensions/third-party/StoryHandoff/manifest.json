@@ -1,1 +1,15 @@
-{"author":"the owner","css":"style.css","description":"Hands the current roleplay to a hosted chat AI to draft the user's next reply as his persona, in first person — or to polish his own draft. Copies the instruction prompt to the clipboard and downloads a Markdown context file (card, persona, lorebook, Consistent Story ledger, summary, transcript) under a stable per-character filename so repeat downloads replace the same file. Read-only: never edits chats, cards, or story data.","display_name":"Story Handoff","homePage":"","hooks":{"activate":"init"},"js":"index.js","loading_order":100,"optional":[],"requires":[],"version":"1.2.2"}
+{
+    "author": "the owner",
+    "css": "style.css",
+    "description": "Hands the current roleplay to a hosted chat AI to draft the user's next reply as his persona, in first person \u2014 or to polish his own draft. Copies the instruction prompt to the clipboard and downloads a Markdown context file (card, scenario, persona, author's note, triggered lorebook entries, system/post-history instructions, example dialogues, Consistent Story ledger, summary, transcript) under a stable per-character filename so repeat downloads replace the same file. The include list is a collapsible group with a live size estimate, and the left panel pops out to a large center view (Author's Note pattern) and back with all state preserved. Read-only: never edits chats, cards, or story data.",
+    "display_name": "Story Handoff",
+    "homePage": "",
+    "hooks": {
+        "activate": "init"
+    },
+    "js": "index.js",
+    "loading_order": 100,
+    "optional": [],
+    "requires": [],
+    "version": "1.3.0"
+}

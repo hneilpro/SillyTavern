@@ -1,6 +1,13 @@
-// Story Handoff v1.1.0 — hands the current roleplay to a hosted
+// Story Handoff v1.3.0 — hands the current roleplay to a hosted
 // chat AI so it can draft HIS next reply, as his persona, in first
 // person.
+//
+// v1.3.0: five new include toggles (Author's Note, Scenario split
+// out of the card, Example dialogues, System prompt, Post-history
+// instructions), the include group collapses behind a heading
+// with an on-count, a live size estimate sits in the group, and
+// the left panel pops out to a large center view and back (the
+// Author's Note move-to-center pattern) with all state preserved.
 //
 // v1.1.0: the two wand-menu quick entries are replaced by ONE
 // 'Show/Hide Story Handoff' entry that toggles a left-side panel
@@ -36,6 +43,9 @@ import {
     panelToggleLabel,
     wandEntryVisible,
     panelVisible,
+    normalizePanelMode,
+    panelMode,
+    countIncludesOn,
     helpIconHtml,
 } from './handoff-core.js';
 
@@ -56,10 +66,44 @@ const defaultSettings = {
     includeLedger: true,
     includeSummary: true,
     includeTranscript: true,
+    includeAuthorsNote: true,
+    includeScenario: true,
+    includeExamples: true,
+    includeSystemPrompt: true,
+    includePostHistory: true,
     promptInFile: false,
+    // The include checkbox group is collapsible (v1.3.0): with
+    // twelve toggles it dominated the panel, so it starts collapsed
+    // and the heading carries the on-count. Persisted per owner.
+    includesOpen: false,
     panelOpen: false,
+    // Panel display mode (v1.3.0): 'side' dock or 'center' pop-out
+    // (the Author's Note move-to-center pattern). Persisted, so the
+    // panel reopens the way it was left.
+    panelMode: 'side',
     lastExport: null,
 };
+
+// The include toggles, in display order: [settings key, checkbox
+// class, label, help key]. One list drives the controls HTML, the
+// settings normalisation, the sync, the wiring, the on-count in
+// the collapsible heading, and the include map for the export —
+// add a toggle here and nowhere else.
+const INCLUDE_SPEC = [
+    ['includeCard', 'sh_inc_card', 'Character card', 'includeCard'],
+    ['includeScenario', 'sh_inc_scenario', 'Scenario', 'includeScenario'],
+    ['includePersona', 'sh_inc_persona', 'Persona', 'includePersona'],
+    ['includeAuthorsNote', 'sh_inc_authors_note', "Author's Note", 'includeAuthorsNote'],
+    ['includeLorebook', 'sh_inc_lorebook', 'Lorebook (world info)', 'includeLorebook'],
+    ['includeLedger', 'sh_inc_ledger', 'Consistent Story ledger', 'includeLedger'],
+    ['includeSummary', 'sh_inc_summary', 'Story summary (Summarize)', 'includeSummary'],
+    ['includeExamples', 'sh_inc_examples', 'Example dialogues', 'includeExamples'],
+    ['includeSystemPrompt', 'sh_inc_system', 'System prompt', 'includeSystemPrompt'],
+    ['includePostHistory', 'sh_inc_posthistory', 'Post-history instructions', 'includePostHistory'],
+    ['includeTranscript', 'sh_inc_transcript', 'Transcript', 'includeTranscript'],
+    ['promptInFile', 'sh_prompt_in_file', 'Prompt at top of the downloaded file', 'promptInFile'],
+];
+const INCLUDE_KEYS = INCLUDE_SPEC.map(([key]) => key);
 
 function settings() {
     const ctx = getContext();
@@ -80,9 +124,10 @@ function settings() {
     for (const key of ['promptTemplate', 'polishTemplate', 'extraRequest']) {
         if (typeof stored[key] !== 'string') stored[key] = defaultSettings[key];
     }
-    for (const key of ['enabled', 'includeCard', 'includePersona', 'includeLorebook', 'includeLedger', 'includeSummary', 'includeTranscript', 'promptInFile', 'includeFraming', 'panelOpen']) {
+    for (const key of ['enabled', ...INCLUDE_KEYS, 'includeFraming', 'panelOpen', 'includesOpen']) {
         stored[key] = !!stored[key];
     }
+    stored.panelMode = normalizePanelMode(stored.panelMode);
     return stored;
 }
 
@@ -92,26 +137,56 @@ function hasChat() {
 }
 
 // Character card fields via SillyTavern's own resolver (macros
-// substituted, per-chat scenario override honoured) — the same text
-// the app itself puts into generations. Falls back to the raw card.
+// substituted, per-chat overrides honoured) — the same text the
+// app itself puts into generations. Falls back to the raw card.
+// v1.3.0: also resolves the example dialogues, the system prompt
+// in effect, and the post-history instructions, from the same
+// resolver (its `system` is the chat system-prompt override or the
+// card's, its `jailbreak` is the card's post-history instructions,
+// its `mesExamples` honours the per-chat example override). The
+// resolver returns '' for system/jailbreak when the owner has the
+// "prefer character" toggles off, so those two fall back to the
+// raw override/card values — the export should carry what the
+// card/chat actually says, not the preset preference.
+// The connection preset's global MAIN prompt is deliberately not
+// gathered: this build exposes no clean getter for it to
+// extensions (see DESIGN.md v1.3.0).
 function gatherCard() {
     const ctx = getContext();
+    const ch = ctx.characters?.[ctx.characterId] ?? {};
+    const meta = ctx.chatMetadata ?? {};
+    const raw = {
+        description: String(ch.description || '').trim(),
+        personality: String(ch.personality || '').trim(),
+        scenario: String(ch.scenario || '').trim(),
+        examples: String(meta.mes_example || ch.mes_example || ch.data?.mes_example || '').trim(),
+        systemPrompt: String(meta.system_prompt || ch.data?.system_prompt || ch.system_prompt || '').trim(),
+        postHistory: String(ch.data?.post_history_instructions || ch.post_history_instructions || '').trim(),
+    };
     try {
         if (typeof ctx.getCharacterCardFields === 'function') {
             const fields = ctx.getCharacterCardFields() || {};
             return {
-                description: String(fields.description || '').trim(),
-                personality: String(fields.personality || '').trim(),
-                scenario: String(fields.scenario || '').trim(),
+                description: String(fields.description || '').trim() || raw.description,
+                personality: String(fields.personality || '').trim() || raw.personality,
+                scenario: String(fields.scenario || '').trim() || raw.scenario,
+                examples: String(fields.mesExamples || '').trim() || raw.examples,
+                systemPrompt: String(fields.system || '').trim() || raw.systemPrompt,
+                postHistory: String(fields.jailbreak || '').trim() || raw.postHistory,
+                scenarioFromOverride: !!String(meta.scenario ?? '').trim(),
             };
         }
     } catch { /* fall through to the raw card */ }
-    const ch = ctx.characters?.[ctx.characterId] ?? {};
-    return {
-        description: String(ch.description || '').trim(),
-        personality: String(ch.personality || '').trim(),
-        scenario: String(ch.scenario || '').trim(),
-    };
+    return { ...raw, scenarioFromOverride: !!String(meta.scenario ?? '').trim() };
+}
+
+// This chat's Author's Note, exactly as SillyTavern stores and
+// applies it: the per-chat note_prompt in chat metadata (the
+// authors-note module's own key). No global/default note exists
+// in this build — the note is per-chat by design upstream.
+function gatherAuthorsNote() {
+    const ctx = getContext();
+    return String(ctx.chatMetadata?.note_prompt ?? '').trim();
 }
 
 // The current persona: name + description, with macros in the
@@ -185,6 +260,71 @@ async function gatherExport() {
         s.includeLorebook ? gatherWorldEntries(scanText) : Promise.resolve([]),
     ]);
     return { transcript, ledger, worldEntries };
+}
+
+// Assemble the context file from the CURRENT settings and chat —
+// the single path both Download and the live size estimate use,
+// so the estimate can never drift from what a download would
+// produce. Lorebook selection is the triggered-only filter in
+// gatherWorldEntries (constant + keyword-matched against the
+// exported transcript), never the whole book.
+async function buildCurrentFile() {
+    const ctx = getContext();
+    const s = settings();
+    const { transcript, ledger, worldEntries } = await gatherExport();
+    const card = gatherCard();
+    return buildContextFile({
+        charName: charName(),
+        dateStr: new Date().toLocaleString(),
+        card,
+        persona: gatherPersona(),
+        authorsNote: gatherAuthorsNote(),
+        examples: card.examples,
+        systemPrompt: card.systemPrompt,
+        postHistory: card.postHistory,
+        scenarioFromOverride: card.scenarioFromOverride,
+        worldEntries,
+        ledger,
+        summary: latestSummary(ctx.chat),
+        transcript,
+        include: {
+            card: s.includeCard,
+            persona: s.includePersona,
+            lorebook: s.includeLorebook,
+            ledger: s.includeLedger,
+            summary: s.includeSummary,
+            transcript: s.includeTranscript,
+            authorsNote: s.includeAuthorsNote,
+            scenario: s.includeScenario,
+            examples: s.includeExamples,
+            systemPrompt: s.includeSystemPrompt,
+            postHistory: s.includePostHistory,
+        },
+        promptInFile: s.promptInFile,
+        promptText: currentPrompt(),
+    });
+}
+
+// Live size estimate in the panel/drawer: rebuilt (debounced) on
+// every include/count/mode change, so the owner sees the file's
+// approximate size BEFORE copying or downloading. Gathering is
+// read-only and local (no model call), so this stays cheap.
+let estimateTimer = null;
+function refreshEstimate() {
+    clearTimeout(estimateTimer);
+    estimateTimer = setTimeout(async () => {
+        const els = document.querySelectorAll('.sh_estimate');
+        if (!els.length) return;
+        if (!settings().enabled || !hasChat()) {
+            for (const el of els) el.textContent = 'Open a chat to see the context file estimate.';
+            return;
+        }
+        try {
+            const built = await buildCurrentFile();
+            const text = `Context file estimate: ~${built.approxTokens} tokens (${built.markdown.length} characters), ${built.messageCount} messages — ${built.sections.length ? built.sections.join(', ') : 'no sections'}.`;
+            for (const el of document.querySelectorAll('.sh_estimate')) el.textContent = text;
+        } catch { /* the estimate is advisory; a failure stays silent */ }
+    }, 250);
 }
 
 function currentPrompt() {
@@ -288,27 +428,7 @@ async function onDownload() {
     syncDomInputs();
     const s = settings();
     try {
-        const { transcript, ledger, worldEntries } = await gatherExport();
-        const built = buildContextFile({
-            charName: charName(),
-            dateStr: new Date().toLocaleString(),
-            card: gatherCard(),
-            persona: gatherPersona(),
-            worldEntries,
-            ledger,
-            summary: latestSummary(getContext().chat),
-            transcript,
-            include: {
-                card: s.includeCard,
-                persona: s.includePersona,
-                lorebook: s.includeLorebook,
-                ledger: s.includeLedger,
-                summary: s.includeSummary,
-                transcript: s.includeTranscript,
-            },
-            promptInFile: s.promptInFile,
-            promptText: currentPrompt(),
-        });
+        const built = await buildCurrentFile();
         const fileName = contextFileName(charName());
         downloadFile(fileName, built.markdown);
         settings().lastExport = {
@@ -339,18 +459,25 @@ async function onDownload() {
 const templateKeyFor = (mode) => (mode === 'polish' ? 'polishTemplate' : 'promptTemplate');
 
 function controlsHtml(s) {
+    const includeRows = INCLUDE_SPEC.map(([key, cls, label, help]) =>
+        `        <label class="checkbox_label"><input type="checkbox" class="${cls}" ${s[key] ? 'checked' : ''}><span>${label}</span>${helpIconHtml(help)}</label>`,
+    ).join('\n');
     return `
         <label class="checkbox_label"><input type="checkbox" class="sh_enabled" ${s.enabled ? 'checked' : ''}><span>Enabled</span>${helpIconHtml('enabled')}</label>
-        <div class="sh_section"><span>Include in the context file</span></div>
-        <label class="checkbox_label"><input type="checkbox" class="sh_inc_card" ${s.includeCard ? 'checked' : ''}><span>Character card</span>${helpIconHtml('includeCard')}</label>
-        <label class="checkbox_label"><input type="checkbox" class="sh_inc_persona" ${s.includePersona ? 'checked' : ''}><span>Persona</span>${helpIconHtml('includePersona')}</label>
-        <label class="checkbox_label"><input type="checkbox" class="sh_inc_lorebook" ${s.includeLorebook ? 'checked' : ''}><span>Lorebook (world info)</span>${helpIconHtml('includeLorebook')}</label>
-        <label class="checkbox_label"><input type="checkbox" class="sh_inc_ledger" ${s.includeLedger ? 'checked' : ''}><span>Consistent Story ledger</span>${helpIconHtml('includeLedger')}</label>
-        <label class="checkbox_label"><input type="checkbox" class="sh_inc_summary" ${s.includeSummary ? 'checked' : ''}><span>Story summary (Summarize)</span>${helpIconHtml('includeSummary')}</label>
-        <label class="checkbox_label"><input type="checkbox" class="sh_inc_transcript" ${s.includeTranscript ? 'checked' : ''}><span>Transcript</span>${helpIconHtml('includeTranscript')}</label>
-        <label class="checkbox_label"><input type="checkbox" class="sh_prompt_in_file" ${s.promptInFile ? 'checked' : ''}><span>Prompt at top of the downloaded file</span>${helpIconHtml('promptInFile')}</label>
-        <div class="sh_numrow">
-            <label><span>Transcript messages</span>${helpIconHtml('transcriptCount')}<input class="sh_count text_pole widthUnset" type="number" min="1" max="10000" value="${s.transcriptCount}"></label>
+        <div class="sh_inc ${s.includesOpen ? 'open' : ''}">
+            <div class="sh_inc_head" role="button" tabindex="0" title="Show or hide the include list">
+                <i class="fa-solid ${s.includesOpen ? 'fa-chevron-down' : 'fa-chevron-right'} sh_inc_chev"></i>
+                <span class="sh_inc_title">Include in the context file</span>
+                <span class="sh_inc_count">${countIncludesOn(s, INCLUDE_KEYS)} of ${INCLUDE_KEYS.length} on</span>
+                ${helpIconHtml('includesToggle')}
+            </div>
+            <div class="sh_inc_body">
+${includeRows}
+                <div class="sh_numrow">
+                    <label><span>Transcript messages</span>${helpIconHtml('transcriptCount')}<input class="sh_count text_pole widthUnset" type="number" min="1" max="10000" value="${s.transcriptCount}"></label>
+                </div>
+                <div class="sh_statusrow">${helpIconHtml('estimate')}<div class="sh_estimate">Estimating…</div></div>
+            </div>
         </div>
         <div class="sh_section"><span>Prompt</span><span class="sh_template_help_slot">${helpIconHtml(s.mode === 'polish' ? 'polishTemplate' : 'promptTemplate')}</span></div>
         <div class="sh_numrow">
@@ -384,14 +511,16 @@ function syncControlsFromSettings() {
             if (el) el.checked = !!val;
         };
         setChecked('.sh_enabled', s.enabled);
-        setChecked('.sh_inc_card', s.includeCard);
-        setChecked('.sh_inc_persona', s.includePersona);
-        setChecked('.sh_inc_lorebook', s.includeLorebook);
-        setChecked('.sh_inc_ledger', s.includeLedger);
-        setChecked('.sh_inc_summary', s.includeSummary);
-        setChecked('.sh_inc_transcript', s.includeTranscript);
-        setChecked('.sh_prompt_in_file', s.promptInFile);
+        for (const [key, cls] of INCLUDE_SPEC) setChecked(`.${cls}`, s[key]);
         setChecked('.sh_framing', s.includeFraming);
+        const inc = root.querySelector('.sh_inc');
+        if (inc) {
+            inc.classList.toggle('open', !!s.includesOpen);
+            const chev = inc.querySelector('.sh_inc_chev');
+            if (chev) chev.className = `fa-solid ${s.includesOpen ? 'fa-chevron-down' : 'fa-chevron-right'} sh_inc_chev`;
+            const count = inc.querySelector('.sh_inc_count');
+            if (count) count.textContent = `${countIncludesOn(s, INCLUDE_KEYS)} of ${INCLUDE_KEYS.length} on`;
+        }
         const countEl = root.querySelector('.sh_count');
         if (countEl && document.activeElement !== countEl) countEl.value = s.transcriptCount;
         const modeEl = root.querySelector('.sh_mode');
@@ -422,14 +551,35 @@ function wireControls(root) {
     };
     wireCheck('.sh_enabled', 'enabled');
     root.querySelector('.sh_enabled').addEventListener('change', syncWandMenu);
-    wireCheck('.sh_inc_card', 'includeCard');
-    wireCheck('.sh_inc_persona', 'includePersona');
-    wireCheck('.sh_inc_lorebook', 'includeLorebook');
-    wireCheck('.sh_inc_ledger', 'includeLedger');
-    wireCheck('.sh_inc_summary', 'includeSummary');
-    wireCheck('.sh_inc_transcript', 'includeTranscript');
-    wireCheck('.sh_prompt_in_file', 'promptInFile');
+    for (const [key, cls] of INCLUDE_SPEC) {
+        const el = root.querySelector(`.${cls}`);
+        if (el) el.addEventListener('change', (e) => {
+            settings()[key] = e.target.checked;
+            save();
+            syncControlsFromSettings();
+            refreshEstimate();
+        });
+    }
     wireCheck('.sh_framing', 'includeFraming');
+    // Collapsible include group: the heading toggles the body in
+    // BOTH surfaces via the shared includesOpen setting (sync
+    // mirrors it). The help icon inside the heading must not toggle.
+    const incHead = root.querySelector('.sh_inc_head');
+    if (incHead) {
+        const toggle = () => {
+            settings().includesOpen = !settings().includesOpen;
+            save();
+            syncControlsFromSettings();
+            refreshEstimate();
+        };
+        incHead.addEventListener('click', (e) => {
+            if (e.target.closest('.sh_help')) return;
+            toggle();
+        });
+        incHead.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); }
+        });
+    }
     const countEl = root.querySelector('.sh_count');
     countEl.addEventListener('change', () => {
         const n = Number(countEl.value);
@@ -437,6 +587,7 @@ function wireControls(root) {
         countEl.value = settings().transcriptCount;
         save();
         syncControlsFromSettings();
+        refreshEstimate();
     });
     // One textarea serves both modes: it shows the current mode's
     // template, and switching the mode first saves whatever was
@@ -512,12 +663,19 @@ function buildPanel() {
     panel.innerHTML = `
         <div class="sh_panel_head">
             <b>Story Handoff</b>
-            <button class="menu_button sh_panel_close" title="Close Story Handoff panel"><i class="fa-solid fa-xmark"></i></button>
+            <div class="sh_panel_controls">
+                <div class="sh_panel_popout" title="Pop out to a large center view (click again there to collapse back)"><i class="floating_panel_maximize fa-fw fa-solid fa-window-maximize"></i></div>
+                <div class="fa-fw fa-solid fa-circle-xmark floating_panel_close sh_panel_close" title="Close Story Handoff panel"></div>
+            </div>
         </div>
         <div class="sh_body">${controlsHtml(s)}</div>`;
     document.body.appendChild(panel);
     wireControls(panel);
     panel.querySelector('.sh_panel_close').addEventListener('click', () => setPanelOpen(false));
+    panel.querySelector('.sh_panel_popout').addEventListener('click', () => {
+        setPanelMode(panelMode(settings()) === 'center' ? 'side' : 'center');
+    });
+    applyPanelMode();
     // The panel NEVER opens itself (owner requirement, same rule
     // as the scene panel): it appears only when he toggles it, and
     // its open/closed state persists in the settings across
@@ -531,12 +689,134 @@ function buildPanel() {
 function setPanelOpen(open) {
     const s = settings();
     const target = !!open && s.enabled;
+    // Left-drawer exclusivity (v1.3.0): opening this panel closes
+    // the native left drawers first, the same way a native drawer
+    // icon click does — this panel is a left-side surface and must
+    // never overlap the Author's Note or the other left drawers.
+    if (target) closeNativeDrawers();
     s.panelOpen = target;
     getContext().saveSettingsDebounced();
     const panel = document.getElementById('sh_panel');
     if (panel) panel.classList.toggle('open', target);
-    if (target) syncControlsFromSettings();
+    if (target) { syncControlsFromSettings(); refreshEstimate(); }
     syncWandMenu();
+}
+
+// ---------- left-drawer exclusivity (v1.3.0) ----------
+// SillyTavern's native top-bar drawers are exclusive BY CLASS:
+// every navbar-icon click (script.js doNavbarIconClick) first
+// closes every '.openDrawer:not(.pinnedOpen)' element and resets
+// every '.openIcon' toggle, then opens its own drawer. The
+// Author's Note is the exception in this build: a movable panel
+// (#floatingPrompt) shown/hidden by its own module (display
+// flex / #ANClose), outside the class system entirely — which is
+// exactly how it and this panel used to overlap. This panel
+// hooks both mechanisms, from both sides:
+//  - opening the panel performs the native close-all first
+//    (the same class flips) AND closes the Author's Note through
+//    its own #ANClose button when it is visible;
+//  - a MutationObserver on class changes closes the panel the
+//    moment any native drawer gains .openDrawer, and a second
+//    observer on #floatingPrompt's style closes it the moment
+//    the Author's Note shows itself — the wand label re-syncs
+//    through setPanelOpen either way.
+// Pinned drawers (.pinnedOpen) are exempt, exactly as upstream.
+// The center pop-out is the same element, so it is covered too —
+// no side copy is ever left behind it.
+function closeNativeDrawers() {
+    for (const el of document.querySelectorAll('.openDrawer:not(.pinnedOpen)')) {
+        el.classList.remove('openDrawer');
+        el.classList.add('closedDrawer');
+    }
+    for (const el of document.querySelectorAll('.openIcon:not(.drawerPinnedOpen)')) {
+        el.classList.remove('openIcon');
+        el.classList.add('closedIcon');
+    }
+    // The Author's Note is the one left surface NOT in the drawer
+    // class system in this build: it is a movable panel shown and
+    // hidden by its own code (display:flex / hide via #ANClose).
+    // Close it through its own close button — the native path,
+    // transition and all — never by hand-setting its styles.
+    const an = document.getElementById('floatingPrompt');
+    if (an && getComputedStyle(an).display !== 'none') {
+        document.getElementById('ANClose')?.click();
+    }
+}
+
+function watchNativeDrawers() {
+    const observer = new MutationObserver(() => {
+        if (!settings().panelOpen) return;
+        if (document.querySelector('.drawer-content.openDrawer:not(.pinnedOpen)')) {
+            setPanelOpen(false);
+        }
+    });
+    observer.observe(document.body, { attributes: true, attributeFilter: ['class'], subtree: true });
+    // The Author's Note shows itself by flipping its inline
+    // display to flex (authors-note.js onANMenuItemClick), which
+    // the class observer cannot see — watch that one element's
+    // style/class directly and yield the left side to it. EDGE-
+    // triggered, deliberately: the note's own close runs a fade
+    // transition that keeps mutating its style while it is still
+    // visible, and this panel closing the note (via #ANClose in
+    // closeNativeDrawers) must not read that fade as "the note
+    // opened" and close the panel in return — only a genuine
+    // hidden-to-visible transition yields.
+    const an = document.getElementById('floatingPrompt');
+    if (an) {
+        let anWasVisible = getComputedStyle(an).display !== 'none';
+        const anObserver = new MutationObserver(() => {
+            const visible = getComputedStyle(an).display !== 'none';
+            const opened = visible && !anWasVisible;
+            anWasVisible = visible;
+            if (opened && settings().panelOpen) setPanelOpen(false);
+        });
+        anObserver.observe(an, { attributes: true, attributeFilter: ['style', 'class'] });
+    }
+    // Deterministic companion hook: the note is opened by ONE
+    // user action — the #option_toggle_AN menu item (its handler
+    // only ever SHOWS the note). Capture-phase, so the check runs
+    // before that handler: if the note is currently hidden, this
+    // click is about to open it, and the panel yields immediately
+    // instead of depending on the note's fade completing.
+    document.addEventListener('click', (event) => {
+        if (!settings().panelOpen) return;
+        if (!event.target.closest?.('#option_toggle_AN')) return;
+        const note = document.getElementById('floatingPrompt');
+        if (note && getComputedStyle(note).display === 'none') setPanelOpen(false);
+    }, true);
+}
+
+// Pop-out (v1.3.0): the SAME panel element switches between the
+// left dock and a large center view — the Author's Note pattern
+// (its floatingPromptMaximize button swaps fa-window-maximize /
+// fa-window-restore and toggles a maximized class that widens the
+// panel to the chat column, centered, under the top bar). Because
+// the element itself moves, every control state — checkboxes,
+// the collapsible include group, mode, templates, extra request —
+// is preserved by construction, and the drawer block keeps
+// mirroring through the shared settings as usual. The native
+// delegated handler is NOT reused: it acts on core .drawer-content
+// elements inside #movingDivs, which this custom overlay is not,
+// so the panel wires its own button with the same icon convention.
+// The mode persists: closing from center and reopening returns to
+// center, exactly as left.
+function applyPanelMode() {
+    const panel = document.getElementById('sh_panel');
+    if (!panel) return;
+    const center = panelMode(settings()) === 'center';
+    panel.classList.toggle('maximized', center);
+    const icon = panel.querySelector('.sh_panel_popout i');
+    if (icon) icon.className = `floating_panel_maximize fa-fw fa-solid ${center ? 'fa-window-restore' : 'fa-window-maximize'}`;
+    const btn = panel.querySelector('.sh_panel_popout');
+    if (btn) btn.title = center
+        ? 'Collapse back to the left side panel'
+        : 'Pop out to a large center view (click again there to collapse back)';
+}
+
+function setPanelMode(mode) {
+    settings().panelMode = normalizePanelMode(mode);
+    getContext().saveSettingsDebounced();
+    applyPanelMode();
 }
 
 // ---------- wand menu (single toggle entry) ----------
@@ -588,5 +868,16 @@ export function init() {
     renderSettings();
     buildPanel();
     renderWandMenu();
-    console.log(LOG, 'active: left panel + copy-prompt + stable-name context download for hosted-AI handoff');
+    watchNativeDrawers();
+    refreshEstimate();
+    // Keep the estimate honest across chat switches (it is built
+    // from the open chat; without this it would go stale on the
+    // "open a chat" placeholder or the previous chat's numbers).
+    try {
+        const ctx = getContext();
+        if (ctx.eventSource && ctx.eventTypes?.CHAT_CHANGED) {
+            ctx.eventSource.on(ctx.eventTypes.CHAT_CHANGED, () => refreshEstimate());
+        }
+    } catch { /* the estimate still refreshes on every control change */ }
+    console.log(LOG, 'active: left panel (side/center pop-out) + copy-prompt + stable-name context download for hosted-AI handoff');
 }

@@ -240,11 +240,23 @@ export function estimateTokens(text) {
 //   charName, dateStr,
 //   card:     { description, personality, scenario }   (may be empty)
 //   persona:  { name, description }                    (may be empty)
+//   authorsNote: string ('' when none) — the chat's Author's Note
+//   examples: string ('' when none) — the card's example dialogues,
+//             already resolved the way SillyTavern resolves them
+//             (per-chat mes_example override honoured)
+//   systemPrompt: string ('' when none) — the character system
+//             prompt in effect (chat override or card, resolved)
+//   postHistory: string ('' when none) — post-history instructions
+//             in effect (the card's, resolved)
+//   scenarioFromOverride: boolean — the scenario text came from a
+//             per-chat override rather than the card
 //   worldEntries: pre-selected entries [{ comment, content }]
 //   ledger:   { hot, cold } | null   (Consistent Story render)
 //   summary:  string ('' when none)
 //   transcript: selectTranscript() output
-//   include:  { card, persona, lorebook, ledger, summary, transcript }
+//   include:  { card, persona, lorebook, ledger, summary, transcript,
+//               authorsNote, scenario, examples, systemPrompt,
+//               postHistory }
 //   promptInFile: boolean, promptText: string (already substituted)
 // A section is emitted only when its toggle is on AND it has content
 // (the transcript emits whenever its toggle is on, even when empty,
@@ -257,6 +269,11 @@ export function buildContextFile(input) {
         dateStr = '',
         card = {},
         persona = {},
+        authorsNote = '',
+        examples = '',
+        systemPrompt = '',
+        postHistory = '',
+        scenarioFromOverride = false,
         worldEntries = [],
         ledger = null,
         summary = '',
@@ -281,11 +298,26 @@ export function buildContextFile(input) {
         const lines = [];
         if (card.description && String(card.description).trim()) lines.push(`## Description\n\n${String(card.description).trim()}`);
         if (card.personality && String(card.personality).trim()) lines.push(`## Personality\n\n${String(card.personality).trim()}`);
-        if (card.scenario && String(card.scenario).trim()) lines.push(`## Scenario\n\n${String(card.scenario).trim()}`);
         if (lines.length) {
             parts.push(`# Character — ${charName}\n\n${lines.join('\n\n')}`);
             sections.push('Character card');
         }
+    }
+
+    // Scenario is its OWN toggle (v1.3.0): it used to ride inside
+    // the card section, so an owner who wanted the card without the
+    // scenario (or the scenario refreshed without re-sending the
+    // whole card) could not split them. The text is the EFFECTIVE
+    // scenario — SillyTavern's resolver already substitutes a
+    // per-chat override for the card text; the heading says which.
+    if (on('scenario') && card.scenario && String(card.scenario).trim()) {
+        parts.push(`# Scenario${scenarioFromOverride ? ' (chat override)' : ''}\n\n${String(card.scenario).trim()}`);
+        sections.push('Scenario');
+    }
+
+    if (on('examples') && examples && String(examples).trim()) {
+        parts.push(`# Example dialogues — ${charName}\n\n${String(examples).trim()}`);
+        sections.push('Example dialogues');
     }
 
     if (on('persona') && persona && (String(persona.name ?? '').trim() || String(persona.description ?? '').trim())) {
@@ -293,6 +325,21 @@ export function buildContextFile(input) {
         const desc = String(persona.description ?? '').trim();
         parts.push(`# My persona — ${name}${desc ? `\n\n${desc}` : ''}`);
         sections.push('Persona');
+    }
+
+    if (on('authorsNote') && authorsNote && String(authorsNote).trim()) {
+        parts.push(`# Author's Note\n\n${String(authorsNote).trim()}`);
+        sections.push("Author's Note");
+    }
+
+    if (on('systemPrompt') && systemPrompt && String(systemPrompt).trim()) {
+        parts.push(`# System prompt in effect\n\n${String(systemPrompt).trim()}`);
+        sections.push('System prompt');
+    }
+
+    if (on('postHistory') && postHistory && String(postHistory).trim()) {
+        parts.push(`# Post-history instructions\n\n${String(postHistory).trim()}`);
+        sections.push('Post-history instructions');
     }
 
     if (on('lorebook') && Array.isArray(worldEntries) && worldEntries.length) {
@@ -349,6 +396,27 @@ export function panelVisible(settings) {
     return !!settings?.enabled && !!settings?.panelOpen;
 }
 
+// The panel's display mode (v1.3.0): docked at the left side, or
+// popped out to the large center view (the Author's Note pattern).
+// Anything unrecognised reads as 'side' — the side dock is the
+// safe default a corrupt setting must fall back to.
+export function normalizePanelMode(value) {
+    return value === 'center' ? 'center' : 'side';
+}
+
+export function panelMode(settings) {
+    return normalizePanelMode(settings?.panelMode);
+}
+
+// How many include toggles are on, for the collapsible section
+// heading ("Include in the context file — 9 of 11 on"). Counts
+// only keys the caller passes values for, so the wiring layer's
+// key list is the single source of truth for what exists.
+export function countIncludesOn(settings, keys) {
+    if (!settings || !Array.isArray(keys)) return 0;
+    return keys.reduce((n, key) => n + (settings[key] ? 1 : 0), 0);
+}
+
 // Help tooltips, one per control, in upstream's standard pattern
 // (a fa-circle-info glyph at 50% opacity whose title attribute is
 // the tooltip). Pure data + one tiny renderer, pinned by tests —
@@ -361,7 +429,15 @@ export const HELP_TEXTS = {
     extraRequest: 'A one-off extra instruction for this export only — a tone or length ask, for example. When this box is non-empty at copy time, its text is added to the copied prompt verbatim, in its own clearly marked section at the end. When it is empty, the copied prompt is exactly the mode template above. The text stays saved here until you clear it, so clear it when the one-off ask no longer applies.',
     framing: 'Appends a short framing note to the copied prompt (both modes): the story is a work of fiction between adults, mature themes are handled tastefully in the story\'s established tone — not sanitized or moralized about — and the writing should be creative, like a novelist\'s. It is its own section at copy time, never part of the editable templates above. Default: on. Turn off if the hosted AI does not need the framing.',
     transcriptCount: 'How many of the most recent messages go into the downloaded context file. System and hidden messages are never included. Default: 50. Raise it for a longer handoff; the status line shows the file size estimate before you attach it.',
-    includeCard: 'Include the character card (description, personality, scenario) in the downloaded file. Default: on — a fresh hosted chat needs it. Turn off for follow-up exports in a hosted chat that already has it.',
+    includeCard: 'Include the character card (description and personality) in the downloaded file. The scenario has its own checkbox below. Default: on — a fresh hosted chat needs it. Turn off for follow-up exports in a hosted chat that already has it.',
+    includeScenario: 'Include the scenario in the downloaded file: the effective scenario for this chat — a per-chat scenario override when one is set, otherwise the character card\'s scenario. Default: on.',
+    includeExamples: 'Include the character\'s example dialogues in the downloaded file — the sample exchanges from the card (or this chat\'s example override) that carry the character\'s voice and style. Default: on. Turn off if the hosted chat already has them; they can be long.',
+    includeAuthorsNote: 'Include this chat\'s Author\'s Note text in the downloaded file, exactly as SillyTavern applies it to generations. Default: on — the hosted AI otherwise never sees the standing instructions you keep there.',
+    includeSystemPrompt: 'Include the system prompt in effect for this character (this chat\'s system-prompt override when set, otherwise the card\'s) in the downloaded file. Default: on. The connection preset\'s global main prompt is not included — SillyTavern exposes no clean way for an extension to read it; see the design notes.',
+    includePostHistory: 'Include the post-history instructions in effect (the character card\'s, as SillyTavern resolves them) in the downloaded file. Default: on.',
+    includesToggle: 'Show or hide the list of what goes into the downloaded context file. The heading always shows how many of the includes are on. The open/closed choice is remembered.',
+    estimate: 'A live estimate of the context file with the current checkboxes, transcript count and chat: approximate tokens (about 4 characters per token) and message count. It updates as you change the includes, so you can see the size before you copy or download.',
+    popout: 'Pop the panel out to a large center view — the same control, with the same fa-window-maximize icon, as the Author\'s Note panel\'s move-to-center button. Everything you have set (checkboxes, mode, extra request) stays exactly as it is; the button in the center view (fa-window-restore) collapses the panel back to the left side. The side/center choice is remembered across reloads.',
     includePersona: 'Include your persona (name and description) in the downloaded file. Default: on — a fresh hosted chat needs it. Turn off for follow-up exports in a hosted chat that already has it.',
     includeLorebook: 'Include world info in the downloaded file: every constant lorebook entry, plus keyword entries that match the recent conversation. Default: on. Turn off for follow-up exports in a hosted chat that already has it.',
     includeLedger: 'Include the Consistent Story ledger (current state and established facts) in the downloaded file, when that extension has data for this chat. Default: on.',
