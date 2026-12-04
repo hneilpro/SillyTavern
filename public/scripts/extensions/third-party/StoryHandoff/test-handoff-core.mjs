@@ -78,6 +78,11 @@ import {
     assert.ok(DEFAULT_POLISH_TEMPLATE.includes('Output only the reply text'));
     // The reply default also demands descriptive richness.
     assert.ok(DEFAULT_PROMPT_TEMPLATE.includes('show, don\'t tell'));
+    // Both defaults carry the {{user}}-only voice rule, prominently.
+    for (const t of [DEFAULT_PROMPT_TEMPLATE, DEFAULT_POLISH_TEMPLATE]) {
+        assert.ok(t.includes('ALL speech and narration'));
+        assert.ok(t.includes('do not play their turn'));
+    }
 }
 
 // ---------- generic, not product-specific ----------

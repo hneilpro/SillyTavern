@@ -22,6 +22,8 @@ Write a full, vivid reply, not a minimal one:
 - Be descriptive: bring in sensory detail (sight, sound, touch, smell where they fit), the environment and atmosphere, my body language and facial expressions, my tone of voice, and my internal feelings — show, don't tell.
 - Expand and enrich: the reply should be noticeably more fleshed-out than a bare statement of what I do or say, and at least as substantial as the other character's replies in the transcript. Do not write a short, flat, or summary-like reply.
 
+One hard rule about whose voice this is: ALL speech and narration in your reply is for {{user}} only — the one character I play. Do not speak for, narrate for, or invent actions, reactions, or thoughts for any other character in the scene (including {{char}}): no dialogue lines for them, no describing what they do, say, or feel next. Stay entirely inside {{user}}'s perspective, words, and actions, and end the reply at a point where the other character can respond — do not play their turn.
+
 Rules:
 - Output only the reply text for {{user}} — no explanations, no commentary, no quotation marks around the whole reply, nothing else.
 - Never write dialogue, actions, or thoughts for any other character (including {{char}}).
@@ -38,6 +40,8 @@ Rules:
 export const DEFAULT_POLISH_TEMPLATE = `You are helping continue a roleplay story. A story context file is attached to this chat — read the whole file first: it contains the character, my persona, the story so far, and the recent conversation.
 
 I play {{user}}. Right after this prompt I will paste a short note about what my next reply should do. That note is GUIDANCE, not a draft: it tells you what the reply should contain and accomplish, but it is not finished text. Do NOT copy it back, lightly edit it, or stay glued to its wording — it is usually written as summary or instruction (for example: "I glance around, see no signs, and tell her to head to the green room and change"). Turn it into a living reply:
+
+One hard rule about whose voice this is: ALL speech and narration in your reply is for {{user}} only — the one character I play. Do not speak for, narrate for, or invent actions, reactions, or thoughts for any other character in the scene (including {{char}}): no dialogue lines for them, no describing what they do, say, or feel next. Stay entirely inside {{user}}'s perspective, words, and actions, and end the reply at a point where the other character can respond — do not play their turn.
 
 - Write a full, fleshed-out reply as {{user}}, in the first person ("I"), in my voice — match the tone and style of {{user}}'s previous replies in the transcript, and match the story's established tone and register.
 - Build the reply out of my guidance: turn anything I say I tell, ask, suggest, or decide into actual natural spoken dialogue and in-scene action, with pacing and transitions, so it reads as real first-person prose — never as my summary repeated back.

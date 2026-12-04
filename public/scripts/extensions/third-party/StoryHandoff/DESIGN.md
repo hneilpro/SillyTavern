@@ -1,4 +1,15 @@
-# Story Handoff — design note (v1.2.0, 2026-12-04; v1.1.0 2026-12-04; v1.0.0 2026-12-03)
+# Story Handoff — design note (v1.2.1, 2026-12-04; v1.2.0 2026-12-04; v1.1.0 2026-12-04; v1.0.0 2026-12-03)
+
+v1.2.1 (owner's explicit rule, 2026-12-04): both templates now carry
+a prominent hard rule — ALL speech and narration is for {{user}}
+only, the one character he plays. The hosted AI must not speak for,
+narrate for, or invent actions/reactions/thoughts for the other
+character(s): no dialogue lines for them, no describing what they
+do, say, or feel next. The reply stays inside {{user}}'s perspective
+and ends where the other character can respond. (Both templates
+already forbade writing other characters' dialogue/actions; v1.2.1
+promotes it to a standalone, explicit rule, per his ask.) His live
+saved templates were updated to the new defaults in the same pass.
 
 v1.2.0 (owner's ask, 2026-12-04): the Polish prompt was rewritten.
 What he pastes in Polish mode is GUIDANCE — a short note saying what
