@@ -1,9 +1,26 @@
-# Story Handoff — design note (v1.1.0, 2026-12-04; v1.0.0 2026-12-03)
+# Story Handoff — design note (v1.2.0, 2026-12-04; v1.1.0 2026-12-04; v1.0.0 2026-12-03)
+
+v1.2.0 (owner's ask, 2026-12-04): the Polish prompt was rewritten.
+What he pastes in Polish mode is GUIDANCE — a short note saying what
+his next reply should contain and accomplish — not a finished draft,
+and the old template ("change NOTHING, do not add details") made the
+hosted AI echo his summary back almost verbatim and write weakly.
+The new Polish default tells the AI to treat the note as direction:
+build a full, vivid, first-person reply from it (real spoken
+dialogue, sensory detail, body language, tone, internal feeling —
+show, don't tell), rephrase/reorder/dramatize freely, keep every
+beat, intention, and fact from the guidance and the context file,
+and output only the reply. The "Write my reply" default gained the
+same descriptive-richness instruction. The owner's live CUSTOM
+saved templates were updated to the new defaults in the same pass,
+so the panel keeps showing CUSTOM only where his text still differs
+(it no longer does for these two templates).
 
 Purpose: the owner roleplays locally, then continues in a hosted chat AI
 and wants that AI to draft HIS next reply — written as his persona, in
 first person — which he pastes back into SillyTavern. A second mode
-instead polishes a rough draft he wrote himself. The extension produces
+instead builds a full reply from a short guidance note he wrote
+himself (v1.2.0; it was a literal draft-polish before). The extension produces
 exactly two artifacts and makes no API calls of its own:
 
 1. **Copy prompt** — an instruction prompt on the clipboard, pasted into
@@ -18,7 +35,7 @@ exactly two artifacts and makes no API calls of its own:
 ## Flow
 
 1. Owner opens the chat locally, clicks **Copy prompt**, pastes into the
-   hosted chat (in Polish mode he then pastes his own draft after it).
+   hosted chat (in Polish mode he then pastes his guidance note after it).
 2. Clicks **Download context file**, attaches the `.md` in the same
    hosted chat. The download is a plain programmatic anchor click
    (Blob + `URL.createObjectURL` + `a.download` = the stable
@@ -150,7 +167,11 @@ Default "Write my reply" template:
 
 > You are helping continue a roleplay story. A story context file is attached to this chat — read the whole file first: it contains the character, my persona, the story so far, and the recent conversation.
 >
-> From now on, write my next reply for me. I play {{user}}. Write ONLY as {{user}}, in the first person ("I"), in my voice — match the length, tone, and style of {{user}}'s previous replies in the transcript. Continue the scene naturally from the last message.
+> From now on, write my next reply for me. I play {{user}}. Write ONLY as {{user}}, in the first person ("I"), in my voice — match the tone and style of {{user}}'s previous replies in the transcript. Continue the scene naturally from the last message.
+>
+> Write a full, vivid reply, not a minimal one:
+> - Be descriptive: bring in sensory detail (sight, sound, touch, smell where they fit), the environment and atmosphere, my body language and facial expressions, my tone of voice, and my internal feelings — show, don't tell.
+> - Expand and enrich: the reply should be noticeably more fleshed-out than a bare statement of what I do or say, and at least as substantial as the other character's replies in the transcript. Do not write a short, flat, or summary-like reply.
 >
 > Rules:
 > - Output only the reply text for {{user}} — no explanations, no commentary, no quotation marks around the whole reply, nothing else.
@@ -162,15 +183,17 @@ Default "Polish my draft" template:
 
 > You are helping continue a roleplay story. A story context file is attached to this chat — read the whole file first: it contains the character, my persona, the story so far, and the recent conversation.
 >
-> I play {{user}}. I will paste my own rough draft of my next reply right after this prompt. Polish my draft for me:
-> - Fix grammar, spelling, punctuation, and flow.
-> - Sharpen it into {{user}}'s voice, matching the length, tone, and style of {{user}}'s previous replies in the transcript.
-> - Keep it in the first person ("I").
-> - Change NOTHING about its meaning, actions, or facts. Do not add new actions, dialogue, or details I did not write, and do not remove anything I wrote.
-> - Never write dialogue, actions, or thoughts for any other character (including {{char}}).
+> I play {{user}}. Right after this prompt I will paste a short note about what my next reply should do. That note is GUIDANCE, not a draft: it tells you what the reply should contain and accomplish, but it is not finished text. Do NOT copy it back, lightly edit it, or stay glued to its wording — it is usually written as summary or instruction (for example: "I glance around, see no signs, and tell her to head to the green room and change"). Turn it into a living reply:
+>
+> - Write a full, fleshed-out reply as {{user}}, in the first person ("I"), in my voice — match the tone and style of {{user}}'s previous replies in the transcript, and match the story's established tone and register.
+> - Build the reply out of my guidance: turn anything I say I tell, ask, suggest, or decide into actual natural spoken dialogue and in-scene action, with pacing and transitions, so it reads as real first-person prose — never as my summary repeated back.
+> - Expand and enrich it, do not just correct or rephrase it: the reply should be noticeably more vivid than my note, and typically longer. Add sensory detail (sight, sound, touch, smell where they fit), the environment and atmosphere, my body language and facial expressions, my tone of voice, and my internal feelings — show, don't tell.
+> - You may rephrase, expand, reorder, and dramatize my guidance freely. Do not echo its summary phrasing back word-for-word.
+> - Keep every beat, intention, and fact in my guidance, and stay consistent with the attached context file (character, persona, ledger, summary, transcript). Keep any specific line I clearly want said, turned into natural dialogue. Invent no contradictions, and no new plot events beyond fleshing out what my guidance already sets in motion.
+> - Write ONLY as {{user}}: never write dialogue, actions, or thoughts for any other character (including {{char}}) beyond what my guidance already implies.
 > - Never break character, and never mention that you are an AI or that this is a roleplay.
 >
-> Output only the polished reply text — no explanations, no commentary, no quotation marks around the whole reply, nothing else.
+> Output only the reply text for {{user}} — no preamble, no explanations, no meta commentary, no quotation marks around the whole reply, nothing else.
 
 **Mature-theme framing** — a separate snippet behind its own checkbox
 ("Include mature-theme framing", default on), never baked into either

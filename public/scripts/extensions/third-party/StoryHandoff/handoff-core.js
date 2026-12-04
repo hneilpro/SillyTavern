@@ -16,7 +16,11 @@
 // description text. All three are substituted by buildPrompt().
 export const DEFAULT_PROMPT_TEMPLATE = `You are helping continue a roleplay story. A story context file is attached to this chat — read the whole file first: it contains the character, my persona, the story so far, and the recent conversation.
 
-From now on, write my next reply for me. I play {{user}}. Write ONLY as {{user}}, in the first person ("I"), in my voice — match the length, tone, and style of {{user}}'s previous replies in the transcript. Continue the scene naturally from the last message.
+From now on, write my next reply for me. I play {{user}}. Write ONLY as {{user}}, in the first person ("I"), in my voice — match the tone and style of {{user}}'s previous replies in the transcript. Continue the scene naturally from the last message.
+
+Write a full, vivid reply, not a minimal one:
+- Be descriptive: bring in sensory detail (sight, sound, touch, smell where they fit), the environment and atmosphere, my body language and facial expressions, my tone of voice, and my internal feelings — show, don't tell.
+- Expand and enrich: the reply should be noticeably more fleshed-out than a bare statement of what I do or say, and at least as substantial as the other character's replies in the transcript. Do not write a short, flat, or summary-like reply.
 
 Rules:
 - Output only the reply text for {{user}} — no explanations, no commentary, no quotation marks around the whole reply, nothing else.
@@ -25,20 +29,25 @@ Rules:
 - Stay consistent with the facts, relationships, and events in the attached context.`;
 
 // The default "polish" prompt template (response mode: polish).
-// Same placeholders. In this mode the owner pastes his own rough
-// draft right after the prompt in the hosted chat, and the AI's
-// job is to polish that draft — never to invent a new reply.
+// Same placeholders. In this mode the owner pastes GUIDANCE right
+// after the prompt in the hosted chat — a short note, usually
+// written as summary or instruction, saying what his next reply
+// should contain and accomplish. It is NOT a finished draft: the
+// AI's job is to turn that guidance into a full, living reply in
+// the persona's voice, never to echo the guidance back.
 export const DEFAULT_POLISH_TEMPLATE = `You are helping continue a roleplay story. A story context file is attached to this chat — read the whole file first: it contains the character, my persona, the story so far, and the recent conversation.
 
-I play {{user}}. I will paste my own rough draft of my next reply right after this prompt. Polish my draft for me:
-- Fix grammar, spelling, punctuation, and flow.
-- Sharpen it into {{user}}'s voice, matching the length, tone, and style of {{user}}'s previous replies in the transcript.
-- Keep it in the first person ("I").
-- Change NOTHING about its meaning, actions, or facts. Do not add new actions, dialogue, or details I did not write, and do not remove anything I wrote.
-- Never write dialogue, actions, or thoughts for any other character (including {{char}}).
+I play {{user}}. Right after this prompt I will paste a short note about what my next reply should do. That note is GUIDANCE, not a draft: it tells you what the reply should contain and accomplish, but it is not finished text. Do NOT copy it back, lightly edit it, or stay glued to its wording — it is usually written as summary or instruction (for example: "I glance around, see no signs, and tell her to head to the green room and change"). Turn it into a living reply:
+
+- Write a full, fleshed-out reply as {{user}}, in the first person ("I"), in my voice — match the tone and style of {{user}}'s previous replies in the transcript, and match the story's established tone and register.
+- Build the reply out of my guidance: turn anything I say I tell, ask, suggest, or decide into actual natural spoken dialogue and in-scene action, with pacing and transitions, so it reads as real first-person prose — never as my summary repeated back.
+- Expand and enrich it, do not just correct or rephrase it: the reply should be noticeably more vivid than my note, and typically longer. Add sensory detail (sight, sound, touch, smell where they fit), the environment and atmosphere, my body language and facial expressions, my tone of voice, and my internal feelings — show, don't tell.
+- You may rephrase, expand, reorder, and dramatize my guidance freely. Do not echo its summary phrasing back word-for-word.
+- Keep every beat, intention, and fact in my guidance, and stay consistent with the attached context file (character, persona, ledger, summary, transcript). Keep any specific line I clearly want said, turned into natural dialogue. Invent no contradictions, and no new plot events beyond fleshing out what my guidance already sets in motion.
+- Write ONLY as {{user}}: never write dialogue, actions, or thoughts for any other character (including {{char}}) beyond what my guidance already implies.
 - Never break character, and never mention that you are an AI or that this is a roleplay.
 
-Output only the polished reply text — no explanations, no commentary, no quotation marks around the whole reply, nothing else.`;
+Output only the reply text for {{user}} — no preamble, no explanations, no meta commentary, no quotation marks around the whole reply, nothing else.`;
 
 // Response modes: 'reply' drafts the persona's next reply from the
 // context; 'polish' polishes the owner's own pasted draft. Each
@@ -343,8 +352,8 @@ export function panelVisible(settings) {
 export const HELP_TEXTS = {
     enabled: 'Turns Story Handoff on or off. When off, both buttons refuse to run. Default: on.',
     promptTemplate: 'The prompt copied to the clipboard for pasting into a hosted chat AI when the mode is "Write my reply". Placeholders: {{char}} is the character name, {{user}} is your persona name, {{persona}} is your persona description. Default: the built-in first-person reply prompt.',
-    mode: 'What the copied prompt asks the hosted AI to do. "Write my reply": it drafts your next reply from the context file, as your persona, in first person. "Polish my draft": you paste your own rough reply after the prompt in the hosted chat, and it only polishes it — same meaning, actions, and facts, in your persona\'s voice. Each mode has its own editable prompt below; switching modes switches the text shown. Default: Write my reply.',
-    polishTemplate: 'The prompt copied to the clipboard when the mode is "Polish my draft". Same placeholders: {{char}}, {{user}}, {{persona}}. Your draft goes right after this prompt in the hosted chat. Default: the built-in polish prompt.',
+    mode: 'What the copied prompt asks the hosted AI to do. "Write my reply": it drafts your next reply from the context file, as your persona, in first person. "Polish my draft": you paste a short guidance note after the prompt in the hosted chat — what the reply should contain and accomplish — and it builds a full, vivid reply from that guidance in your persona\'s voice, keeping your beats and meaning but not echoing your wording. Each mode has its own editable prompt below; switching modes switches the text shown. Default: Write my reply.',
+    polishTemplate: 'The prompt copied to the clipboard when the mode is "Polish my draft". Same placeholders: {{char}}, {{user}}, {{persona}}. Your guidance note goes right after this prompt in the hosted chat; the prompt tells the AI to treat it as direction, not as a draft to copy back. Default: the built-in polish prompt.',
     extraRequest: 'A one-off extra instruction for this export only — a tone or length ask, for example. When this box is non-empty at copy time, its text is added to the copied prompt verbatim, in its own clearly marked section at the end. When it is empty, the copied prompt is exactly the mode template above. The text stays saved here until you clear it, so clear it when the one-off ask no longer applies.',
     framing: 'Appends a short framing note to the copied prompt (both modes): the story is a work of fiction between adults, mature themes are handled tastefully in the story\'s established tone — not sanitized or moralized about — and the writing should be creative, like a novelist\'s. It is its own section at copy time, never part of the editable templates above. Default: on. Turn off if the hosted AI does not need the framing.',
     transcriptCount: 'How many of the most recent messages go into the downloaded context file. System and hidden messages are never included. Default: 50. Raise it for a longer handoff; the status line shows the file size estimate before you attach it.',

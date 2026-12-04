@@ -70,9 +70,14 @@ import {
     // The reply default asks for first person and only the reply.
     assert.ok(DEFAULT_PROMPT_TEMPLATE.includes('first person'));
     assert.ok(DEFAULT_PROMPT_TEMPLATE.includes('Output only the reply text'));
-    // The polish default forbids changing meaning/actions/facts.
-    assert.ok(DEFAULT_POLISH_TEMPLATE.includes('Change NOTHING about its meaning, actions, or facts'));
-    assert.ok(DEFAULT_POLISH_TEMPLATE.includes('Output only the polished reply text'));
+    // The polish default treats the pasted text as GUIDANCE, not a
+    // draft: no echoing it back, a full descriptive reply instead.
+    assert.ok(DEFAULT_POLISH_TEMPLATE.includes('GUIDANCE, not a draft'));
+    assert.ok(DEFAULT_POLISH_TEMPLATE.includes('Do NOT copy it back'));
+    assert.ok(DEFAULT_POLISH_TEMPLATE.includes('show, don\'t tell'));
+    assert.ok(DEFAULT_POLISH_TEMPLATE.includes('Output only the reply text'));
+    // The reply default also demands descriptive richness.
+    assert.ok(DEFAULT_PROMPT_TEMPLATE.includes('show, don\'t tell'));
 }
 
 // ---------- generic, not product-specific ----------

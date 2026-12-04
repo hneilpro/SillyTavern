@@ -275,7 +275,7 @@ async function onCopyPrompt() {
     try {
         await copyText(currentPrompt());
         toastr.success(settings().mode === 'polish'
-            ? 'Polish prompt copied — paste it into the hosted chat, then paste your draft right after it.'
+            ? 'Polish prompt copied — paste it into the hosted chat, then paste your guidance note right after it.'
             : 'Prompt copied — paste it into the hosted chat, then attach the context file.');
     } catch {
         toastr.error('Clipboard copy failed — check the browser\'s clipboard permission.');
