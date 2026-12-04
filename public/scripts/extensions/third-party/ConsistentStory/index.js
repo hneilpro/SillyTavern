@@ -1023,6 +1023,17 @@ function setScenePanelOpen(open) {
     const panel = document.getElementById('cs_scene_panel');
     if (panel) panel.classList.toggle('open', open);
     if (open) refreshScenePanel();
+    syncPanelToggleLabels();
+}
+
+// Both toggles (wand entry + drawer button) name the action they
+// will take, so the current state is readable at a glance.
+function syncPanelToggleLabels() {
+    const open = !!settings().scenePanelOpen;
+    const wandLabel = document.querySelector('#cs_wand_scene .cs_wand_label');
+    if (wandLabel) wandLabel.textContent = open ? 'Hide scene panel' : 'Show scene panel';
+    const btn = document.getElementById('cs_open_panel');
+    if (btn) btn.textContent = open ? 'Hide scene panel' : 'Show scene panel';
 }
 
 function buildScenePanel() {
@@ -1044,9 +1055,15 @@ function buildScenePanel() {
     document.body.appendChild(panel);
     panel.querySelector('.cs_panel_close').addEventListener('click', () => setScenePanelOpen(false));
     panel.querySelector('.cs_panel_edit').addEventListener('click', () => openNotesEditor());
-    // The panel never auto-opens (owner requirement): it starts
-    // closed on every load and opens only from the wand menu entry.
-    settings().scenePanelOpen = false;
+    // The panel never opens itself (owner requirement): it appears
+    // only when the owner toggles it, and its open/closed state
+    // persists in the settings across messages and reloads — a
+    // panel left open is restored open here; one left closed stays
+    // closed. Scene data keeps updating in the background either
+    // way (refreshInjection re-renders the panel), so whenever it
+    // is opened it is already current. If the feature is off, the
+    // persisted state is not restored (syncWandMenuItem closes it).
+    if (settings().scenePanelOpen && sceneFeatureOn()) panel.classList.add('open');
     refreshScenePanel();
 }
 
@@ -1061,23 +1078,38 @@ function buildWandMenuItem() {
     const icon = document.createElement('div');
     icon.classList.add('fa-solid', 'fa-clapperboard', 'extensionsMenuExtensionButton');
     const label = document.createElement('span');
-    label.textContent = 'Scene panel';
+    label.classList.add('cs_wand_label');
+    label.textContent = 'Show scene panel';
     item.append(icon, label);
     item.addEventListener('click', () => setScenePanelOpen(!settings().scenePanelOpen));
     menu.appendChild(item);
+    syncPanelToggleLabels();
 }
 
-// The wand entry exists ONLY while the extension is enabled (owner
-// requirement): disabling removes the entry and closes the panel if
-// it is open; re-enabling restores the entry.
+// The scene feature as a whole: Consistent Story enabled AND
+// scene tracking on. Both panel toggles exist only while it is on.
+function sceneFeatureOn() {
+    return !!settings().enabled && !!settings().sceneEnabled;
+}
+
+// The wand entry and the drawer button exist ONLY while the scene
+// feature is on (owner requirement): turning Consistent Story or
+// scene tracking off removes the entry, hides the button, and
+// closes the panel if it is open; turning them back on restores
+// both toggles.
 function syncWandMenuItem() {
-    if (!settings().enabled) {
+    if (!sceneFeatureOn()) {
         document.getElementById('cs_wand_scene')?.remove();
+        const row = document.getElementById('cs_panel_btn_row');
+        if (row) row.style.display = 'none';
         if (settings().scenePanelOpen) setScenePanelOpen(false);
         document.getElementById('cs_scene_panel')?.classList.remove('open');
         return;
     }
     buildWandMenuItem();
+    const row = document.getElementById('cs_panel_btn_row');
+    if (row) row.style.display = '';
+    syncPanelToggleLabels();
 }
 
 // One injection tier's controls, copied from the built-in injector
@@ -1131,6 +1163,10 @@ function renderSettings() {
                     <div class="cs_section"><span>Scene state</span>${helpIconHtml('sceneSection')}</div>
                     <label class="checkbox_label"><input type="checkbox" id="cs_scene_enabled" ${s.sceneEnabled ? 'checked' : ''}><span>Track scene state (outfits + objects in the scene)</span>${helpIconHtml('sceneTracking')}</label>
                     <label class="checkbox_label"><input type="checkbox" id="cs_scene_inject" ${s.sceneInject ? 'checked' : ''}><span>Add the "Right now" scene line to Current state injection</span>${helpIconHtml('sceneInject')}</label>
+                    <div class="cs_btnrow" id="cs_panel_btn_row">
+                        <button id="cs_open_panel" class="menu_button">Show scene panel</button>
+                        ${helpIconHtml('scenePanelBtn')}
+                    </div>
                     <div class="cs_section"><span>Injection size</span>${helpIconHtml('sizeSection')}</div>
                     <div class="cs_numrow">
                         <label><span>Current state max characters</span>${helpIconHtml('hotMaxChars')}<input id="cs_hot_maxchars" class="text_pole widthUnset" type="number" min="0" max="100000" value="${s.hotMaxChars}"></label>
@@ -1146,7 +1182,6 @@ function renderSettings() {
                         <button id="cs_open_editor" class="menu_button">View / edit notes</button>
                         <button id="cs_extract_last" class="menu_button">Update notes now</button>
                     </div>
-                    <div class="cs_hint">Scene panel: open it from the wand (extensions) menu beside the message box.${helpIconHtml('scenePanelBtn')}</div>
                 </div>
             </div>
         </div>`;
@@ -1197,7 +1232,8 @@ function renderSettings() {
     wireNum('#cs_extract_attempts', 'extractAttempts', { reinject: false });
     block.querySelector('#cs_enabled').addEventListener('change', (e) => { settings().enabled = e.target.checked; save(); refreshInjection(); syncWandMenuItem(); });
     block.querySelector('#cs_auto').addEventListener('change', (e) => { settings().autoUpdate = e.target.checked; save(); });
-    block.querySelector('#cs_scene_enabled').addEventListener('change', (e) => { settings().sceneEnabled = e.target.checked; save(); refreshInjection(); });
+    block.querySelector('#cs_scene_enabled').addEventListener('change', (e) => { settings().sceneEnabled = e.target.checked; save(); refreshInjection(); syncWandMenuItem(); });
+    block.querySelector('#cs_open_panel').addEventListener('click', () => setScenePanelOpen(!settings().scenePanelOpen));
     block.querySelector('#cs_scene_inject').addEventListener('change', (e) => { settings().sceneInject = e.target.checked; save(); refreshInjection(); });
     block.querySelector('#cs_open_editor').addEventListener('click', openNotesEditor);
     block.querySelector('#cs_extract_last').addEventListener('click', () => {

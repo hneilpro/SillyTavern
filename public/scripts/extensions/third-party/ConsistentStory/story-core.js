@@ -935,7 +935,7 @@ export const HELP_TEXTS = {
     sceneSection: 'Scene state is the current moment of the story: what each character is wearing, where everyone is, and the notable objects in the room. The tracker reads it from each message the same way as the rest of the notes.',
     sceneTracking: 'Also track outfits and the objects in the scene, and show them in the scene panel. Default: on. Turn it off to keep only the older notes (positions, items, facts) — outfits and scene objects stop being recorded.',
     sceneInject: 'Add one compact "Right now" line — current outfits, location and key objects — at the top of the Current state text sent to the model, so the model itself knows what everyone is wearing. Default: on. It counts against the Current state size cap.',
-    scenePanelBtn: 'The scene panel opens from the wand (extensions) menu beside the message box — the "Scene panel" entry there toggles it open and closed. It shows the current scene at a glance: location, time, who is wearing what, and what is in the room, following the same snapshot the status line names and following swipes.',
+    scenePanelBtn: 'The scene panel shows the current scene at a glance — location, time, outfits, items in the room — from the same snapshot the status line names, following swipes. It never opens by itself: toggle it here or in the wand (extensions) menu. It stays as you leave it across messages and reloads, and the data keeps updating while it is closed. The toggles appear only while Consistent Story and scene tracking are both on.',
 };
 
 export function helpIconHtml(key) {

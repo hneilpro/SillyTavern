@@ -423,17 +423,33 @@ view, on the right side, that follows swipes.
   with `textContent` — ledger strings are displayed, never parsed
   as HTML. Characters show outfit / elsewhere-location / held
   items; the scene line lists objects plus loose dropped items.
-- **Opening rule (owner's exact words).** The panel opens ONLY
-  from the wand (extensions) menu — a "Scene panel" entry beside
-  Token Counter / Show Gallery, following the built-in
-  `#extensionsMenu` item pattern. No auto-open: it starts closed
-  on every load (an earlier draft restored the persisted
-  open-state and carried a second opener button in the drawer
-  block; both were removed in the ship pass — the drawer now
-  carries only a hint line saying where the panel opens from).
-  The wand entry exists ONLY while the extension is enabled:
-  `syncWandMenuItem()` removes it (and closes the panel if open)
-  the moment Enabled is unchecked, and restores it on re-enable.
+- **Opening rule (owner's exact words, amended 2026-12-03
+  22:21–22:22 ET).** The panel NEVER opens itself — no auto-popup
+  on new messages, no heuristics. It toggles only when the owner
+  toggles it: primarily the wand (extensions) menu entry beside
+  the message box ("Show scene panel" / "Hide scene panel" — the
+  label names the action it will take, so the state is readable
+  at a glance), following the built-in `#extensionsMenu` item
+  pattern, and secondarily a button in the drawer block's Scene
+  state section. Its open/closed state persists in the extension
+  settings (`scenePanelOpen`), so it stays exactly as he left it
+  across messages and reloads — a panel left open is restored
+  open on load. Scene data keeps updating in the background
+  whether the panel is open or closed (refreshInjection
+  re-renders it), so whenever he opens it, it is already
+  current. Both toggles exist ONLY while the scene feature is
+  on — Consistent Story enabled AND scene tracking on:
+  `syncWandMenuItem()` removes the wand entry, hides the drawer
+  button, and closes the panel the moment either is turned off,
+  and restores both when they come back on. (v1.5.0 as first
+  shipped had the panel start closed on every load and no
+  drawer button; the owner's 22:21–22:22 clarification replaced
+  that with this rule, shipped as v1.5.1 the same evening and
+  live-verified: toggle labels flip Show/Hide, background
+  currency proven by extracting with the panel closed and
+  opening it onto the committed state, persistence proven by
+  reload with the panel open and again closed, gating proven
+  for both toggles.)
 - **Swipe isolation (owner-verified requirement).** `swipe` joins
   `continue`/`regenerate` in the GENERATION_STARTED tail
   exclusion: a replacement variant is generated from the snapshot
@@ -587,8 +603,9 @@ events, so the design targets unbounded story length:
   Manage Extensions. No new panels or drawers invented.
 - Scene panel (v1.5.0, owner's explicit ask, overriding the
   right-panel reservation for this view only): a compact right-side
-  overlay in the standard chrome vars, opened only from the wand
-  menu. See the v1.5.0 section.
+  overlay in the standard chrome vars, toggled from the wand
+  menu or the drawer block, never self-opening, its state
+  persisted. See the v1.5.0 section.
 
 ## Testing
 
