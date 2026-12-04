@@ -1,4 +1,4 @@
-// Consistent Story v1.1.0 — auto-generated continuity ledger for the
+// Consistent Story v1.2.0 — auto-generated continuity ledger for the
 // current chat: who is where, who holds what, conditions, relationships,
 // facts and open threads. See DESIGN.md for the full design and the
 // research behind it. Short version:
@@ -18,7 +18,7 @@
 import { getContext } from '../../../extensions.js';
 import {
     eventSource, event_types, chat_metadata, setExtensionPrompt,
-    extension_prompt_types, generateRaw, saveChatConditional,
+    generateRaw, saveChatConditional,
 } from '../../../../script.js';
 import { callGenericPopup, POPUP_TYPE } from '../../../popup.js';
 import {
@@ -26,7 +26,7 @@ import {
     firstMismatchIndex, truncateFrom, SNAPSHOT_VERSION,
     sortedSnapshotKeys, baseSnapshotKey, stepSnapshotKey,
     canStepSnapshot, snapshotLabel, stripUnsupportedSamplers,
-    parseDeltaResponse,
+    parseDeltaResponse, pruneBeyondLength,
 } from './story-core.js';
 
 const MODULE = 'consistent_story';
@@ -34,24 +34,52 @@ const LOG = '[ConsistentStory]';
 const INJECT_HOT = 'consistent_story_state';
 const INJECT_COLD = 'consistent_story_archive';
 
+// Settings schema (audit 2026-12-03 §5, implemented as-is). Position
+// values are extension_prompt_types (-1 None, 0 IN_PROMPT,
+// 2 BEFORE_PROMPT, 1 IN_CHAT); role values are extension_prompt_roles
+// (0 SYSTEM, 1 USER, 2 ASSISTANT). Migration: settings() fills any
+// missing key from these defaults, so an existing install keeps its
+// current behaviour until the owner opens the new controls.
 const defaultSettings = {
     enabled: true,
     autoUpdate: true,      // extract after each settled message
     debounceMs: 1200,      // batching window for rapid-fire messages
-    rebuildEvery: 25,      // messages between drift-check full re-reads (0 = off)
+    // hot tier (current scene state)
+    hotPosition: 1,
     hotDepth: 1,
+    hotRole: 0,
+    hotScan: false,
+    hotMaxChars: 2000,     // was the hard-coded hotCap in renderState
+    // cold tier (established facts)
+    coldPosition: 1,
     coldDepth: 4,
+    coldRole: 0,
+    coldScan: false,
+    coldMaxChars: 1200,    // was the hard-coded coldCap
+    // extraction
+    extractResponseLength: 1200,  // was hard-coded 600 (audit B6)
+    extractAttempts: 2,           // attempt 2+ = repair prompt
 };
 
 function settings() {
     const ctx = getContext();
-    if (!ctx.extensionSettings[MODULE]) ctx.extensionSettings[MODULE] = { ...defaultSettings };
-    return ctx.extensionSettings[MODULE];
+    const stored = ctx.extensionSettings[MODULE];
+    if (!stored) {
+        ctx.extensionSettings[MODULE] = { ...defaultSettings };
+        return ctx.extensionSettings[MODULE];
+    }
+    // Fill missing keys with defaults; drop the dead rebuildEvery
+    // setting (audit B13 — declared and counted in v1, never read).
+    for (const [key, value] of Object.entries(defaultSettings)) {
+        if (stored[key] === undefined) stored[key] = value;
+    }
+    if ('rebuildEvery' in stored) delete stored.rebuildEvery;
+    return stored;
 }
 
 function store() {
     if (!chat_metadata[MODULE]) {
-        chat_metadata[MODULE] = { version: SNAPSHOT_VERSION, snapshots: {}, messagesSinceRebuild: 0 };
+        chat_metadata[MODULE] = { version: SNAPSHOT_VERSION, snapshots: {} };
     }
     return chat_metadata[MODULE];
 }
@@ -64,6 +92,16 @@ function chat() {
     return getContext().chat;
 }
 
+// True between GENERATION_STARTED and GENERATION_ENDED for a
+// Continue / regenerate-in-place: the tail message is the one being
+// (re)generated, so its own snapshot must not be injected into it
+// (audit B5). Normal sends keep the tail — it is settled, and the
+// NEXT message is the one being generated.
+let excludeTailForGeneration = false;
+
+// What refreshInjection last wrote, for the status line (audit G9).
+let lastInjection = { key: null, chars: 0 };
+
 // The snapshot generation should inject right now: state through the
 // last settled message on the selected path. For the tail message this
 // is its own snapshot once committed (it is settled — the NEXT message
@@ -71,22 +109,27 @@ function chat() {
 // regenerated, MESSAGE_SWIPED switches injection to the parent.
 function committedSnapshot() {
     const snaps = store().snapshots;
-    const key = baseSnapshotKey(snaps, chat());
-    return key ? snaps[key] : null;
+    const key = baseSnapshotKey(snaps, chat(), { excludeTail: excludeTailForGeneration });
+    return key ? { key, snap: snaps[key] } : null;
 }
 
 function refreshInjection() {
-    const snap = committedSnapshot();
-    if (!snap || !settings().enabled) {
-        setExtensionPrompt(INJECT_HOT, '', extension_prompt_types.IN_CHAT, settings().hotDepth, false);
-        setExtensionPrompt(INJECT_COLD, '', extension_prompt_types.IN_CHAT, settings().coldDepth, false);
+    const s = settings();
+    const found = s.enabled ? committedSnapshot() : null;
+    if (!found) {
+        setExtensionPrompt(INJECT_HOT, '', s.hotPosition, s.hotDepth, s.hotScan, s.hotRole);
+        setExtensionPrompt(INJECT_COLD, '', s.coldPosition, s.coldDepth, s.coldScan, s.coldRole);
+        lastInjection = { key: null, chars: 0 };
         updateStatusLine();
         return;
     }
-    const { hot, cold } = renderState(snap.state);
+    const { hot, cold } = renderState(found.snap.state, { hotCap: s.hotMaxChars, coldCap: s.coldMaxChars });
     const header = '[Story state — authoritative continuity ledger. If the reply would contradict it, follow the ledger.]';
-    setExtensionPrompt(INJECT_HOT, hot ? `${header}\n${hot}` : '', extension_prompt_types.IN_CHAT, settings().hotDepth, false);
-    setExtensionPrompt(INJECT_COLD, cold ? `[Established facts]\n${cold}` : '', extension_prompt_types.IN_CHAT, settings().coldDepth, false);
+    const hotText = hot ? `${header}\n${hot}` : '';
+    const coldText = cold ? `[Established facts]\n${cold}` : '';
+    setExtensionPrompt(INJECT_HOT, hotText, s.hotPosition, s.hotDepth, s.hotScan, s.hotRole);
+    setExtensionPrompt(INJECT_COLD, coldText, s.coldPosition, s.coldDepth, s.coldScan, s.coldRole);
+    lastInjection = { key: found.key, chars: hotText.length + coldText.length };
     updateStatusLine();
 }
 
@@ -94,15 +137,21 @@ function refreshInjection() {
 // (No DELTA_SCHEMA constant: see the generateRaw call site for why the
 // extension deliberately does not use generateRaw's jsonSchema path.)
 
-function buildExtractionPrompt(baseState, speaker, text) {
-    return [
+function buildExtractionPrompt(baseState, speaker, text, { repair = false } = {}) {
+    const lines = [
         'You maintain a story continuity ledger. Given the CURRENT LEDGER and ONE new message, output ONLY the changes the message makes, as delta ops.',
         'Rules: every op needs "evidence": a verbatim quote copied exactly from the message. Only record durable facts: scene location/time, who is present, character locations, conditions/injuries, who holds which item, item state changes, relationship changes, hard facts, and plot threads opened or resolved. No style, no dialogue summaries, no guesses. If nothing durable changed, return {"ops": []}.',
         'Op shapes: set_scene {location?, time?, present?[]}; move {entity, to}; set_condition {entity, condition}; set_relationship {entity, with, text}; give_item {item, holder}; drop_item {item, location?}; set_item_status {item, status: intact|damaged|lost|gone}; add_fact {text}; resolve_fact {id or text}; add_thread {text}; resolve_thread {id or text}.',
         'Output format: ONLY a JSON object {"ops": [ ... ]}. Every op is a JSON object with "op" set to the op name and "evidence" set to its verbatim quote, plus the fields shown for that op.',
-        `CURRENT LEDGER:\n${JSON.stringify(baseState)}`,
-        `NEW MESSAGE (${speaker}):\n${text}`,
-    ].join('\n\n');
+    ];
+    if (repair) {
+        // Audit B6: the old retry re-sent the identical prompt with
+        // the identical cap — a deterministic second failure. A repair
+        // attempt says what went wrong and tightens the format.
+        lines.push('IMPORTANT: your previous reply was not valid JSON ops. Reply with ONLY the JSON object — no prose, no code fences — and keep evidence quotes short.');
+    }
+    lines.push(`CURRENT LEDGER:\n${JSON.stringify(baseState)}`, `NEW MESSAGE (${speaker}):\n${text}`);
+    return lines.join('\n\n');
 }
 
 const queue = [];
@@ -113,9 +162,20 @@ let debounceTimer = null;
 // own generations are never touched.
 let extractionInFlight = false;
 
-function enqueue(mesId) {
-    if (!settings().enabled || !settings().autoUpdate) return;
-    if (!queue.includes(mesId)) queue.push(mesId);
+// Cross-chat race guard (audit B2): extraction awaits a model call
+// for seconds while chat()/store()/persist() re-resolve against the
+// CURRENT chat. Every queued item and extraction captures the chat
+// epoch + store object at start; CHAT_CHANGED bumps the epoch, and a
+// result whose epoch/store no longer matches is discarded — never
+// written into the newly opened chat's store.
+let chatEpoch = 0;
+
+function enqueue(mesId, { manual = false } = {}) {
+    if (!settings().enabled) return;
+    if (!manual && !settings().autoUpdate) return; // manual means manual (audit B12)
+    if (!queue.some(item => item.mesId === mesId && item.epoch === chatEpoch)) {
+        queue.push({ mesId, epoch: chatEpoch, storeRef: store() });
+    }
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(processQueue, settings().debounceMs);
 }
@@ -125,49 +185,81 @@ async function processQueue() {
     processing = true;
     try {
         while (queue.length) {
-            const mesId = queue.shift();
-            await extractForMessage(mesId).catch(err => console.warn(LOG, 'extraction failed', mesId, err));
+            const item = queue.shift();
+            if (item.epoch !== chatEpoch || item.storeRef !== store()) {
+                console.log(LOG, `dropping queued extraction for message ${item.mesId}: the chat changed`);
+                continue;
+            }
+            await extractForMessage(item.mesId, { epoch: item.epoch, storeRef: item.storeRef })
+                .catch(err => console.warn(LOG, 'extraction failed', item.mesId, err));
         }
     } finally {
         processing = false;
+        updateStatusLine();
     }
 }
 
-function parentSnapshotFor(mesId) {
+function parentSnapshotFor(mesId, storeRef = store()) {
     const messages = chat();
     if (mesId <= 0) return null;
     const prev = messages[mesId - 1];
     if (!prev) return null;
-    return store().snapshots[snapshotKey(mesId - 1, prev.swipe_id ?? 0)] ?? null;
+    return storeRef.snapshots[snapshotKey(mesId - 1, prev.swipe_id ?? 0)] ?? null;
 }
 
-async function extractForMessage(mesId, { force = false } = {}) {
+async function extractForMessage(mesId, { force = false, epoch = chatEpoch, storeRef = store() } = {}) {
+    const stillCurrent = () => epoch === chatEpoch && storeRef === store();
     const messages = chat();
     const message = messages[mesId];
-    if (!message || message.is_system) return;
+    if (!message) return;
     const swipeId = message.swipe_id ?? 0;
     const text = message.mes ?? '';
-    if (!text.trim()) return;
     const key = snapshotKey(mesId, swipeId);
-    const existing = store().snapshots[key];
+    const parentKey = mesId === 0 ? null : snapshotKey(mesId - 1, messages[mesId - 1].swipe_id ?? 0);
+
+    if (message.is_system) {
+        // Pass-through snapshot (audit B4): a system message used to
+        // be skipped entirely, so the NEXT real message found no
+        // parent and the ledger silently reset to empty. A system
+        // message changes no story state — carry the parent's state
+        // forward under its own snapshot so the chain stays unbroken.
+        const existingSys = storeRef.snapshots[key];
+        if (existingSys && existingSys.hash === hashText(text) && !existingSys.failed) return;
+        if (mesId > 0 && !parentSnapshotFor(mesId, storeRef)) {
+            await extractForMessage(mesId - 1, { force, epoch, storeRef });
+            if (!stillCurrent()) return;
+        }
+        const baseSys = (mesId === 0 ? null : parentSnapshotFor(mesId, storeRef))?.state ?? emptyState();
+        storeRef.snapshots[key] = {
+            v: SNAPSHOT_VERSION, mesId, swipeId, hash: hashText(text), parent: parentKey,
+            delta: null, state: baseSys, failed: false, editedByUser: false, passthrough: true,
+        };
+        persist();
+        refreshInjection();
+        return;
+    }
+    if (!text.trim()) return;
+    const existing = storeRef.snapshots[key];
     if (existing && existing.hash === hashText(text)) {
         if (existing.editedByUser) return; // sticky: never overwrite the owner's corrections
         if (!force && !existing.failed) return; // a FAILED snapshot retries instead of sticking forever
     }
     if (existing?.editedByUser) return;
 
-    const parent = mesId === 0 ? null : parentSnapshotFor(mesId);
+    const parent = mesId === 0 ? null : parentSnapshotFor(mesId, storeRef);
     if (mesId > 0 && !parent) {
         // Chain gap: extract the parent first (rebuild path).
-        await extractForMessage(mesId - 1, { force });
+        await extractForMessage(mesId - 1, { force, epoch, storeRef });
+        if (!stillCurrent()) return;
     }
-    const base = (mesId === 0 ? null : parentSnapshotFor(mesId))?.state ?? emptyState();
-    const parentKey = mesId === 0 ? null : snapshotKey(mesId - 1, messages[mesId - 1].swipe_id ?? 0);
+    const base = (mesId === 0 ? null : parentSnapshotFor(mesId, storeRef))?.state ?? emptyState();
 
+    const s = settings();
+    const attempts = Math.max(1, s.extractAttempts || 2);
     let ops = null;
     extractionInFlight = true;
     try {
-        for (let attempt = 0; attempt < 2 && ops === null; attempt++) {
+        for (let attempt = 0; attempt < attempts && ops === null; attempt++) {
             try {
                 // No jsonSchema argument on purpose: generateRaw's
                 // schema path (extractJsonFromData) only implements
@@ -178,9 +270,9 @@ async function extractForMessage(mesId, { force = false } = {}) {
                 // parseDeltaResponse tolerates the shapes the model
                 // actually returns, and applyDelta validates every op.
                 const raw = await generateRaw({
-                    prompt: buildExtractionPrompt(base, message.name || (message.is_user ? 'User' : 'Character'), text),
+                    prompt: buildExtractionPrompt(base, message.name || (message.is_user ? 'User' : 'Character'), text, { repair: attempt > 0 }),
                     systemPrompt: 'You are a precise continuity tracker. Output only the requested JSON.',
-                    responseLength: 600,
+                    responseLength: s.extractResponseLength,
                 });
                 const parsed = parseDeltaResponse(raw);
                 if (parsed) ops = parsed.ops;
@@ -192,8 +284,15 @@ async function extractForMessage(mesId, { force = false } = {}) {
     } finally {
         extractionInFlight = false;
     }
+    if (!stillCurrent()) {
+        // The owner switched chats while the model was answering.
+        // The result belongs to the old chat; writing it here would
+        // contaminate the new chat's store (audit B2).
+        console.log(LOG, `discarding extraction for message ${mesId}: the chat changed during the call`);
+        return;
+    }
     if (ops === null) {
-        store().snapshots[key] = { v: SNAPSHOT_VERSION, mesId, swipeId, hash: hashText(text), parent: parentKey, delta: null, state: base, failed: true, editedByUser: false };
+        storeRef.snapshots[key] = { v: SNAPSHOT_VERSION, mesId, swipeId, hash: hashText(text), parent: parentKey, delta: null, state: base, failed: true, editedByUser: false };
         persist();
         updateStatusLine('extraction failed — keeping previous state');
         return;
@@ -204,9 +303,8 @@ async function extractForMessage(mesId, { force = false } = {}) {
         v: SNAPSHOT_VERSION, mesId, swipeId, hash: hashText(text), parent: parentKey,
         delta: { ops: applied }, state, failed: false, editedByUser: false,
     };
-    store().snapshots[key] = snapshot;
+    storeRef.snapshots[key] = snapshot;
     mirrorSnapshot(message, swipeId, snapshot);
-    store().messagesSinceRebuild = (store().messagesSinceRebuild ?? 0) + 1;
     persist();
     refreshInjection();
 }
@@ -239,6 +337,12 @@ function validateChainAndRepair() {
     const messages = chat();
     if (!messages?.length) { refreshInjection(); return; }
     const st = store();
+    // Prune snapshots of messages that no longer exist (audit B11).
+    const pruned = pruneBeyondLength(st.snapshots, messages.length);
+    if (Object.keys(pruned).length !== Object.keys(st.snapshots).length) {
+        st.snapshots = pruned;
+        persist();
+    }
     const mismatch = firstMismatchIndex(st.snapshots, messages);
     if (mismatch === -1) { refreshInjection(); return; }
     console.log(LOG, `chain diverges at message ${mismatch}; truncating and rebuilding forward`);
@@ -272,7 +376,31 @@ function bindEvents() {
     eventSource.on(event_types.MESSAGE_EDITED, () => validateChainAndRepair());
     eventSource.on(event_types.MESSAGE_DELETED, () => validateChainAndRepair());
     eventSource.on(event_types.MESSAGE_SWIPE_DELETED, () => validateChainAndRepair());
-    eventSource.on(event_types.CHAT_CHANGED, () => validateChainAndRepair());
+    eventSource.on(event_types.CHAT_CHANGED, () => {
+        chatEpoch++; // invalidate every in-flight/queued extraction (B2)
+        validateChainAndRepair();
+    });
+    // Re-assert the injection at generation start (audit B5): the
+    // last refresh before prompt assembly is the one that ships, and
+    // for Continue / regenerate the tail's own snapshot is excluded
+    // so a message is never injected into its own continuation. The
+    // extraction-lag half of B5 is surfaced, not hidden: the status
+    // line flags "notes catching up" while the queue is non-empty.
+    if (event_types?.GENERATION_STARTED) {
+        eventSource.on(event_types.GENERATION_STARTED, (type, _options, dryRun) => {
+            if (dryRun) return;
+            excludeTailForGeneration = (type === 'continue' || type === 'regenerate');
+            refreshInjection();
+        });
+    }
+    if (event_types?.GENERATION_ENDED) {
+        eventSource.on(event_types.GENERATION_ENDED, () => {
+            if (excludeTailForGeneration) {
+                excludeTailForGeneration = false;
+                refreshInjection();
+            }
+        });
+    }
     eventSource.on(event_types.MESSAGE_SWIPED, (mesId) => {
         const message = chat()[mesId];
         if (!message) return;
@@ -302,10 +430,27 @@ function bindEvents() {
 function updateStatusLine(note) {
     const el = document.getElementById('cs_status');
     if (!el) return;
+    if (note) { el.textContent = note; return; }
+    // Audit G9: the line shows what is ACTUALLY being injected —
+    // which snapshot and its size — plus a flag when the notes are
+    // behind (queue non-empty / extraction running) or the tail
+    // snapshot failed, instead of a bare count that hid all three.
     const snaps = store().snapshots;
     const count = Object.values(snaps).filter(s => !s.failed).length;
     const failed = Object.values(snaps).filter(s => s.failed).length;
-    el.textContent = note ?? `${count} snapshot(s) tracked${failed ? `, ${failed} failed` : ''} in this chat.`;
+    const parts = [];
+    if (!settings().enabled) {
+        parts.push('Disabled — nothing is injected.');
+    } else if (lastInjection.key) {
+        const [mesId, swipeId] = lastInjection.key.split(':');
+        parts.push(`Injecting Msg ${mesId} · swipe ${swipeId} (${lastInjection.chars} chars)`);
+    } else {
+        parts.push('Nothing injected yet');
+    }
+    parts.push(`${count} snapshot(s) tracked${failed ? `, ${failed} failed` : ''}`);
+    if (queue.length || processing) parts.push('notes catching up…');
+    else if (failed) parts.push('last extraction failed');
+    el.textContent = parts.join(' · ') + '.';
 }
 
 async function openNotesEditor() {
@@ -421,6 +566,34 @@ async function openNotesEditor() {
     await callGenericPopup(wrap, POPUP_TYPE.TEXT, '', { okButton: 'Close', wide: true });
 }
 
+// One injection tier's controls, copied from the built-in injector
+// pattern (Author's Note / Summarize / Vectors): a .radio_group of
+// the three positions plus None, the depth number and role select
+// inline on the In-chat row, and the World Info scan checkbox. No
+// invented chrome (audit §2/§5).
+function tierControlsHtml(prefix, title, s) {
+    const pos = s[`${prefix}Position`];
+    const radio = (value, label) => `<label><input type="radio" name="cs_${prefix}_position" value="${value}" ${pos === value ? 'checked' : ''}><span>${label}</span></label>`;
+    const roleOpt = (value, label) => `<option value="${value}" ${s[`${prefix}Role`] === value ? 'selected' : ''}>${label}</option>`;
+    return `
+        <div class="cs_section">${title}</div>
+        <div class="radio_group">
+            ${radio(-1, 'None (not injected)')}
+            ${radio(2, 'Before Main Prompt / Story String')}
+            ${radio(0, 'After Main Prompt / Story String')}
+            <label class="flex-container alignItemsCenter">
+                <input type="radio" name="cs_${prefix}_position" value="1" ${pos === 1 ? 'checked' : ''}>
+                <span>In-chat @ Depth</span>
+                <input id="cs_${prefix}_depth" class="text_pole widthUnset" type="number" min="0" max="9999" value="${s[`${prefix}Depth`]}">
+                <span>as</span>
+                <select id="cs_${prefix}_role" class="text_pole widthNatural">
+                    ${roleOpt(0, 'System')}${roleOpt(1, 'User')}${roleOpt(2, 'Assistant')}
+                </select>
+            </label>
+        </div>
+        <label class="checkbox_label"><input type="checkbox" id="cs_${prefix}_scan" ${s[`${prefix}Scan`] ? 'checked' : ''}><span>Include in World Info Scanning</span></label>`;
+}
+
 function renderSettings() {
     const container = document.getElementById('extensions_settings2') || document.getElementById('extensions_settings');
     if (!container || document.getElementById('cs_settings_block')) return;
@@ -438,6 +611,18 @@ function renderSettings() {
                 <div class="cs_body">
                     <label class="checkbox_label"><input type="checkbox" id="cs_enabled" ${s.enabled ? 'checked' : ''}><span>Enabled</span></label>
                     <label class="checkbox_label"><input type="checkbox" id="cs_auto" ${s.autoUpdate ? 'checked' : ''}><span>Auto-update notes after each message (uncheck to pause)</span></label>
+                    ${tierControlsHtml('hot', 'Current state injection', s)}
+                    ${tierControlsHtml('cold', 'Established facts injection', s)}
+                    <div class="cs_section">Injection size</div>
+                    <div class="cs_numrow">
+                        <label><span>Current state max characters</span><input id="cs_hot_maxchars" class="text_pole widthUnset" type="number" min="0" max="100000" value="${s.hotMaxChars}"></label>
+                        <label><span>Facts max characters</span><input id="cs_cold_maxchars" class="text_pole widthUnset" type="number" min="0" max="100000" value="${s.coldMaxChars}"></label>
+                    </div>
+                    <div class="cs_section">Extraction</div>
+                    <div class="cs_numrow">
+                        <label><span>Response length</span><input id="cs_extract_len" class="text_pole widthUnset" type="number" min="50" max="10000" value="${s.extractResponseLength}"></label>
+                        <label><span>Attempts</span><input id="cs_extract_attempts" class="text_pole widthUnset" type="number" min="1" max="5" value="${s.extractAttempts}"></label>
+                    </div>
                     <div id="cs_status" class="cs_status"></div>
                     <div class="cs_btnrow">
                         <button id="cs_open_editor" class="menu_button">View / edit notes</button>
@@ -447,12 +632,60 @@ function renderSettings() {
             </div>
         </div>`;
     container.appendChild(block);
-    block.querySelector('#cs_enabled').addEventListener('change', (e) => { settings().enabled = e.target.checked; getContext().saveSettingsDebounced(); refreshInjection(); });
-    block.querySelector('#cs_auto').addEventListener('change', (e) => { settings().autoUpdate = e.target.checked; getContext().saveSettingsDebounced(); });
+    const save = () => getContext().saveSettingsDebounced();
+    const numOr = (v, fallback) => {
+        const n = Number(v);
+        return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
+    };
+    // Every injection control writes extensionSettings, saves, and
+    // re-injects — the same handler shape as the Enabled checkbox.
+    const wireTier = (prefix) => {
+        block.querySelectorAll(`input[name="cs_${prefix}_position"]`).forEach(radio => {
+            radio.addEventListener('change', (e) => {
+                settings()[`${prefix}Position`] = Number(e.target.value);
+                save(); refreshInjection();
+            });
+        });
+        const depthEl = block.querySelector(`#cs_${prefix}_depth`);
+        depthEl.addEventListener('change', () => {
+            settings()[`${prefix}Depth`] = numOr(depthEl.value, defaultSettings[`${prefix}Depth`]);
+            depthEl.value = settings()[`${prefix}Depth`];
+            save(); refreshInjection();
+        });
+        block.querySelector(`#cs_${prefix}_role`).addEventListener('change', (e) => {
+            settings()[`${prefix}Role`] = Number(e.target.value);
+            save(); refreshInjection();
+        });
+        block.querySelector(`#cs_${prefix}_scan`).addEventListener('change', (e) => {
+            settings()[`${prefix}Scan`] = e.target.checked;
+            save(); refreshInjection();
+        });
+    };
+    wireTier('hot');
+    wireTier('cold');
+    const wireNum = (id, key, { reinject = true } = {}) => {
+        const el = block.querySelector(id);
+        el.addEventListener('change', () => {
+            settings()[key] = numOr(el.value, defaultSettings[key]);
+            el.value = settings()[key];
+            save();
+            if (reinject) refreshInjection();
+        });
+    };
+    wireNum('#cs_hot_maxchars', 'hotMaxChars');
+    wireNum('#cs_cold_maxchars', 'coldMaxChars');
+    wireNum('#cs_extract_len', 'extractResponseLength', { reinject: false });
+    wireNum('#cs_extract_attempts', 'extractAttempts', { reinject: false });
+    block.querySelector('#cs_enabled').addEventListener('change', (e) => { settings().enabled = e.target.checked; save(); refreshInjection(); });
+    block.querySelector('#cs_auto').addEventListener('change', (e) => { settings().autoUpdate = e.target.checked; save(); });
     block.querySelector('#cs_open_editor').addEventListener('click', openNotesEditor);
     block.querySelector('#cs_extract_last').addEventListener('click', () => {
+        // Manual means manual (audit B12): bypass the Auto-update
+        // pause, and say so honestly when the extension is disabled
+        // instead of toasting success over a dead button.
+        if (!settings().enabled) { toastr.error('Consistent Story is disabled — enable it first.'); return; }
         const n = chat().length;
-        if (n) { enqueue(n - 1); toastr.info('Updating notes for the latest message…'); }
+        if (n) { enqueue(n - 1, { manual: true }); toastr.info('Updating notes for the latest message…'); }
     });
     updateStatusLine();
 }

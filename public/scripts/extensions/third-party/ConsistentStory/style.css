@@ -39,6 +39,57 @@
     margin: 0;
 }
 
+/* Injection controls (v1.2.0): section labels + the built-in
+   radio_group pattern (Author's Note / Summarize). The radio_group
+   itself is upstream chrome; only the label and number-row layout
+   are ours. */
+.cs_settings .cs_section {
+    font-weight: bold;
+    margin-top: 4px;
+}
+
+.cs_settings .radio_group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.cs_settings .radio_group label {
+    align-items: center;
+    margin: 0;
+}
+
+.cs_settings .radio_group input[type="number"] {
+    width: 60px;
+    margin: 0 4px;
+}
+
+.cs_settings .radio_group select {
+    margin: 0 0 0 4px;
+}
+
+.cs_settings .cs_numrow {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.cs_settings .cs_numrow label {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    width: 100%;
+    white-space: nowrap;
+}
+
+.cs_settings .cs_numrow input[type="number"] {
+    flex: 0 0 76px;
+    width: 76px;
+    margin: 0;
+}
+
 .cs_settings .cs_btnrow {
     display: flex;
     gap: 10px;

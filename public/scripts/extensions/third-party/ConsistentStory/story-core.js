@@ -48,14 +48,60 @@ const KNOWN_OPS = new Set([
     'add_fact', 'resolve_fact', 'add_thread', 'resolve_thread',
 ]);
 
-// Validate one op against the message text (evidence must be a verbatim
-// substring) and the current state (no ops on tombstoned/resolved items
-// except re-activation via give_item). Returns an error string or null.
+// Evidence matching normalises whitespace runs on BOTH sides before
+// the substring test (audit B7): models routinely re-wrap lines and
+// collapse spaces, and a verbatim-only test rejected legitimate ops
+// in bulk for a purely typographic difference.
+function normalizeForEvidence(text) {
+    return String(text ?? '').replace(/\s+/g, ' ').trim();
+}
+
+const needText = (v) => typeof v === 'string' && v.trim().length > 0;
+
+// Per-op required fields (audit B8): an op missing the fields its
+// handler dereferences is rejected on its own — never applied, where
+// it used to mint characters/items keyed "undefined" or "".
+function missingField(op) {
+    switch (op.op) {
+        case 'move':
+            return needText(op.entity) ? null : 'move requires entity';
+        case 'set_condition':
+            if (!needText(op.entity)) return 'set_condition requires entity';
+            return typeof op.condition === 'string' ? null : 'set_condition requires condition';
+        case 'set_relationship':
+            if (!needText(op.entity)) return 'set_relationship requires entity';
+            return needText(op.with) ? null : 'set_relationship requires with';
+        case 'give_item':
+            if (!needText(op.item)) return 'give_item requires item';
+            return needText(op.holder) ? null : 'give_item requires holder';
+        case 'drop_item':
+            return needText(op.item) ? null : 'drop_item requires item';
+        case 'set_item_status':
+            return needText(op.item) ? null : 'set_item_status requires item';
+        case 'add_fact':
+            return needText(op.text) ? null : 'add_fact requires text';
+        case 'add_thread':
+            return needText(op.text) ? null : 'add_thread requires text';
+        case 'resolve_fact':
+            return (needText(op.id) || needText(op.text)) ? null : 'resolve_fact requires id or text';
+        case 'resolve_thread':
+            return (needText(op.id) || needText(op.text)) ? null : 'resolve_thread requires id or text';
+        default:
+            return null;
+    }
+}
+
+// Validate one op against the message text (evidence must be a
+// verbatim quote, modulo whitespace normalisation) and the current
+// state (no ops on tombstoned/resolved items except re-activation
+// via give_item). Returns an error string or null.
 export function validateOp(op, state, messageText) {
     if (!op || typeof op !== 'object') return 'op is not an object';
     if (!KNOWN_OPS.has(op.op)) return `unknown op: ${op.op}`;
     if (typeof op.evidence !== 'string' || op.evidence.length < 3) return 'missing evidence quote';
-    if (!String(messageText).includes(op.evidence)) return 'evidence is not a verbatim quote from the message';
+    if (!normalizeForEvidence(messageText).includes(normalizeForEvidence(op.evidence))) return 'evidence is not a verbatim quote from the message';
+    const missing = missingField(op);
+    if (missing) return missing;
     if (op.op === 'set_item_status' && op.item) {
         const item = state.items[itemIdFromName(op.item)];
         if (item && item.status === 'gone' && op.status === 'gone') return 'item already tombstoned';
@@ -127,7 +173,10 @@ export function applyDelta(baseState, ops, messageText, mesId) {
                 break;
             }
             case 'add_fact': {
-                const id = `f${state.facts.length + 1}`;
+                // mesId in the ID (audit B14): two swipe branches
+                // re-extracting from the same base used to mint the
+                // same ID for different facts.
+                const id = `f${mesId}-${state.facts.length + 1}`;
                 state.facts.push({ id, text: String(op.text ?? ''), evidenceMsg: mesId, status: 'active' });
                 break;
             }
@@ -137,7 +186,7 @@ export function applyDelta(baseState, ops, messageText, mesId) {
                 break;
             }
             case 'add_thread':
-                state.threads.push({ id: `t${state.threads.length + 1}`, text: String(op.text ?? ''), status: 'open' });
+                state.threads.push({ id: `t${mesId}-${state.threads.length + 1}`, text: String(op.text ?? ''), status: 'open' });
                 break;
             case 'resolve_thread': {
                 const thread = state.threads.find(t => t.id === op.id) || state.threads.find(t => t.text === op.text);
@@ -150,10 +199,37 @@ export function applyDelta(baseState, ops, messageText, mesId) {
     return { state, applied, rejected };
 }
 
+// Join lines up to a character cap, WHOLE lines only (audit B10):
+// the old slice(0, cap) cut mid-line and mid-word and silently dropped
+// everything after the cut. Lines are in priority order (scene first),
+// so what falls off is the lowest-priority content, and an explicit
+// tail line tells the model content was elided, and how much.
+export function truncateLines(lines, cap, moreLabel) {
+    const kept = [];
+    let used = 0;
+    let dropped = 0;
+    for (const line of lines) {
+        const cost = line.length + (kept.length ? 1 : 0);
+        if (used + cost <= cap) { kept.push(line); used += cost; }
+        else dropped++;
+    }
+    if (dropped > 0) {
+        let tail = `… (${dropped} ${moreLabel})`;
+        while (kept.length && used + 1 + tail.length > cap) {
+            used -= kept.pop().length + (kept.length ? 1 : 0);
+            dropped++;
+            tail = `… (${dropped} ${moreLabel})`;
+        }
+        if (used + (kept.length ? 1 : 0) + tail.length <= cap) kept.push(tail);
+    }
+    return kept.join('\n');
+}
+
 // Render the ledger as compact prompt text in two tiers.
 // Hot tier (scene + characters + held items + open threads) is capped at
-// hotCap chars; cold tier (active facts, then resolved counts) at coldCap.
-// Current scene state is never dropped; cold content is dropped first.
+// hotCap chars; cold tier (active facts, then a resolved count) at
+// coldCap. Truncation is line-wise in priority order (scene line first,
+// facts last); cold content is dropped before hot ever is.
 export function renderState(state, { hotCap = 2000, coldCap = 1200 } = {}) {
     if (!state) return { hot: '', cold: '' };
     const hotLines = [];
@@ -176,15 +252,20 @@ export function renderState(state, { hotCap = 2000, coldCap = 1200 } = {}) {
     for (const item of droppedItems) hotLines.push(`Loose: ${item.name}${item.location ? ` at ${item.location}` : ''}`);
     const openThreads = (state.threads || []).filter(t => t.status === 'open');
     for (const t of openThreads) hotLines.push(`Open thread: ${t.text}`);
-    let hot = hotLines.join('\n');
-    if (hot.length > hotCap) hot = hot.slice(0, hotCap) + '\n…';
+    const hot = truncateLines(hotLines, hotCap, 'more lines');
 
     const coldLines = [];
     for (const f of (state.facts || []).filter(f => f.status === 'active')) {
         coldLines.push(`Fact: ${f.text}`);
     }
-    let cold = coldLines.join('\n');
-    if (cold.length > coldCap) cold = cold.slice(0, coldCap) + '\n…';
+    let cold = truncateLines(coldLines, coldCap, 'more facts');
+    const resolvedCount = (state.facts || []).filter(f => f.status === 'resolved').length;
+    if (resolvedCount > 0) {
+        const line = `Resolved facts: ${resolvedCount}`;
+        if (!cold || cold.length + 1 + line.length <= coldCap) {
+            cold = cold ? `${cold}\n${line}` : line;
+        }
+    }
     return { hot, cold };
 }
 
@@ -279,17 +360,39 @@ export function sortedSnapshotKeys(snapshots) {
 }
 
 // The key of the snapshot generation will inject next: the last
-// committed (non-failed) snapshot on the selected-swipe path, scanning
-// from the tail — the same selection committedSnapshot() makes in
-// index.js. Returns null when nothing committed exists yet.
-export function baseSnapshotKey(snapshots, messages) {
+// committed snapshot on the selected-swipe path, scanning from the
+// tail — the same selection committedSnapshot() makes in index.js.
+// Failed snapshots are skipped, and so are STALE ones (audit B3): a
+// stale owner-edited snapshot was derived from the old version of the
+// story, so injecting it as authoritative current state would
+// resurrect superseded facts; it becomes eligible again only when
+// revalidated (an editor save clears the flag). With excludeTail
+// (audit B5: Continue / regenerate-in-place), the tail message's own
+// snapshot is also skipped — a message must not be injected into its
+// own continuation. Returns null when nothing eligible exists.
+export function baseSnapshotKey(snapshots, messages, { excludeTail = false } = {}) {
     if (!snapshots || !messages?.length) return null;
-    for (let i = messages.length - 1; i >= 0; i--) {
+    const start = messages.length - 1 - (excludeTail ? 1 : 0);
+    for (let i = start; i >= 0; i--) {
         const key = snapshotKey(i, messages[i].swipe_id ?? 0);
         const snap = snapshots[key];
-        if (snap && !snap.failed) return key;
+        if (snap && !snap.failed && !snap.stale) return key;
     }
     return null;
+}
+
+// Prune snapshots whose message no longer exists (audit B11): the
+// mismatch scan only visits live indices, so a deleted tail message
+// left its snapshot listed forever. Owner-edited snapshots are kept
+// (flagged stale), matching truncateFrom's stickiness rule.
+export function pruneBeyondLength(snapshots, length) {
+    const out = {};
+    for (const [key, snap] of Object.entries(snapshots ?? {})) {
+        const id = Number(key.split(':')[0]);
+        if (id < length) { out[key] = snap; continue; }
+        if (snap.editedByUser) out[key] = { ...snap, stale: true };
+    }
+    return out;
 }
 
 // Step one snapshot older (dir -1) or newer (dir +1) along the sorted

@@ -53,14 +53,16 @@ failure mode).
   message, sequential queue, short response cap. Pause = uncheck
   Auto-update in settings; "Update notes now" extracts on demand.
 - **Drift control (gap).** Structured state + evidence-gated deltas
-  are the primary defence. A `rebuildEvery` counter (default 25
-  messages) is tracked for periodic full re-reads, and the editor's
-  "Rebuild from this message" runs the truncation + forward
-  re-extraction path manually at any time.
-- **Token budget (gap).** The render is tiered and capped (hot
-  ~2000 chars ≈ 500 tokens: scene, characters, held/loose items, open
-  threads; cold ~1200 chars: active facts). Cold content is truncated
-  first; current scene state is never dropped.
+  are the primary defence, and the editor's "Rebuild from this
+  message" runs the truncation + forward re-extraction path manually
+  at any time. (v1's `rebuildEvery` counter was dead — declared and
+  incremented, never read — and was deleted in v1.2.0, audit B13.)
+- **Token budget (gap).** The render is tiered and capped by
+  owner-set budgets (hot default 2000 chars ≈ 500 tokens: scene,
+  characters, held/loose items, open threads; cold default 1200
+  chars: active facts). Truncation is line-wise in priority order
+  with an explicit "… (N more)" tail (v1.2.0, audit B10); current
+  scene state is never dropped.
 - **Manual correction (gap).** "View / edit notes" opens the snapshot
   browser/editor: pick any snapshot, see its ledger as JSON, edit and
   save — the edit is sticky (`editedByUser`) and becomes the base for
@@ -132,6 +134,80 @@ the live app before editing:
   live model committed in ~12s, applying the valid ops (item holder
   changed) and rejecting the two fabricated-evidence ops.
 
+## v1.2.0 — injection controls + audit bug pass (2026-12-03)
+
+Implements the fix plan from the deep audit of the same day
+(injection fact sheet, gap list G1–G10, bugs B1–B16):
+
+- **Per-tier injection controls (G1/G2/G3/G8).** The drawer now
+  exposes, for each tier, the built-in injector pattern copied from
+  Author's Note / Summarize: a radio group (None / Before Main
+  Prompt / After Main Prompt / In-chat @ Depth) with the depth
+  number and role select inline on the In-chat row, plus the
+  "Include in World Info Scanning" checkbox. Defaults are unchanged
+  behaviour: hot IN_CHAT depth 1 SYSTEM scan off; cold IN_CHAT
+  depth 4 SYSTEM scan off. `refreshInjection()` passes all six
+  `setExtensionPrompt` arguments per tier from settings.
+- **Size budgets (G4).** Hot/cold max-characters are settings
+  (2000/1200 defaults), replacing the hard-coded render caps, and
+  `renderState` truncates whole lines in priority order with an
+  explicit elision tail (B10) instead of slicing mid-line.
+- **Extraction (B6/G5).** Response length is a setting (default
+  1200, was a hard-coded 600) and attempts a setting (default 2);
+  attempts after the first use a repair prompt ("previous reply was
+  not valid JSON — output only the JSON, shorten evidence quotes")
+  instead of re-sending the identical prompt.
+- **B2 — cross-chat race.** Queue items and extractions capture the
+  chat epoch (bumped on CHAT_CHANGED) and the store object; a result
+  that lands after a chat switch is discarded, never written into
+  the new chat's store.
+- **B3 — stale base.** `baseSnapshotKey` skips stale snapshots as
+  well as failed ones; a stale owner-edited snapshot is eligible
+  again only when an editor save revalidates it.
+- **B4 — system messages.** A system message now gets a pass-through
+  snapshot (parent's state, no delta) instead of being skipped, so
+  the next real message no longer loses its parent and resets the
+  ledger to empty.
+- **B5 — Continue one-behind.** A GENERATION_STARTED hook
+  re-asserts the injection at generation start; for `continue` and
+  `regenerate` the tail's own snapshot is excluded until
+  GENERATION_ENDED, so a message is never injected into its own
+  continuation. Extraction lag is surfaced by the status line
+  (below), not hidden.
+- **G9 — status line.** The drawer status line shows what is
+  actually injected (snapshot key + rendered size), the tracked /
+  failed counts, and a "notes catching up…" or "last extraction
+  failed" flag.
+- **Small P2s landed in the same pass:** B7 (evidence matching
+  normalises whitespace on both sides), B8 (per-op required-field
+  validation — no more characters keyed "undefined"), B11 (orphan
+  snapshots of deleted tail messages are pruned, owner-edited kept
+  stale), B12 ("Update notes now" bypasses the Auto-update pause
+  and says so honestly when the extension is disabled), B14
+  (fact/thread IDs carry their message index).
+- **Settings migration.** Missing keys take the §5 defaults on
+  load; a stored `rebuildEvery` is dropped. Nothing about current
+  behaviour changes for an owner who never opens the controls.
+- **Deferred (named in the audit, not in this pass):** B9
+  (checkpoint storage for long chats), B16 (extraction scheduling
+  off MESSAGE_SENT), G6 (extraction connection-profile choice),
+  G7 (per-chat setting overrides), B15 (32-bit hash).
+
+Live verification 2026-12-03 (headless Edge over CDP against the
+live server, fresh profiles, no server restart): the drawer renders
+both tiers' controls at real column width (screenshot
+cs-injection-controls.png, viewed); on a throwaway test character
+(deleted afterwards, disk-verified gone) a real extraction
+committed snapshot 0:0 (scene + character + item applied); changing
+the hot tier in the drawer to Before-prompt / depth 3 / Assistant /
+scan-on changed exactly what `setExtensionPrompt` received
+(position 2, depth 3, role 2, scan true), and restoring the
+controls restored the defaults; emitting GENERATION_STARTED with
+type `continue` emptied the hot slot (165 → 0 chars) while `normal`
+kept it, and GENERATION_ENDED restored it; the live settings store
+showed the migrated schema with `rebuildEvery` absent; zero console
+errors in every pass.
+
 ## UI placement (owner's panel standard)
 
 - Settings: the standard extension settings block in the extensions
@@ -146,7 +222,11 @@ the live app before editing:
   evidence rejection, single-holder invariant, render tiers, hash
   mismatch scan, swipe re-parenting, truncation with sticky edits,
   picker ordering/base selection/prev-next stepping/labels, sampler
-  strip, extraction-response parsing). 15 passing at v1.1.0.
+  strip, extraction-response parsing, stale-skip and tail-exclusion
+  in base selection, line-wise truncation, whitespace-tolerant
+  evidence, per-op required fields, message-indexed IDs, orphan
+  pruning). 22 passing at v1.2.0; the new tests fail against the
+  v1.1.0 core.
 - Live checks: server discovery of the extension, restart survival,
   and the state-machine paths exercised against the real event wiring
   are recorded in the registry row's notes.

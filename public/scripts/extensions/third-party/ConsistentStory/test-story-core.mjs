@@ -5,7 +5,7 @@ import {
     firstMismatchIndex, truncateFrom, itemIdFromName,
     sortedSnapshotKeys, baseSnapshotKey, stepSnapshotKey,
     canStepSnapshot, snapshotLabel, stripUnsupportedSamplers,
-    parseDeltaResponse,
+    parseDeltaResponse, truncateLines, pruneBeyondLength, validateOp,
 } from './story-core.js';
 
 let passed = 0;
@@ -177,6 +177,98 @@ ok('extraction response parsing tolerates the live model shapes', () => {
     assert.equal(parseDeltaResponse('{"ops": "nope"}'), null);
     assert.equal(parseDeltaResponse(''), null);
     assert.equal(parseDeltaResponse(null), null);
+});
+
+ok('base snapshot skips STALE snapshots (B3: stale edited state is not authoritative)', () => {
+    const messages = [{ mes: msg1, swipe_id: 0 }, { mes: msg2, swipe_id: 0 }];
+    const snapshots = {
+        '0:0': { failed: false },
+        '1:0': { failed: false, editedByUser: true, stale: true },
+    };
+    // Old code returned '1:0' — the stale snapshot derived from the
+    // old version of the story would be injected as current state.
+    assert.equal(baseSnapshotKey(snapshots, messages), '0:0');
+    snapshots['0:0'].stale = true;
+    assert.equal(baseSnapshotKey(snapshots, messages), null);
+    // An editor save revalidates: stale cleared, eligible again.
+    snapshots['1:0'].stale = false;
+    assert.equal(baseSnapshotKey(snapshots, messages), '1:0');
+});
+
+ok('base snapshot can exclude the tail (B5: Continue must not inject the tail into itself)', () => {
+    const messages = [{ mes: msg1, swipe_id: 0 }, { mes: msg2, swipe_id: 0 }];
+    const snapshots = { '0:0': { failed: false }, '1:0': { failed: false } };
+    assert.equal(baseSnapshotKey(snapshots, messages, { excludeTail: true }), '0:0');
+    assert.equal(baseSnapshotKey(snapshots, messages.slice(0, 1), { excludeTail: true }), null);
+    assert.equal(baseSnapshotKey(snapshots, messages), '1:0'); // normal send unchanged
+});
+
+ok('render truncation is line-wise with an explicit elision tail (B10)', () => {
+    const lines = ['Scene: library', 'Mara: at library; holding: brass key', 'Open thread: the flooded cellar'];
+    const out = truncateLines(lines, 40, 'more lines');
+    const parts = out.split('\n');
+    // No line is a cut fragment of a source line.
+    for (const p of parts.slice(0, -1)) assert.ok(lines.includes(p), `fragment line: ${p}`);
+    assert.match(parts[parts.length - 1], /^… \(\d+ more lines\)$/);
+    assert.ok(out.length <= 40);
+    assert.equal(parts[0], 'Scene: library'); // highest priority survives
+    // Under the cap: untouched, no tail.
+    assert.equal(truncateLines(lines, 500, 'more lines'), lines.join('\n'));
+    // renderState: a long fact list elides whole facts and counts them.
+    const state = emptyState();
+    for (let i = 0; i < 8; i++) state.facts.push({ id: `f0-${i}`, text: `fact number ${i} with some length`, status: 'active' });
+    const { cold } = renderState(state, { hotCap: 2000, coldCap: 80 });
+    assert.ok(cold.length <= 80);
+    assert.match(cold, /… \(\d+ more facts\)/);
+    for (const line of cold.split('\n')) {
+        assert.ok(line.startsWith('Fact: fact number') && line.endsWith('length') || line.startsWith('…'), `cut line: ${line}`);
+    }
+});
+
+ok('evidence matching tolerates whitespace differences (B7)', () => {
+    const text = 'Mara slipped\ninto   the library and\npicked up the brass key.';
+    const { applied, rejected } = applyDelta(emptyState(), [
+        { op: 'move', entity: 'Mara', to: 'library', evidence: 'Mara slipped into the library' },
+    ], text, 0);
+    assert.equal(rejected.length, 0);
+    assert.equal(applied.length, 1);
+    // Still rejects genuinely fabricated evidence.
+    assert.ok(validateOp({ op: 'move', entity: 'Mara', to: 'moon', evidence: 'Mara flew away' }, emptyState(), text));
+});
+
+ok('per-op required fields are validated (B8: no "undefined" characters)', () => {
+    const state = emptyState();
+    assert.match(validateOp({ op: 'move', to: 'x', evidence: msg1.slice(0, 10) }, state, msg1), /entity/);
+    assert.match(validateOp({ op: 'give_item', item: 'brass key', evidence: 'picked up the brass key' }, state, msg1), /holder/);
+    assert.match(validateOp({ op: 'set_relationship', entity: 'Mara', evidence: msg1.slice(0, 10) }, state, msg1), /with/);
+    assert.match(validateOp({ op: 'add_fact', evidence: msg1.slice(0, 10) }, state, msg1), /text/);
+    const { state: after, rejected } = applyDelta(state, [
+        { op: 'move', to: 'library', evidence: 'Mara slipped into the library' },
+    ], msg1, 0);
+    assert.equal(rejected.length, 1);
+    assert.deepEqual(Object.keys(after.characters), []); // no "undefined" character minted
+});
+
+ok('fact and thread IDs carry their message index (B14)', () => {
+    const { state } = applyDelta(emptyState(), [
+        { op: 'add_fact', text: 'a fact', evidence: 'picked up the brass key' },
+        { op: 'add_thread', text: 'a thread', evidence: 'picked up the brass key' },
+    ], msg1, 7);
+    assert.equal(state.facts[0].id, 'f7-1');
+    assert.equal(state.threads[0].id, 't7-1');
+});
+
+ok('orphan snapshots beyond the chat length are pruned, edited kept stale (B11)', () => {
+    const snapshots = {
+        '0:0': { hash: 'a' },
+        '1:0': { hash: 'b' },
+        '2:0': { hash: 'c' },
+        '3:0': { hash: 'd', editedByUser: true },
+    };
+    const out = pruneBeyondLength(snapshots, 2);
+    assert.deepEqual(Object.keys(out).sort(), ['0:0', '1:0', '3:0']);
+    assert.equal(out['3:0'].stale, true);
+    assert.deepEqual(pruneBeyondLength(snapshots, 4), snapshots);
 });
 
 ok('item id normalisation is stable', () => {
