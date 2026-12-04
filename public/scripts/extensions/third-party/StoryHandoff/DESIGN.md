@@ -1,0 +1,328 @@
+# Story Handoff — design note (v1.0.0, 2026-12-03)
+
+Purpose: the owner roleplays locally, then continues in a hosted chat AI
+and wants that AI to draft HIS next reply — written as his persona, in
+first person — which he pastes back into SillyTavern. A second mode
+instead polishes a rough draft he wrote himself. The extension produces
+exactly two artifacts and makes no API calls of its own:
+
+1. **Copy prompt** — an instruction prompt on the clipboard, pasted into
+   the hosted chat.
+2. **Download context file** — one Markdown file to attach there, named
+   `story-context-<character>.md`. The name is stable per character (no
+   timestamps, no counters) so repeat downloads target the same file;
+   whether the browser replaces or suffixes an existing download is the
+   browser's own download setting — the extension always requests the
+   identical name, which is the part it controls.
+
+## Flow
+
+1. Owner opens the chat locally, clicks **Copy prompt**, pastes into the
+   hosted chat (in Polish mode he then pastes his own draft after it).
+2. Clicks **Download context file**, attaches the `.md` in the same
+   hosted chat. The download is a plain programmatic anchor click
+   (Blob + `URL.createObjectURL` + `a.download` = the stable
+   filename) — no File System Access API, no save picker from the
+   extension. The one thing no extension can override: if the
+   browser's own "Ask where to save each file before downloading"
+   setting is on, the browser shows its dialog for every download
+   browser-wide; with it off (the owner's setup), the file lands in
+   Downloads directly and the stable name replaces the previous
+   export there.
+3. The hosted AI reads the context and returns only the reply text,
+   which the owner pastes back into SillyTavern.
+
+## Placement (panel standard)
+
+Settings live in the extensions settings drawer (left panel), as a
+standard inline drawer block — no new UI surface. Every control carries
+upstream's standard help icon (fa-circle-info at 50% opacity, `title`
+tooltip). There is no editor/viewer popup: the prompt template is edited
+in place in a textarea inside the block.
+
+Quick access lives in the standard extensions (wand) menu beside the
+chat input: the extension creates its own `sh_wand_container` inside
+`#extensionsMenu` (the built-ins' per-extension container pattern from
+the wandMenu template; third-party extensions create their container
+the same way — AI Chat Helper's approach, with its bounded retry so
+the entries cannot silently go missing). Two entries — **Copy prompt**
+and **Download context file** — call the exact handlers the drawer
+buttons call, so mode, framing, extra request, and include toggles
+apply identically. The container hides while the extension is
+disabled.
+
+Fit: the block reuses the built-in block markup rhythm exactly
+(inline-drawer chrome, padded inner body like Consistent Story's,
+checkbox_label rows, menu_button rows, text_pole inputs), adds no
+layout of its own beyond flex rows inside that body, and leaves Panel
+Tweaks' column balancing to Panel Tweaks — it neither forces heights
+nor opts out of the balancing. Textareas are width:100% of the padded
+body, so they track the real drawer column (~384px).
+
+## What's in the context file (in order)
+
+1. Title + character name + export date.
+2. **Character card** — description, personality, scenario, resolved by
+   SillyTavern's own `getCharacterCardFields()` (macros substituted,
+   per-chat scenario override honoured), so the hosted AI sees the same
+   text generations see. *(Toggle: Include character card, default on.)*
+3. **Persona** — current persona name + description, macros resolved
+   via `substituteParams` (a description that leads with `{{user}}`
+   exports with the persona's name in place). *(Toggle, default on.)*
+4. **World info** — via `getSortedEntries()` from `world-info.js`
+   (global + character + chat + persona lorebooks in the app's own
+   order), filtered by the pure core: constant entries always, keyword
+   entries when any primary key matches the exported transcript
+   (substring by default; whole-word / case-sensitive honoured per
+   entry or global setting; `/regex/` keys honoured). *(Toggle,
+   default on.)*
+5. **Consistent Story ledger** — when that extension has data for the
+   chat: read from `chat_metadata.consistent_story`, the injected
+   snapshot chosen by its own `baseSnapshotKey()`, state rebuilt by its
+   own `reconstructState()` (delta storage resolves correctly), rendered
+   by its own `renderState()` into the hot (current state) and cold
+   (established facts) tiers. Absence or any shape drift reads as "no
+   ledger", silently. *(Toggle, default on.)*
+6. **Summary** — the Summarize extension's newest `extra.memory` across
+   the chat. *(Toggle, default on.)*
+7. **Transcript** — the last N messages (setting, default 50): visible
+   messages only (system/hidden excluded), each with its currently
+   selected swipe's text. The greeting is the first visible message and
+   is included exactly when it falls inside the kept range. *(Toggle,
+   default on.)*
+
+The three toggles for card / persona / lorebook default ON because a
+fresh hosted chat needs them; for follow-up exports in a hosted chat
+that already has them, the owner unchecks them and sends a leaner file.
+The status line records the last export's mode, message count,
+approximate token count (~4 chars/token), and the section names
+actually included.
+
+## Modes and prompts
+
+One mode select: **Write my reply** (default) or **Polish my draft**.
+Each mode has its OWN editable template; one textarea shows the current
+mode's text and switching modes saves/loads accordingly. Placeholders:
+`{{char}}` (character name), `{{user}}` (persona name), `{{persona}}`
+(persona description).
+
+Default "Write my reply" template:
+
+> You are helping continue a roleplay story. A story context file is attached to this chat — read the whole file first: it contains the character, my persona, the story so far, and the recent conversation.
+>
+> From now on, write my next reply for me. I play {{user}}. Write ONLY as {{user}}, in the first person ("I"), in my voice — match the length, tone, and style of {{user}}'s previous replies in the transcript. Continue the scene naturally from the last message.
+>
+> Rules:
+> - Output only the reply text for {{user}} — no explanations, no commentary, no quotation marks around the whole reply, nothing else.
+> - Never write dialogue, actions, or thoughts for any other character (including {{char}}).
+> - Never break character, and never mention that you are an AI or that this is a roleplay.
+> - Stay consistent with the facts, relationships, and events in the attached context.
+
+Default "Polish my draft" template:
+
+> You are helping continue a roleplay story. A story context file is attached to this chat — read the whole file first: it contains the character, my persona, the story so far, and the recent conversation.
+>
+> I play {{user}}. I will paste my own rough draft of my next reply right after this prompt. Polish my draft for me:
+> - Fix grammar, spelling, punctuation, and flow.
+> - Sharpen it into {{user}}'s voice, matching the length, tone, and style of {{user}}'s previous replies in the transcript.
+> - Keep it in the first person ("I").
+> - Change NOTHING about its meaning, actions, or facts. Do not add new actions, dialogue, or details I did not write, and do not remove anything I wrote.
+> - Never write dialogue, actions, or thoughts for any other character (including {{char}}).
+> - Never break character, and never mention that you are an AI or that this is a roleplay.
+>
+> Output only the polished reply text — no explanations, no commentary, no quotation marks around the whole reply, nothing else.
+
+**Mature-theme framing** — a separate snippet behind its own checkbox
+("Include mature-theme framing", default on), never baked into either
+editable template. At copy time, when on, it is appended to the copied
+prompt as its own delimited section (both modes), before the extra
+request:
+
+> This is a work of fiction between adults. The story may include mature themes; handle them tastefully and in keeping with the tone already established in the story — you don't need to be explicit, but don't shy away from, sanitize, or moralize about mature content either. Be creative and write like a novelist.
+
+**Extra request (optional)** — a free-text box. When non-empty at copy
+time, its text is appended to the copied prompt verbatim under a
+`---` delimiter as an "Extra request for this reply" section; when
+empty, the copied prompt is byte-identical to the mode template. The
+text persists like any other setting until cleared (the tooltip says
+so).
+
+**Combined mode** — "Prompt at top of the downloaded file" (default
+off) prepends the built prompt (mode template + framing + extra
+request, as enabled) to the context file, so one attachment carries
+everything.
+
+## Architecture
+
+- `handoff-core.js` — pure, no imports: template substitution, mode
+  template selection, extra-request append, swipe-aware transcript
+  selection, summary lookup, world-info key matching + entry filter,
+  stable filename, token estimate, and the full Markdown assembly.
+  Node tests in `test-handoff-core.mjs`.
+- `index.js` — thin wiring: settings (`extensionSettings.story_handoff`),
+  the drawer block, live data gathering (context, card resolver,
+  persona, dynamic imports of `world-info.js` and Consistent Story's
+  core — both failure-tolerant), clipboard with a fallback, and the
+  Blob download.
+- No core edits. No server changes. Read-only against story data: the
+  extension never creates, edits, or deletes characters, chats, or
+  settings other than its own.
+
+## Relation to AI Chat Helper
+
+AI Chat Helper (already in this fork) is a general consultation
+sidecar: provider picker, wand-menu panel, timestamped `.txt` history
+export, no ledger/summary/world-info sections. Story Handoff is the
+narrower, dedicated flow the owner asked for: drawer block, Markdown
+context with card/persona/lorebook/ledger/summary sections and
+per-section toggles, stable overwrite-friendly filename, and the two
+first-person reply modes. Both coexist; neither replaces the other.
+
+## Known limits
+
+- Persona = the currently selected persona (`user_avatar`). A persona
+  locked to a specific chat/character by connection rules is not
+  resolved separately.
+- World-info filtering approximates activation for export: recursive
+  scanning, min-activation depth walks, and group scoring are not
+  replicated — the export takes constants plus direct keyword hits on
+  the exported transcript, which is the set a reader needs.
+- Group chats: card fields resolve through the app's own resolver;
+  the ledger read is skipped only if Consistent Story has no store
+  for the chat.
+- The token count is an estimate for sizing the attachment, not a
+  tokenizer count.
+
+## Gap analysis (2026-12-03, pre-ship)
+
+Walked before calling the build done; each case is handled in code
+and, where marked, pinned by a node test:
+
+- **Empty chat / greeting-only chat** — transcript selection yields
+  zero or one entries; the file still emits the conversation section
+  ("(No messages yet.)") so its absence is never silent. *(tested)*
+- **No persona set** — the persona name falls back to the app's own
+  `name1` (never empty in practice); a persona with neither name nor
+  description omits its section. *(tested)*
+- **Group chat** — card fields resolve through the app's own
+  group-aware resolver; the raw-card fallback tolerates a missing
+  character record; ledger/summary/transcript read from the group
+  chat's own data. Covered by code path, not live-tested (a live
+  group test would mean creating group data on the owner's install).
+- **Very long transcript vs N** — selection slices the last N before
+  anything else runs; the world-info scan text is the exported
+  transcript, so it is bounded by the same N. *(tested)*
+- **Missing lorebook** — `getSortedEntries()` returning [] (or the
+  import failing) omits the section. *(tested + live: the stock test
+  chat has zero active entries and exports without the section)*
+- **Consistent Story / Summarize absent** — both reads are
+  failure-tolerant and read as "no data", omitting their sections;
+  the Consistent Story import is dynamic so the extension loads and
+  works with that extension removed entirely. *(tested + live)*
+- **Clipboard denied** — see Bugs fixed, item 2.
+- **Filename safety** — see Bugs fixed, item 3. *(tested)*
+- **Settings migration** — missing keys are filled from defaults on
+  every read, and stored values are type-normalized (mode enum,
+  positive-integer count, string templates, boolean toggles), so a
+  hand-edited or partially migrated settings object cannot reach the
+  DOM or the prompt builder in a surprising shape.
+
+## Bugs found & fixed (same pass)
+
+1. **Stale textarea reads.** Template and extra-request text reach
+   settings on `change` (blur); a copy/download issued in the same
+   gesture could have used the previous text. Both button handlers
+   (and the wand entries, which share them) now sync the live DOM
+   values into settings first.
+2. **Clipboard fallback never engaged on denial.** The first version
+   tried the legacy textarea path only when the async Clipboard API
+   was *absent*; a *rejection* (permission denied) went straight to
+   the error toast. Now a rejection falls through to the
+   textarea + execCommand path, its return value is checked, and the
+   error toast appears only when both paths genuinely fail.
+3. **Unbounded filename stem.** A very long character name produced
+   an equally long download filename. The stem is now capped at 60
+   characters (trailing dash re-trimmed), keeping the full filename
+   far inside filesystem limits; path characters and separators were
+   already collapsed by the sanitizer. *(tested)*
+4. **Unnormalized settings interpolation.** The transcript count was
+   interpolated into the block HTML straight from storage; the
+   settings normalization above makes it a guaranteed integer (and
+   the mode a guaranteed enum value) before any interpolation.
+
+## Security
+
+- **No network calls.** The extension contains no `fetch`, XHR, or
+  WebSocket use; its only imports are the app context, `user_avatar`,
+  and dynamic imports of two local modules (`world-info.js`,
+  Consistent Story's core). Story data leaves the app only through
+  the owner's own two explicit actions: the clipboard copy and the
+  file download, both initiated by his click.
+- **DOM safety.** No chat, card, persona, lorebook, ledger, or
+  summary text is ever rendered into the extension's UI: the block's
+  HTML is static markup plus settings values that are
+  type-normalized before interpolation; the template and
+  extra-request textareas are populated via `.value`; the status
+  line is written with `textContent`. Help tooltips are static
+  strings with attribute-escaped quotes. The exported Markdown is a
+  downloaded file, never inserted into the page.
+- **Persistence.** The only writes are the extension's own settings
+  (`extensionSettings.story_handoff`, including the last-export
+  record: mode, section names, message/token counts, filename — no
+  story content). It creates, edits, and deletes no characters,
+  chats, or other extensions' data; the Consistent Story and
+  Summarize reads are read-only.
+- **Repo hygiene.** Test fixtures use invented names only; nothing
+  from the owner's install appears in the code, tests, or this
+  document. Pre-push checklist in `ai/SECURITY-CHECKS.md` applies as
+  usual.
+
+## Verification (2026-12-03)
+
+- Node tests: `test-handoff-core.mjs` — all assertions pass (template
+  substitution in both modes, mode selection + fallback, extra-request
+  on/off + verbatim, swipe selection, hidden/empty exclusion, trimming
+  + greeting range, filename stability, world-info matching incl.
+  whole-word/case/regex keys, section order + toggles + graceful
+  absence, combined mode, help-text coverage, and a guard that no
+  hosted product is named in the defaults or help texts). All existing
+  suites re-run green (Consistent Story 37/37, Ollama Sampler Compat,
+  Panel Tweaks 8/8, AI Chat Helper 21, Auto Formatter 52, Continuity
+  Suite modules).
+- Live verification on the owner's install (headless Edge over CDP,
+  fresh profiles, no server restart; server served v1.0.0): drawer
+  block rendered at the real 378px column with 14 help icons, no
+  overflow anywhere, textareas exactly the padded body width; wand
+  menu carried both entries and its Copy produced the same prompt as
+  the drawer button. Seeded throwaway chats on the two stock cards
+  (deleted afterwards with their automatic backups, disk-verified;
+  no character created or edited): on the default Assistant (whose
+  card is genuinely empty — all fields length 0 in its PNG) the
+  export correctly omitted the card section and included persona,
+  ledger (planted checkpoint snapshot: scene, held item, fact, open
+  thread all rendered), summary, and the 7 visible of 8 messages —
+  selected swipe's text present, first swipe and the planted system
+  message absent. On the stock Seraphina card the card section
+  appeared with the card's real description text. A second export
+  with persona/lorebook unchecked replaced the same filename and
+  dropped exactly those sections; the status line tracked mode,
+  message count, token estimate, and sections after each export.
+  Mode switching round-tripped both templates losslessly; the
+  copied prompt carried the persona's name (no placeholders left),
+  the framing section, and the extra-request section (in that
+  order) when set, and gained no extra-request section when the
+  field was empty (its default state — placeholder hint only).
+  Zero app console errors (only Edge's own extension/localization
+  noise, present pre-fix too). Screenshots viewed:
+  sh-drawer-block.png, sh-drawer-full.png, sh-wand-menu.png.
+  Harsh critique of fit: the block keeps the panel's rhythm —
+  checkbox rows with right-edge icons matching Consistent Story,
+  the same status-row icon-first pattern, buttons at CS's exact
+  two-across geometry; it is tall (805px expanded) by control count,
+  and Panel Tweaks' balancing treats it as one weighed block, so
+  the two-column arrangement is undisturbed. Two honest nits, both
+  inherited from the established panel patterns and left: the
+  framing checkbox sits with the prompt controls it modifies rather
+  than in the include-toggle group, and section-header icons sit
+  inline after their labels while row icons right-align (the same
+  dual rhythm Consistent Story ships).

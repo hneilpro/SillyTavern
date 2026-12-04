@@ -1,0 +1,346 @@
+// Story Handoff — pure logic (no DOM, no imports).
+//
+// The extension assembles two artifacts for continuing a local
+// roleplay in a hosted chat AI:
+//   1. a prompt for the clipboard, telling the hosted AI to draft
+//      the owner's next reply as his persona, in first person;
+//   2. a Markdown context file to attach, under a STABLE filename
+//      per character so repeat downloads replace the same file.
+//
+// Everything in this module is deterministic string work over plain
+// data the wiring layer (index.js) collects from SillyTavern, so the
+// whole assembly is node-testable without the app.
+
+// The default prompt template. Placeholders: {{char}} = character
+// name, {{user}} = the persona's name, {{persona}} = the persona's
+// description text. All three are substituted by buildPrompt().
+export const DEFAULT_PROMPT_TEMPLATE = `You are helping continue a roleplay story. A story context file is attached to this chat — read the whole file first: it contains the character, my persona, the story so far, and the recent conversation.
+
+From now on, write my next reply for me. I play {{user}}. Write ONLY as {{user}}, in the first person ("I"), in my voice — match the length, tone, and style of {{user}}'s previous replies in the transcript. Continue the scene naturally from the last message.
+
+Rules:
+- Output only the reply text for {{user}} — no explanations, no commentary, no quotation marks around the whole reply, nothing else.
+- Never write dialogue, actions, or thoughts for any other character (including {{char}}).
+- Never break character, and never mention that you are an AI or that this is a roleplay.
+- Stay consistent with the facts, relationships, and events in the attached context.`;
+
+// The default "polish" prompt template (response mode: polish).
+// Same placeholders. In this mode the owner pastes his own rough
+// draft right after the prompt in the hosted chat, and the AI's
+// job is to polish that draft — never to invent a new reply.
+export const DEFAULT_POLISH_TEMPLATE = `You are helping continue a roleplay story. A story context file is attached to this chat — read the whole file first: it contains the character, my persona, the story so far, and the recent conversation.
+
+I play {{user}}. I will paste my own rough draft of my next reply right after this prompt. Polish my draft for me:
+- Fix grammar, spelling, punctuation, and flow.
+- Sharpen it into {{user}}'s voice, matching the length, tone, and style of {{user}}'s previous replies in the transcript.
+- Keep it in the first person ("I").
+- Change NOTHING about its meaning, actions, or facts. Do not add new actions, dialogue, or details I did not write, and do not remove anything I wrote.
+- Never write dialogue, actions, or thoughts for any other character (including {{char}}).
+- Never break character, and never mention that you are an AI or that this is a roleplay.
+
+Output only the polished reply text — no explanations, no commentary, no quotation marks around the whole reply, nothing else.`;
+
+// Response modes: 'reply' drafts the persona's next reply from the
+// context; 'polish' polishes the owner's own pasted draft. Each
+// mode has its own editable template.
+export const RESPONSE_MODES = ['reply', 'polish'];
+
+export const MODE_LABELS = {
+    reply: 'Write my reply',
+    polish: 'Polish my draft',
+};
+
+// Pick the template for a mode from the stored pair, falling back
+// to that mode's built-in default when the stored value is missing
+// or blank. Unknown modes read as 'reply'.
+export function promptTemplateForMode(mode, { replyTemplate, polishTemplate } = {}) {
+    const picked = mode === 'polish'
+        ? (polishTemplate ?? DEFAULT_POLISH_TEMPLATE)
+        : (replyTemplate ?? DEFAULT_PROMPT_TEMPLATE);
+    return String(picked).trim() ? String(picked) : (mode === 'polish' ? DEFAULT_POLISH_TEMPLATE : DEFAULT_PROMPT_TEMPLATE);
+}
+
+// Substitute the template placeholders. Unknown placeholders are
+// left untouched; missing values substitute as empty strings.
+export function buildPrompt(template, { char = '', user = '', persona = '' } = {}) {
+    const values = { char, user, persona };
+    return String(template ?? '').replace(/\{\{\s*(char|user|persona)\s*\}\}/gi, (match, key) => {
+        const value = values[key.toLowerCase()];
+        return value == null ? '' : String(value);
+    });
+}
+
+// The mature-theme framing snippet. NOT part of either editable
+// template: it is stored as its own text and appended to the copied
+// prompt as its own delimited section when the "Include
+// mature-theme framing" setting is on (default), in both modes.
+// Rationale (owner): hosted chat AIs default to playing it safe and
+// flattening the writing unless the prompt gives them this context
+// up front.
+export const FRAMING_TEXT = 'This is a work of fiction between adults. The story may include mature themes; handle them tastefully and in keeping with the tone already established in the story — you don\'t need to be explicit, but don\'t shy away from, sanitize, or moralize about mature content either. Be creative and write like a novelist.';
+
+// Append the framing snippet to a built prompt as its own clearly
+// delimited section. When the setting is off, the prompt is
+// returned byte-identical.
+export function withFraming(prompt, includeFraming) {
+    if (!includeFraming) return String(prompt ?? '');
+    return `${String(prompt ?? '').trimEnd()}\n\n---\nFraming for this story:\n${FRAMING_TEXT}`;
+}
+
+// Append the owner's one-off extra request to a built prompt.
+// Purely additive and purely conditional: an empty (or whitespace)
+// field returns the prompt byte-identical to the mode template;
+// a non-empty field appends a clearly delimited section carrying
+// his text verbatim.
+export function withExtraRequest(prompt, extraRequest) {
+    const extra = String(extraRequest ?? '').trim();
+    if (!extra) return String(prompt ?? '');
+    return `${String(prompt ?? '').trimEnd()}\n\n---\nExtra request for this reply (added by me, on top of the instructions above):\n${extra}`;
+}
+
+// The text of a chat message as the reader currently sees it: the
+// selected swipe's text when the message carries swipes, else its
+// stored text. (SillyTavern keeps `mes` in sync with the selected
+// swipe, but reading the swipe directly is the honest source.)
+export function messageText(message) {
+    if (!message || typeof message !== 'object') return '';
+    const swipes = Array.isArray(message.swipes) ? message.swipes : null;
+    if (swipes && swipes.length) {
+        const idx = Number.isInteger(message.swipe_id) ? message.swipe_id : 0;
+        const picked = swipes[Math.min(Math.max(idx, 0), swipes.length - 1)];
+        if (typeof picked === 'string') return picked;
+    }
+    return typeof message.mes === 'string' ? message.mes : '';
+}
+
+// Select the transcript for export: visible messages only (system /
+// hidden messages excluded), empty texts excluded, each with its
+// currently selected swipe text, trimmed to the last `count`.
+// The character's greeting is simply the first visible message, so
+// it is included exactly when it falls inside the kept range.
+export function selectTranscript(messages, count) {
+    if (!Array.isArray(messages)) return [];
+    const n = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
+    const visible = [];
+    for (const message of messages) {
+        if (!message || typeof message !== 'object') continue;
+        if (message.is_system) continue;
+        const text = messageText(message).trim();
+        if (!text) continue;
+        visible.push({
+            name: typeof message.name === 'string' && message.name ? message.name : (message.is_user ? 'User' : 'Character'),
+            isUser: !!message.is_user,
+            text,
+        });
+    }
+    return n > 0 ? visible.slice(-n) : visible;
+}
+
+// The Summarize extension's latest summary: it stores the running
+// summary on a message's extra.memory; the newest one wins.
+export function latestSummary(messages) {
+    if (!Array.isArray(messages)) return '';
+    for (let i = messages.length - 1; i >= 0; i--) {
+        const mem = messages[i] && messages[i].extra && messages[i].extra.memory;
+        if (typeof mem === 'string' && mem.trim()) return mem.trim();
+    }
+    return '';
+}
+
+// Does one world-info key match the scan text? Mirrors SillyTavern's
+// own keyword matching closely enough for an export filter: plain
+// substring by default, whole-word and/or case-sensitive when the
+// entry or the global settings ask for it. Regex keys (/…/flags)
+// are honoured the way ST honours them.
+export function keyMatches(key, scanText, { caseSensitive = false, matchWholeWords = false } = {}) {
+    const raw = String(key ?? '').trim();
+    if (!raw || !scanText) return false;
+    const regexLike = /^\/(.*)\/([gimsuy]*)$/.exec(raw);
+    if (regexLike) {
+        try {
+            return new RegExp(regexLike[1], regexLike[2]).test(scanText);
+        } catch { return false; }
+    }
+    const haystack = caseSensitive ? scanText : scanText.toLowerCase();
+    const needle = caseSensitive ? raw : raw.toLowerCase();
+    if (!matchWholeWords) return haystack.includes(needle);
+    const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    try {
+        return new RegExp(`(^|\\W)${escaped}($|\\W)`).test(haystack);
+    } catch { return false; }
+}
+
+// Filter world-info entries for export: constant entries always,
+// keyword entries when any primary key matches the scan text.
+// Disabled entries never export. Returns the kept entries in their
+// incoming (SillyTavern-sorted) order.
+export function selectWorldEntries(entries, scanText, options = {}) {
+    if (!Array.isArray(entries)) return [];
+    const kept = [];
+    for (const entry of entries) {
+        if (!entry || typeof entry !== 'object') continue;
+        if (entry.disable) continue;
+        const content = typeof entry.content === 'string' ? entry.content.trim() : '';
+        if (!content) continue;
+        if (entry.constant) { kept.push(entry); continue; }
+        const keys = Array.isArray(entry.key) ? entry.key : [];
+        const caseSensitive = entry.caseSensitive ?? options.caseSensitive ?? false;
+        const matchWholeWords = entry.matchWholeWords ?? options.matchWholeWords ?? false;
+        if (keys.some(k => keyMatches(k, scanText, { caseSensitive, matchWholeWords }))) {
+            kept.push(entry);
+        }
+    }
+    return kept;
+}
+
+// Filesystem-safe stem for the stable per-character filename.
+// Path characters, separators, and punctuation all collapse to
+// single dashes; non-ASCII letters drop out. Capped at 60 chars so
+// even a very long character name stays far inside filesystem
+// filename limits (the full name is "story-context-" + stem + ".md").
+export function sanitizeFileStem(name) {
+    const stem = String(name ?? '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 60)
+        .replace(/-+$/g, '');
+    return stem || 'character';
+}
+
+// The download filename. Deliberately carries no timestamp and no
+// counter: the owner re-exports into the same hosted conversation
+// and wants each download to replace the previous file, so the name
+// must be identical every time for a given character.
+export function contextFileName(charName) {
+    return `story-context-${sanitizeFileStem(charName)}.md`;
+}
+
+// Rough token estimate for the status line (the usual ~4 chars per
+// token heuristic for English prose). An estimate, labelled as one.
+export function estimateTokens(text) {
+    return Math.ceil(String(text ?? '').length / 4);
+}
+
+// Assemble the context Markdown file. `input` is plain data gathered
+// by the wiring layer:
+//   charName, dateStr,
+//   card:     { description, personality, scenario }   (may be empty)
+//   persona:  { name, description }                    (may be empty)
+//   worldEntries: pre-selected entries [{ comment, content }]
+//   ledger:   { hot, cold } | null   (Consistent Story render)
+//   summary:  string ('' when none)
+//   transcript: selectTranscript() output
+//   include:  { card, persona, lorebook, ledger, summary, transcript }
+//   promptInFile: boolean, promptText: string (already substituted)
+// A section is emitted only when its toggle is on AND it has content
+// (the transcript emits whenever its toggle is on, even when empty,
+// so the file never silently lacks the conversation section).
+// Returns { markdown, sections, messageCount, approxTokens } where
+// sections lists the human names of the sections actually included.
+export function buildContextFile(input) {
+    const {
+        charName = 'Character',
+        dateStr = '',
+        card = {},
+        persona = {},
+        worldEntries = [],
+        ledger = null,
+        summary = '',
+        transcript = [],
+        include = {},
+        promptInFile = false,
+        promptText = '',
+    } = input ?? {};
+    const on = (key) => include[key] !== false;
+    const sections = [];
+    const parts = [];
+
+    if (promptInFile && promptText && String(promptText).trim()) {
+        parts.push(String(promptText).trim());
+        parts.push('---');
+        sections.push('Prompt');
+    }
+
+    parts.push(`# Story context — ${charName}${dateStr ? `\n\nExported ${dateStr}` : ''}`);
+
+    if (on('card')) {
+        const lines = [];
+        if (card.description && String(card.description).trim()) lines.push(`## Description\n\n${String(card.description).trim()}`);
+        if (card.personality && String(card.personality).trim()) lines.push(`## Personality\n\n${String(card.personality).trim()}`);
+        if (card.scenario && String(card.scenario).trim()) lines.push(`## Scenario\n\n${String(card.scenario).trim()}`);
+        if (lines.length) {
+            parts.push(`# Character — ${charName}\n\n${lines.join('\n\n')}`);
+            sections.push('Character card');
+        }
+    }
+
+    if (on('persona') && persona && (String(persona.name ?? '').trim() || String(persona.description ?? '').trim())) {
+        const name = String(persona.name ?? '').trim() || 'User';
+        const desc = String(persona.description ?? '').trim();
+        parts.push(`# My persona — ${name}${desc ? `\n\n${desc}` : ''}`);
+        sections.push('Persona');
+    }
+
+    if (on('lorebook') && Array.isArray(worldEntries) && worldEntries.length) {
+        const lines = worldEntries.map((entry) => {
+            const title = typeof entry.comment === 'string' && entry.comment.trim() ? entry.comment.trim() : null;
+            return title ? `### ${title}\n\n${String(entry.content).trim()}` : String(entry.content).trim();
+        });
+        parts.push(`# World info\n\n${lines.join('\n\n')}`);
+        sections.push('Lorebook');
+    }
+
+    if (on('ledger') && ledger && (String(ledger.hot ?? '').trim() || String(ledger.cold ?? '').trim())) {
+        const lines = [];
+        if (String(ledger.hot ?? '').trim()) lines.push(`## Current state\n\n${String(ledger.hot).trim()}`);
+        if (String(ledger.cold ?? '').trim()) lines.push(`## Established facts\n\n${String(ledger.cold).trim()}`);
+        parts.push(`# Story ledger\n\n${lines.join('\n\n')}`);
+        sections.push('Ledger');
+    }
+
+    if (on('summary') && summary && String(summary).trim()) {
+        parts.push(`# Story summary so far\n\n${String(summary).trim()}`);
+        sections.push('Summary');
+    }
+
+    let messageCount = 0;
+    if (on('transcript')) {
+        const list = Array.isArray(transcript) ? transcript : [];
+        messageCount = list.length;
+        const lines = list.map(m => `**${m.name}:** ${m.text}`);
+        parts.push(`# Conversation so far\n\n${lines.length ? lines.join('\n\n') : '(No messages yet.)'}`);
+        sections.push('Transcript');
+    }
+
+    const markdown = parts.join('\n\n') + '\n';
+    return { markdown, sections, messageCount, approxTokens: estimateTokens(markdown) };
+}
+
+// Help tooltips, one per control, in upstream's standard pattern
+// (a fa-circle-info glyph at 50% opacity whose title attribute is
+// the tooltip). Pure data + one tiny renderer, pinned by tests —
+// the same shape Consistent Story uses.
+export const HELP_TEXTS = {
+    enabled: 'Turns Story Handoff on or off. When off, both buttons refuse to run. Default: on.',
+    promptTemplate: 'The prompt copied to the clipboard for pasting into a hosted chat AI when the mode is "Write my reply". Placeholders: {{char}} is the character name, {{user}} is your persona name, {{persona}} is your persona description. Default: the built-in first-person reply prompt.',
+    mode: 'What the copied prompt asks the hosted AI to do. "Write my reply": it drafts your next reply from the context file, as your persona, in first person. "Polish my draft": you paste your own rough reply after the prompt in the hosted chat, and it only polishes it — same meaning, actions, and facts, in your persona\'s voice. Each mode has its own editable prompt below; switching modes switches the text shown. Default: Write my reply.',
+    polishTemplate: 'The prompt copied to the clipboard when the mode is "Polish my draft". Same placeholders: {{char}}, {{user}}, {{persona}}. Your draft goes right after this prompt in the hosted chat. Default: the built-in polish prompt.',
+    extraRequest: 'A one-off extra instruction for this export only — a tone or length ask, for example. When this box is non-empty at copy time, its text is added to the copied prompt verbatim, in its own clearly marked section at the end. When it is empty, the copied prompt is exactly the mode template above. The text stays saved here until you clear it, so clear it when the one-off ask no longer applies.',
+    framing: 'Appends a short framing note to the copied prompt (both modes): the story is a work of fiction between adults, mature themes are handled tastefully in the story\'s established tone — not sanitized or moralized about — and the writing should be creative, like a novelist\'s. It is its own section at copy time, never part of the editable templates above. Default: on. Turn off if the hosted AI does not need the framing.',
+    transcriptCount: 'How many of the most recent messages go into the downloaded context file. System and hidden messages are never included. Default: 50. Raise it for a longer handoff; the status line shows the file size estimate before you attach it.',
+    includeCard: 'Include the character card (description, personality, scenario) in the downloaded file. Default: on — a fresh hosted chat needs it. Turn off for follow-up exports in a hosted chat that already has it.',
+    includePersona: 'Include your persona (name and description) in the downloaded file. Default: on — a fresh hosted chat needs it. Turn off for follow-up exports in a hosted chat that already has it.',
+    includeLorebook: 'Include world info in the downloaded file: every constant lorebook entry, plus keyword entries that match the recent conversation. Default: on. Turn off for follow-up exports in a hosted chat that already has it.',
+    includeLedger: 'Include the Consistent Story ledger (current state and established facts) in the downloaded file, when that extension has data for this chat. Default: on.',
+    includeSummary: 'Include the Summarize extension\'s latest story summary in the downloaded file, when one exists. Default: on.',
+    includeTranscript: 'Include the recent conversation itself in the downloaded file. Default: on — this is the part the hosted AI continues from.',
+    promptInFile: 'Also put the copied prompt at the very top of the downloaded file, so one attachment carries everything. Default: off — the normal flow is paste the prompt, attach the file.',
+    status: 'What the last export produced: the mode it was made in, how many messages went in, the approximate size of the file in tokens, and which sections were included.',
+};
+
+export function helpIconHtml(key) {
+    const text = HELP_TEXTS[key] ?? '';
+    const escaped = text.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    return `<i class="fa-solid fa-circle-info opacity50p sh_help" title="${escaped}"></i>`;
+}

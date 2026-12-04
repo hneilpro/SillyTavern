@@ -1,0 +1,343 @@
+// Story Handoff tests — run: node test-handoff-core.mjs
+import assert from 'node:assert';
+import {
+    DEFAULT_PROMPT_TEMPLATE,
+    DEFAULT_POLISH_TEMPLATE,
+    RESPONSE_MODES,
+    MODE_LABELS,
+    promptTemplateForMode,
+    buildPrompt,
+    withExtraRequest,
+    FRAMING_TEXT,
+    withFraming,
+    messageText,
+    selectTranscript,
+    latestSummary,
+    keyMatches,
+    selectWorldEntries,
+    sanitizeFileStem,
+    contextFileName,
+    estimateTokens,
+    buildContextFile,
+    HELP_TEXTS,
+    helpIconHtml,
+} from './handoff-core.js';
+
+// ---------- template substitution ----------
+{
+    const out = buildPrompt('I play {{user}} opposite {{char}}. Persona: {{persona}}', {
+        char: 'Mara Venn', user: 'Tobin', persona: 'A ferryman with a brass key.',
+    });
+    assert.strictEqual(out, 'I play Tobin opposite Mara Venn. Persona: A ferryman with a brass key.');
+    // Whitespace inside braces is tolerated; unknown placeholders stay.
+    assert.strictEqual(buildPrompt('{{ user }} / {{unknown}}', { user: 'Tobin' }), 'Tobin / {{unknown}}');
+    // Missing values substitute as empty, never "undefined".
+    assert.strictEqual(buildPrompt('[{{char}}]', {}), '[]');
+}
+
+// ---------- mode template selection ----------
+{
+    assert.deepEqual(RESPONSE_MODES, ['reply', 'polish']);
+    assert.strictEqual(MODE_LABELS.reply, 'Write my reply');
+    assert.strictEqual(MODE_LABELS.polish, 'Polish my draft');
+    // Defaults when nothing stored.
+    assert.strictEqual(promptTemplateForMode('reply', {}), DEFAULT_PROMPT_TEMPLATE);
+    assert.strictEqual(promptTemplateForMode('polish', {}), DEFAULT_POLISH_TEMPLATE);
+    // Stored values win, per mode, independently.
+    const pair = { replyTemplate: 'REPLY {{user}}', polishTemplate: 'POLISH {{user}}' };
+    assert.strictEqual(promptTemplateForMode('reply', pair), 'REPLY {{user}}');
+    assert.strictEqual(promptTemplateForMode('polish', pair), 'POLISH {{user}}');
+    // Blank stored value falls back to that mode's default.
+    assert.strictEqual(promptTemplateForMode('polish', { polishTemplate: '   ' }), DEFAULT_POLISH_TEMPLATE);
+    // Unknown mode reads as reply.
+    assert.strictEqual(promptTemplateForMode('nope', pair), 'REPLY {{user}}');
+    // Substitution works in BOTH modes' templates.
+    assert.strictEqual(
+        buildPrompt(promptTemplateForMode('reply', pair), { user: 'Tobin' }),
+        'REPLY Tobin');
+    assert.strictEqual(
+        buildPrompt(promptTemplateForMode('polish', pair), { user: 'Tobin' }),
+        'POLISH Tobin');
+    // The built-in defaults substitute cleanly too.
+    for (const t of [DEFAULT_PROMPT_TEMPLATE, DEFAULT_POLISH_TEMPLATE]) {
+        const out = buildPrompt(t, { char: 'Mara Venn', user: 'Tobin', persona: 'A ferryman.' });
+        assert.ok(!out.includes('{{'), `unsubstituted placeholder left in: ${out.slice(0, 80)}`);
+        assert.ok(out.includes('Tobin'));
+    }
+    // The reply default asks for first person and only the reply.
+    assert.ok(DEFAULT_PROMPT_TEMPLATE.includes('first person'));
+    assert.ok(DEFAULT_PROMPT_TEMPLATE.includes('Output only the reply text'));
+    // The polish default forbids changing meaning/actions/facts.
+    assert.ok(DEFAULT_POLISH_TEMPLATE.includes('Change NOTHING about its meaning, actions, or facts'));
+    assert.ok(DEFAULT_POLISH_TEMPLATE.includes('Output only the polished reply text'));
+}
+
+// ---------- generic, not product-specific ----------
+{
+    // No hosted product is named anywhere in the defaults or help.
+    const corpus = [DEFAULT_PROMPT_TEMPLATE, DEFAULT_POLISH_TEMPLATE, ...Object.values(HELP_TEXTS)].join('\n');
+    assert.ok(!/gemini|chatgpt|claude|copilot|perplexity/i.test(corpus), 'a product name leaked into defaults/help');
+}
+
+// ---------- extra request ----------
+{
+    const base = buildPrompt(DEFAULT_PROMPT_TEMPLATE, { char: 'Mara Venn', user: 'Tobin', persona: 'x' });
+    // Empty / whitespace / missing: the prompt is byte-identical.
+    assert.strictEqual(withExtraRequest(base, ''), base);
+    assert.strictEqual(withExtraRequest(base, '   \n '), base);
+    assert.strictEqual(withExtraRequest(base, undefined), base);
+    assert.strictEqual(withExtraRequest(base, null), base);
+    // Non-empty: appended verbatim, clearly delimited, after the template.
+    const out = withExtraRequest(base, 'Keep it under 80 words and make it tense.');
+    assert.ok(out.startsWith(base));
+    assert.ok(out.includes('\n---\n'));
+    assert.ok(out.includes('Extra request for this reply'));
+    assert.ok(out.endsWith('Keep it under 80 words and make it tense.'));
+    // His text is verbatim even with odd spacing inside.
+    const odd = withExtraRequest('P', '  two  spaces\nand a newline  ');
+    assert.ok(odd.includes('two  spaces\nand a newline'));
+}
+
+// ---------- mature-theme framing snippet ----------
+{
+    // The framing is NOT baked into either editable template.
+    assert.ok(!DEFAULT_PROMPT_TEMPLATE.includes('work of fiction between adults'));
+    assert.ok(!DEFAULT_POLISH_TEMPLATE.includes('work of fiction between adults'));
+    assert.ok(FRAMING_TEXT.includes('work of fiction between adults'));
+    assert.ok(FRAMING_TEXT.includes('write like a novelist'));
+    assert.ok(FRAMING_TEXT.includes('don\'t shy away from, sanitize, or moralize'));
+    // On: appended as its own delimited section, in BOTH modes.
+    for (const t of [DEFAULT_PROMPT_TEMPLATE, DEFAULT_POLISH_TEMPLATE]) {
+        const built = buildPrompt(t, { char: 'Mara Venn', user: 'Tobin', persona: 'x' });
+        const framed = withFraming(built, true);
+        assert.ok(framed.startsWith(built));
+        assert.ok(framed.includes('\n---\nFraming for this story:\n'));
+        assert.ok(framed.endsWith(FRAMING_TEXT));
+        // Off: byte-identical, framing absent entirely.
+        const unframed = withFraming(built, false);
+        assert.strictEqual(unframed, built);
+        assert.ok(!unframed.includes('Framing for this story'));
+        assert.ok(!unframed.includes('novelist'));
+    }
+    // Pipeline order: template, then framing, then the extra request.
+    const full = withExtraRequest(withFraming('BASE', true), 'EXTRA ASK');
+    assert.ok(full.indexOf('Framing for this story') < full.indexOf('Extra request for this reply'));
+    assert.ok(full.endsWith('EXTRA ASK'));
+}
+
+// ---------- message text / swipes ----------
+{
+    assert.strictEqual(messageText({ mes: 'plain' }), 'plain');
+    assert.strictEqual(messageText({ mes: 'old', swipes: ['a', 'b'], swipe_id: 1 }), 'b');
+    assert.strictEqual(messageText({ mes: 'old', swipes: ['a', 'b'], swipe_id: 0 }), 'a');
+    // Out-of-range swipe index clamps instead of throwing.
+    assert.strictEqual(messageText({ mes: 'old', swipes: ['a'], swipe_id: 9 }), 'a');
+    assert.strictEqual(messageText(null), '');
+    assert.strictEqual(messageText({}), '');
+}
+
+// ---------- transcript selection ----------
+const chatFixture = [
+    { name: 'Mara Venn', is_user: false, is_system: false, mes: 'The ferry bell rings twice.' }, // greeting
+    { name: 'Tobin', is_user: true, is_system: false, mes: 'I grab my coat.' },
+    { name: 'System', is_user: false, is_system: true, mes: 'hidden note' },
+    { name: 'Mara Venn', is_user: false, is_system: false, mes: 'first draft', swipes: ['first draft', 'second draft'], swipe_id: 1 },
+    { name: 'Tobin', is_user: true, is_system: false, mes: '   ' }, // empty: excluded
+    { name: 'Mara Venn', is_user: false, is_system: false, mes: 'Mind the lantern, Tobin.' },
+];
+{
+    const all = selectTranscript(chatFixture, 50);
+    assert.strictEqual(all.length, 4); // system + empty excluded
+    assert.deepEqual(all.map(m => m.text), [
+        'The ferry bell rings twice.',
+        'I grab my coat.',
+        'second draft', // selected swipe, not the first
+        'Mind the lantern, Tobin.',
+    ]);
+    assert.strictEqual(all[1].isUser, true);
+    // Trimming keeps the LAST N; the greeting falls out of range.
+    const last2 = selectTranscript(chatFixture, 2);
+    assert.deepEqual(last2.map(m => m.text), ['second draft', 'Mind the lantern, Tobin.']);
+    // …and is included when it is in range.
+    const last4 = selectTranscript(chatFixture, 4);
+    assert.strictEqual(last4[0].text, 'The ferry bell rings twice.');
+    // Degenerate inputs.
+    assert.deepEqual(selectTranscript(null, 5), []);
+    assert.deepEqual(selectTranscript([], 5), []);
+}
+
+// ---------- summary ----------
+{
+    const msgs = [
+        { mes: 'a', extra: { memory: 'older summary' } },
+        { mes: 'b' },
+        { mes: 'c', extra: { memory: '  newest summary  ' } },
+        { mes: 'd', extra: {} },
+    ];
+    assert.strictEqual(latestSummary(msgs), 'newest summary');
+    assert.strictEqual(latestSummary([{ mes: 'x' }]), '');
+    assert.strictEqual(latestSummary(null), '');
+}
+
+// ---------- world info selection ----------
+{
+    assert.ok(keyMatches('lantern', 'Mind the Lantern, Tobin.'));
+    assert.ok(keyMatches('lantern', 'Mind the lantern.', { caseSensitive: true }));
+    assert.ok(!keyMatches('Lantern', 'Mind the lantern.', { caseSensitive: true }));
+    assert.ok(keyMatches('Lantern', 'Mind the Lantern.', { caseSensitive: true }));
+    assert.ok(keyMatches('bell', 'the bell rings', { matchWholeWords: true }));
+    assert.ok(!keyMatches('bell', 'the doorbell rings', { matchWholeWords: true }));
+    assert.ok(keyMatches('/ferry.*bell/', 'the ferry bell'));
+    assert.ok(!keyMatches('/[/', 'anything')); // broken regex never throws
+
+    const entries = [
+        { key: [], content: 'The ferry runs until October.', constant: true, comment: 'Ferry' },
+        { key: ['lantern'], content: 'The lantern is brass.', constant: false },
+        { key: ['dragon'], content: 'Dragons exist.', constant: false },
+        { key: [], content: 'Disabled constant.', constant: true, disable: true },
+        { key: ['lantern'], content: '   ', constant: false }, // empty content: dropped
+    ];
+    const kept = selectWorldEntries(entries, 'Mind the lantern, Tobin.');
+    assert.deepEqual(kept.map(e => e.content), ['The ferry runs until October.', 'The lantern is brass.']);
+    assert.deepEqual(selectWorldEntries(null, 'x'), []);
+    assert.deepEqual(selectWorldEntries(entries, ''), [entries[0]]); // constants survive an empty scan
+}
+
+// ---------- filename ----------
+{
+    assert.strictEqual(contextFileName('Mara Venn'), 'story-context-mara-venn.md');
+    assert.strictEqual(contextFileName('Mara Venn'), contextFileName('Mara Venn')); // stable
+    assert.ok(!/\(1\)|\d{4}-\d{2}|copy/i.test(contextFileName('Mara Venn'))); // no counters/timestamps
+    assert.strictEqual(contextFileName('  Élodie!! '), 'story-context-lodie.md');
+    assert.strictEqual(contextFileName(''), 'story-context-character.md');
+    assert.strictEqual(sanitizeFileStem('A  B__C'), 'a-b-c');
+    // Path characters and separators can never survive into a filename.
+    assert.strictEqual(contextFileName('A/B\\C:D*E?F"G<H>I|J'), 'story-context-a-b-c-d-e-f-g-h-i-j.md');
+    // Very long names are capped (60-char stem) with no dangling dash.
+    const long = contextFileName('x'.repeat(200));
+    assert.strictEqual(long, `story-context-${'x'.repeat(60)}.md`);
+    assert.ok(contextFileName('word '.repeat(30)).length <= 'story-context-.md'.length + 60);
+}
+
+// ---------- token estimate ----------
+{
+    assert.strictEqual(estimateTokens(''), 0);
+    assert.strictEqual(estimateTokens('abcd'), 1);
+    assert.strictEqual(estimateTokens('abcde'), 2);
+}
+
+// ---------- full assembly ----------
+const fullInput = {
+    charName: 'Mara Venn',
+    dateStr: '12/3/2026, 9:00 PM',
+    card: {
+        description: 'Mara Venn keeps the Gull Rock lighthouse.',
+        personality: 'Dry, patient, stubborn.',
+        scenario: 'A night ferry crossing.',
+    },
+    persona: { name: 'Tobin', description: 'Tobin is the new ferryman. He carries a brass key.' },
+    worldEntries: [
+        { comment: 'Ferry', content: 'The ferry runs until October.' },
+        { content: 'The lantern is brass.' },
+    ],
+    ledger: { hot: 'Tobin holds: brass key.', cold: 'The ferry ends in October.' },
+    summary: 'Tobin arrived at Gull Rock and met Mara.',
+    transcript: selectTranscript(chatFixture, 50),
+    include: { card: true, persona: true, lorebook: true, ledger: true, summary: true, transcript: true },
+    promptInFile: false,
+    promptText: '',
+};
+{
+    const built = buildContextFile(fullInput);
+    const md = built.markdown;
+    assert.deepEqual(built.sections, ['Character card', 'Persona', 'Lorebook', 'Ledger', 'Summary', 'Transcript']);
+    assert.strictEqual(built.messageCount, 4);
+    assert.strictEqual(built.approxTokens, estimateTokens(md));
+    // Section order per spec: title, card, persona, WI, ledger, summary, transcript.
+    const order = ['# Story context — Mara Venn', '# Character — Mara Venn', '# My persona — Tobin',
+        '# World info', '# Story ledger', '# Story summary so far', '# Conversation so far'];
+    let last = -1;
+    for (const h of order) {
+        const idx = md.indexOf(h);
+        assert.ok(idx > last, `section out of order or missing: ${h}`);
+        last = idx;
+    }
+    assert.ok(md.includes('Mara Venn keeps the Gull Rock lighthouse.'));
+    assert.ok(md.includes('Tobin is the new ferryman.'));
+    assert.ok(md.includes('### Ferry'));
+    assert.ok(md.includes('Tobin holds: brass key.'));
+    assert.ok(md.includes('Tobin arrived at Gull Rock and met Mara.'));
+    assert.ok(md.includes('**Mara Venn:** Mind the lantern, Tobin.'));
+    assert.ok(!md.includes('hidden note'));
+}
+
+// ---------- toggles + graceful absence ----------
+{
+    // Everything optional absent/off: file still has title + transcript.
+    const bare = buildContextFile({
+        charName: 'Mara Venn',
+        dateStr: '',
+        card: {},
+        persona: {},
+        worldEntries: [],
+        ledger: null,
+        summary: '',
+        transcript: selectTranscript(chatFixture, 50),
+        include: { card: true, persona: true, lorebook: true, ledger: true, summary: true, transcript: true },
+    });
+    assert.deepEqual(bare.sections, ['Transcript']);
+    assert.ok(!bare.markdown.includes('# Character'));
+    assert.ok(!bare.markdown.includes('# Story ledger'));
+
+    // Individual toggles remove exactly their section (follow-up
+    // exports in a hosted chat that already has the card/persona/WI).
+    const noCardEtc = buildContextFile({
+        ...fullInput,
+        include: { card: false, persona: false, lorebook: false, ledger: true, summary: true, transcript: true },
+    });
+    assert.deepEqual(noCardEtc.sections, ['Ledger', 'Summary', 'Transcript']);
+    assert.ok(!noCardEtc.markdown.includes('Gull Rock lighthouse'));
+
+    // Transcript off: no conversation section, count reads 0.
+    const noTranscript = buildContextFile({
+        ...fullInput,
+        include: { card: true, persona: true, lorebook: true, ledger: true, summary: true, transcript: false },
+    });
+    assert.deepEqual(noTranscript.sections, ['Character card', 'Persona', 'Lorebook', 'Ledger', 'Summary']);
+    assert.strictEqual(noTranscript.messageCount, 0);
+
+    // Ledger with only a hot tier still renders.
+    const hotOnly = buildContextFile({ ...fullInput, ledger: { hot: 'Only hot.', cold: '' } });
+    assert.ok(hotOnly.sections.includes('Ledger'));
+    assert.ok(hotOnly.markdown.includes('Only hot.'));
+    assert.ok(!hotOnly.markdown.includes('## Established facts'));
+}
+
+// ---------- combined mode: prompt at top ----------
+{
+    const prompt = buildPrompt(DEFAULT_PROMPT_TEMPLATE, { char: 'Mara Venn', user: 'Tobin', persona: 'x' });
+    const combined = buildContextFile({ ...fullInput, promptInFile: true, promptText: prompt });
+    assert.strictEqual(combined.sections[0], 'Prompt');
+    assert.ok(combined.markdown.startsWith('You are helping continue a roleplay story.'));
+    assert.ok(combined.markdown.indexOf('# Story context') > combined.markdown.indexOf('---'));
+    // Off: no prompt text anywhere in the file.
+    const separate = buildContextFile({ ...fullInput, promptInFile: false, promptText: prompt });
+    assert.ok(!separate.markdown.includes('You are helping continue a roleplay story.'));
+}
+
+// ---------- help texts ----------
+{
+    const required = ['enabled', 'mode', 'promptTemplate', 'polishTemplate', 'extraRequest', 'framing',
+        'transcriptCount', 'includeCard', 'includePersona', 'includeLorebook',
+        'includeLedger', 'includeSummary', 'includeTranscript', 'promptInFile', 'status'];
+    for (const key of required) {
+        assert.ok(typeof HELP_TEXTS[key] === 'string' && HELP_TEXTS[key].length > 20, `help text missing/short: ${key}`);
+        const html = helpIconHtml(key);
+        assert.ok(html.includes('fa-circle-info'), `icon missing for ${key}`);
+        assert.ok(html.includes('opacity50p'), `opacity class missing for ${key}`);
+    }
+    // Quotes in a tooltip cannot break out of the title attribute.
+    assert.ok(!helpIconHtml('mode').includes('"Write my reply": it drafts'));
+}
+
+console.log('test-handoff-core: all assertions passed');
