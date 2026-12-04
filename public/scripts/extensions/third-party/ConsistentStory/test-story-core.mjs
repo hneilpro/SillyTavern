@@ -6,6 +6,7 @@ import {
     sortedSnapshotKeys, baseSnapshotKey, stepSnapshotKey,
     canStepSnapshot, snapshotLabel, stripUnsupportedSamplers,
     parseDeltaResponse, truncateLines, pruneBeyondLength, validateOp,
+    HELP_TEXTS, helpIconHtml,
 } from './story-core.js';
 
 let passed = 0;
@@ -273,6 +274,27 @@ ok('orphan snapshots beyond the chat length are pruned, edited kept stale (B11)'
 
 ok('item id normalisation is stable', () => {
     assert.equal(itemIdFromName('The Brass Key!'), 'the-brass-key');
+});
+
+ok('help texts cover every drawer control, short and plain (v1.3.0)', () => {
+    const required = ['enabled', 'autoUpdate', 'hotTier', 'coldTier', 'positionDepthRole',
+        'scan', 'sizeSection', 'hotMaxChars', 'coldMaxChars', 'extractLength', 'extractAttempts', 'status'];
+    for (const key of required) {
+        assert.equal(typeof HELP_TEXTS[key], 'string', `missing help text: ${key}`);
+        assert.ok(HELP_TEXTS[key].length >= 40, `help text too thin: ${key}`);
+        assert.ok(HELP_TEXTS[key].length <= 420, `help text too long for a tooltip: ${key}`);
+    }
+    // The two facts the owner asked about must be spelled out:
+    // depth only applies in-chat, and attempts retry with a repair prompt.
+    assert.match(HELP_TEXTS.positionDepthRole, /Depth only applies to In-chat/);
+    assert.match(HELP_TEXTS.extractAttempts, /stricter format reminder/);
+    assert.match(HELP_TEXTS.status, /Injecting Msg N/);
+});
+
+ok('help icon markup is the upstream circle-info + title pattern, escaped', () => {
+    const html = helpIconHtml('enabled');
+    assert.match(html, /^<div class="fa-solid fa-circle-info opacity50p cs_help" title="[^"]*"><\/div>$/);
+    assert.equal(helpIconHtml('no-such-key'), '');
 });
 
 console.log(`\n${passed} tests passed`);

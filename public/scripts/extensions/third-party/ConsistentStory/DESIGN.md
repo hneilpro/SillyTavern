@@ -208,6 +208,51 @@ kept it, and GENERATION_ENDED restored it; the live settings store
 showed the migrated schema with `rebuildEvery` absent; zero console
 errors in every pass.
 
+## v1.3.0 — standardized help icons (2026-12-03)
+
+The owner's review of the v1.2.0 drawer: many controls, none of
+them self-explanatory, and SillyTavern's own help icons are
+inconsistent across blocks. Research first, in the fork source:
+
+- The standard pattern (80+ uses in index.html and the built-in
+  blocks, e.g. the streaming and temperature settings): a Font
+  Awesome `<div class="fa-solid fa-circle-info opacity50p">` whose
+  `title` attribute carries the explanation — the browser's native
+  tooltip on hover. The Assets block uses the same icon inside a
+  `<small title="…">`.
+- The Caption block's `fa-info-circle` is the legacy FA5 name for
+  the same glyph (5 uses left) — an alias, not a second pattern.
+- The orange "?" beside Image Generation is neither: it is the SD
+  extension's `.notes-link` anchor to its online docs, a plain text
+  link with no dedicated styling in core CSS, so it renders as a
+  bare orange "?". Upstream by design; it only looks broken next
+  to the icon pattern. Reported, not modified (upstream code).
+
+So v1.3.0 standardizes Consistent Story on the circle-info +
+`title` pattern only. Every drawer control gets one icon beside
+its label: Enabled, Auto-update, each injection tier (what the
+tier is; position + depth + role on the In-chat row; World Info
+scanning), the injection-size section and both caps, extraction
+response length and attempts, and the status line (what
+"Injecting Msg N" means). Texts live in `HELP_TEXTS` /
+`helpIconHtml` in story-core.js — pure data + builder, pinned by
+node tests (coverage for every control, tooltip length bounds,
+the exact upstream markup). No invented tooltip chrome: native
+`title` tooltips behave exactly like the rest of SillyTavern,
+including their limits (hover-only, ~1s delay, no touch support).
+
+Live verification 2026-12-03 (headless Edge over CDP against the
+live server, fresh profile, no server restart — the server served
+v1.3.0): 14 icons render in the expanded block at real column
+width (378px), none overflowing the block, every `title`
+non-empty; dispatching a hover over the Enabled icon puts that
+icon at the mouse point with its full tooltip text (native
+`title` bubbles are OS-drawn and do not appear in headless
+screenshots — the same is true of every upstream icon using this
+pattern); zero console errors. Screenshots viewed:
+cs-help-icons.png (block clip), cs-help-tooltip.png (full page,
+drawer in context).
+
 ## UI placement (owner's panel standard)
 
 - Settings: the standard extension settings block in the extensions
@@ -225,8 +270,9 @@ errors in every pass.
   strip, extraction-response parsing, stale-skip and tail-exclusion
   in base selection, line-wise truncation, whitespace-tolerant
   evidence, per-op required fields, message-indexed IDs, orphan
-  pruning). 22 passing at v1.2.0; the new tests fail against the
-  v1.1.0 core.
+  pruning, help-text coverage and help-icon markup). 24 passing
+  at v1.3.0; the v1.3.0 tests fail against the v1.2.0 core (the
+  help exports do not exist there).
 - Live checks: server discovery of the extension, restart survival,
   and the state-machine paths exercised against the real event wiring
   are recorded in the registry row's notes.

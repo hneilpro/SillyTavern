@@ -420,6 +420,37 @@ export function snapshotLabel(snap, preview, { isBase = false } = {}) {
     return `Msg ${snap.mesId} · swipe ${snap.swipeId}${flags}${base} — ${text}…`;
 }
 
+// ---------- settings help (v1.3.0) ----------
+// Plain-language explanations for every drawer control, shown with
+// SillyTavern's standard help pattern: a Font Awesome circle-info
+// icon whose `title` attribute is the tooltip (the same markup as
+// upstream's own settings, e.g. the streaming / temperature icons in
+// index.html — 80+ uses; the legacy fa-info-circle name survives in
+// a handful of older blocks). Kept as pure data + a pure builder so
+// the node tests can pin coverage: every control in the drawer must
+// have a text here, short enough to read as a tooltip.
+export const HELP_TEXTS = {
+    enabled: 'Turns the whole extension on or off. Default: on. When off, no notes are taken and nothing is added to the prompt.',
+    autoUpdate: 'After each message settles, the model reads it and updates the story notes. Default: on. Uncheck to pause updating — the Update notes now button still works while paused.',
+    hotTier: 'The live scene right now: where everyone is, what they are holding, injuries, relationships and open threads. The controls under this heading choose where this text is placed in the prompt sent to the model.',
+    coldTier: 'Settled background facts that rarely change, kept apart from the live scene. Placing them separately lets the current scene stay close to the newest messages, where the model pays it the most attention.',
+    positionDepthRole: 'Position (the round buttons above) chooses where this text goes: before or after the main prompt, or inside the chat history. Depth only applies to In-chat: 0 sits right after the newest message, higher numbers sit further back. Role is the voice the text speaks as — System, the default, reads as an instruction the model follows most strongly.',
+    scan: 'Also let World Info scan this text, so lorebook entries whose keywords appear in the notes can trigger. Default: off — turn it on only if your lorebook should react to the notes themselves.',
+    sizeSection: 'Caps on how much note text is sent to the model, so a long story cannot eat the whole context window. When the notes run over a cap, whole lines are dropped from the end and a short note says more was left out.',
+    hotMaxChars: 'Most characters of current-state text sent with each reply. Default: 2000. Raise it if scene details you care about keep getting cut off.',
+    coldMaxChars: 'Most characters of established-facts text sent with each reply. Default: 1200. Raise it if older facts keep getting cut off.',
+    extractLength: 'How long the model reply that updates the notes may be, in tokens. Default: 1200. Raise it if updates for busy messages keep failing or coming back cut short.',
+    extractAttempts: 'How many times note-taking is tried for one message before giving up. Default: 2 — a failed try is retried once with a stricter format reminder. More attempts cost more time and more model calls.',
+    status: 'Injecting Msg N, swipe S names the saved snapshot whose notes are added to the next reply — the story state up to that message, never the reply currently being written. The character count is how much prompt space the notes take.',
+};
+
+export function helpIconHtml(key) {
+    const text = HELP_TEXTS[key];
+    if (!text) return '';
+    const escaped = text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    return `<div class="fa-solid fa-circle-info opacity50p cs_help" title="${escaped}"></div>`;
+}
+
 // Truncate helper: return a new index without snapshots at or after
 // mesId on the selected path, and without ANY snapshot of later messages
 // (their variants were derived from the old path). Owner-edited snapshots

@@ -46,6 +46,35 @@
 .cs_settings .cs_section {
     font-weight: bold;
     margin-top: 4px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+/* Help icons (v1.3.0): upstream's standard pattern — a Font Awesome
+   circle-info glyph at 50% opacity whose title attribute is the
+   tooltip. Only placement is ours: the icon never grows or shrinks,
+   and in checkbox rows it sits after the label text (the label span
+   flexes, so icons line up down the right side of the block). */
+.cs_settings .cs_help {
+    flex: 0 0 auto;
+    align-self: center;
+    font-size: 0.9em;
+}
+
+.cs_settings .cs_statusrow {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+}
+
+.cs_settings .cs_statusrow .cs_help {
+    margin-top: 2px;
+}
+
+.cs_settings .cs_statusrow .cs_status {
+    flex: 1 1 auto;
+    min-width: 0;
 }
 
 .cs_settings .radio_group {

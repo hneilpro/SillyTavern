@@ -1,4 +1,4 @@
-// Consistent Story v1.2.0 — auto-generated continuity ledger for the
+// Consistent Story v1.3.0 — auto-generated continuity ledger for the
 // current chat: who is where, who holds what, conditions, relationships,
 // facts and open threads. See DESIGN.md for the full design and the
 // research behind it. Short version:
@@ -26,7 +26,7 @@ import {
     firstMismatchIndex, truncateFrom, SNAPSHOT_VERSION,
     sortedSnapshotKeys, baseSnapshotKey, stepSnapshotKey,
     canStepSnapshot, snapshotLabel, stripUnsupportedSamplers,
-    parseDeltaResponse, pruneBeyondLength,
+    parseDeltaResponse, pruneBeyondLength, helpIconHtml,
 } from './story-core.js';
 
 const MODULE = 'consistent_story';
@@ -576,7 +576,7 @@ function tierControlsHtml(prefix, title, s) {
     const radio = (value, label) => `<label><input type="radio" name="cs_${prefix}_position" value="${value}" ${pos === value ? 'checked' : ''}><span>${label}</span></label>`;
     const roleOpt = (value, label) => `<option value="${value}" ${s[`${prefix}Role`] === value ? 'selected' : ''}>${label}</option>`;
     return `
-        <div class="cs_section">${title}</div>
+        <div class="cs_section"><span>${title}</span>${helpIconHtml(`${prefix}Tier`)}</div>
         <div class="radio_group">
             ${radio(-1, 'None (not injected)')}
             ${radio(2, 'Before Main Prompt / Story String')}
@@ -589,9 +589,10 @@ function tierControlsHtml(prefix, title, s) {
                 <select id="cs_${prefix}_role" class="text_pole widthNatural">
                     ${roleOpt(0, 'System')}${roleOpt(1, 'User')}${roleOpt(2, 'Assistant')}
                 </select>
+                ${helpIconHtml('positionDepthRole')}
             </label>
         </div>
-        <label class="checkbox_label"><input type="checkbox" id="cs_${prefix}_scan" ${s[`${prefix}Scan`] ? 'checked' : ''}><span>Include in World Info Scanning</span></label>`;
+        <label class="checkbox_label"><input type="checkbox" id="cs_${prefix}_scan" ${s[`${prefix}Scan`] ? 'checked' : ''}><span>Include in World Info Scanning</span>${helpIconHtml('scan')}</label>`;
 }
 
 function renderSettings() {
@@ -609,21 +610,21 @@ function renderSettings() {
             </div>
             <div class="inline-drawer-content">
                 <div class="cs_body">
-                    <label class="checkbox_label"><input type="checkbox" id="cs_enabled" ${s.enabled ? 'checked' : ''}><span>Enabled</span></label>
-                    <label class="checkbox_label"><input type="checkbox" id="cs_auto" ${s.autoUpdate ? 'checked' : ''}><span>Auto-update notes after each message (uncheck to pause)</span></label>
+                    <label class="checkbox_label"><input type="checkbox" id="cs_enabled" ${s.enabled ? 'checked' : ''}><span>Enabled</span>${helpIconHtml('enabled')}</label>
+                    <label class="checkbox_label"><input type="checkbox" id="cs_auto" ${s.autoUpdate ? 'checked' : ''}><span>Auto-update notes after each message (uncheck to pause)</span>${helpIconHtml('autoUpdate')}</label>
                     ${tierControlsHtml('hot', 'Current state injection', s)}
                     ${tierControlsHtml('cold', 'Established facts injection', s)}
-                    <div class="cs_section">Injection size</div>
+                    <div class="cs_section"><span>Injection size</span>${helpIconHtml('sizeSection')}</div>
                     <div class="cs_numrow">
-                        <label><span>Current state max characters</span><input id="cs_hot_maxchars" class="text_pole widthUnset" type="number" min="0" max="100000" value="${s.hotMaxChars}"></label>
-                        <label><span>Facts max characters</span><input id="cs_cold_maxchars" class="text_pole widthUnset" type="number" min="0" max="100000" value="${s.coldMaxChars}"></label>
+                        <label><span>Current state max characters</span>${helpIconHtml('hotMaxChars')}<input id="cs_hot_maxchars" class="text_pole widthUnset" type="number" min="0" max="100000" value="${s.hotMaxChars}"></label>
+                        <label><span>Facts max characters</span>${helpIconHtml('coldMaxChars')}<input id="cs_cold_maxchars" class="text_pole widthUnset" type="number" min="0" max="100000" value="${s.coldMaxChars}"></label>
                     </div>
-                    <div class="cs_section">Extraction</div>
+                    <div class="cs_section"><span>Extraction</span></div>
                     <div class="cs_numrow">
-                        <label><span>Response length</span><input id="cs_extract_len" class="text_pole widthUnset" type="number" min="50" max="10000" value="${s.extractResponseLength}"></label>
-                        <label><span>Attempts</span><input id="cs_extract_attempts" class="text_pole widthUnset" type="number" min="1" max="5" value="${s.extractAttempts}"></label>
+                        <label><span>Response length</span>${helpIconHtml('extractLength')}<input id="cs_extract_len" class="text_pole widthUnset" type="number" min="50" max="10000" value="${s.extractResponseLength}"></label>
+                        <label><span>Attempts</span>${helpIconHtml('extractAttempts')}<input id="cs_extract_attempts" class="text_pole widthUnset" type="number" min="1" max="5" value="${s.extractAttempts}"></label>
                     </div>
-                    <div id="cs_status" class="cs_status"></div>
+                    <div class="cs_statusrow">${helpIconHtml('status')}<div id="cs_status" class="cs_status"></div></div>
                     <div class="cs_btnrow">
                         <button id="cs_open_editor" class="menu_button">View / edit notes</button>
                         <button id="cs_extract_last" class="menu_button">Update notes now</button>
