@@ -69,3 +69,48 @@ browser both headline features failed:
 - Tests: `node test-paneltweaks.mjs` (pure split logic).
 - Manual check: `window.PanelTweaks.balanceColumns()` /
   `window.PanelTweaks.processPanel()` from the browser console.
+
+## v1.2.0 — what was wrong in v1.1.0 (diagnosed live, 2026-12-03)
+
+v1.1.0 was "verified" at 17/16 — but that was the hidden-drawer
+count split over ALL blocks, not what the owner sees. In the real
+rendered drawer the split was 2 visible rows vs 11. Live CDP
+diagnosis (fresh profile, drawer opened, manual re-balance, close /
+reopen cycle) proved the mechanism:
+
+1. Upstream styles every built-in `.extension_container` with
+   `display: contents` (`public/css/extensions-panel.css`), so the
+   container has no box and `offsetHeight` is always 0 — in every
+   browser, not just headless. v1.1.0 weighed it `max(1, 0) = 1`.
+2. The one plain-div third-party block (Consistent Story) is a real
+   box and weighed its true 34px. Greedy by weight then parked it
+   in one column and dumped all 29 remaining weight-1 blocks into
+   the other: 4/29 by count. Feeding the measured weights into
+   v1.1.0's `distribute()` reproduced the live columns exactly.
+3. The triggers were innocent: the IntersectionObserver fired on
+   every open (the layout got WORSE on open, 17/16 → 4/29), the
+   populated set was complete before the balance ran, and no other
+   extension re-sorted anything. The ~22 empty containers were
+   counted too, but alone they cannot produce 4/29 (the hidden
+   split including them was 17/16, visible subset 6/5).
+
+Fixes: `blockWeight()` in balance-core.js weighs a boxless block by
+its rendered children; `selectLive()` admits only blocks carrying
+content; `distribute()` caps each column at ceil(n/2) blocks; the
+drawer MutationObserver also watches `subtree` (built-ins populate
+their container in place — a subtree change, not a column childList
+change); a balance never runs while focus is in a drawer input.
+The orange "?" beside Image Generation is upstream's own docs link
+(`.notes-link` in the SD extension's settings header) — left alone;
+the sort key now excludes it so the block sorts as "image
+generation".
+
+Verified live 2026-12-03 (headless Edge over CDP against the live
+server, fresh profile, PanelTweaks v1.2.0, no server restart —
+static files served fresh): drawer open with no manual call splits
+the 11 content blocks 6/5 with measured heights 204px vs 204px
+(the SD container weighs 68px — it renders two drawers); visible
+rows 6 vs 6; Consistent Story keeps .pt_custom; zero console
+errors. Trap sequence also proven: close drawer → balance while
+hidden → reopen with no manual call → the open trigger restores
+the 204/204 visible split by itself.
