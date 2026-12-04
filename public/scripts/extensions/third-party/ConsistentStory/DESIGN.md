@@ -1,5 +1,23 @@
 # Consistent Story — design notes
 
+UI audit fix (v1.6.2, 2026-12-04): the scene panel no longer floats
+8px off the top bar and screen edge as a rounded card — that
+floating-card form read as a modal overlay, unlike every native
+SillyTavern panel. It now docks flush under the top bar and flush
+against the right edge, like a native .drawer-content
+(top: var(--topBarBlockSize)), with the top-bar shadow, square
+attached edges, and a width capped by the gutter beside the chat
+column ((100dvw - var(--sheldWidth)) / 2, the native #movingDivs
+math) so it cannot cover the chat at desktop widths. The panel
+head is sticky (title + Edit notes + close stay reachable while
+scrolled) and wheel scrolling is contained
+(overscroll-behavior). At <=1000px (SillyTavern's own breakpoint,
+where the chat goes full-width and native drawers overlay too) the
+floating-card form returns; at <=700px with both panels open the
+scene panel re-anchors above the send form at capped height so the
+two panels never cover each other. CSS only; no behaviour change.
+
+
 Owner spec (2026-12-03): automatically maintained story notes tracking
 continuity state (items/holders, character positions, conditions,
 relationships, facts, threads), updated as each message is created,

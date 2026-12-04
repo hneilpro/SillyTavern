@@ -1,4 +1,20 @@
-# Story Handoff — design note (v1.2.1, 2026-12-04; v1.2.0 2026-12-04; v1.1.0 2026-12-04; v1.0.0 2026-12-03)
+# Story Handoff — design note (v1.2.2, 2026-12-04; v1.2.1, v1.2.0, v1.1.0 2026-12-04; v1.0.0 2026-12-03)
+
+v1.2.2 (UI audit fix, 2026-12-04): the left panel no longer floats
+8px off the top bar and screen edge as a rounded card — that
+floating-card form read as a modal overlay, unlike every native
+SillyTavern panel. It now docks flush under the top bar and flush
+against the left edge, like a native .drawer-content
+(top: var(--topBarBlockSize)), with the top-bar shadow, square
+attached edges, and a width capped by the gutter beside the chat
+column ((100dvw - var(--sheldWidth)) / 2, the native #movingDivs
+math) so it cannot cover the chat at desktop widths. The panel
+head is sticky (title + close stay reachable while scrolled) and
+wheel scrolling is contained (overscroll-behavior) so it no longer
+chains into the chat. At <=1000px (SillyTavern's own breakpoint,
+where the chat goes full-width and native drawers overlay too) the
+floating-card form returns. CSS only; no behaviour change.
+
 
 v1.2.1 (owner's explicit rule, 2026-12-04): both templates now carry
 a prominent hard rule — ALL speech and narration is for {{user}}
