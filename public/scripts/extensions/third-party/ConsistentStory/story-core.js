@@ -147,7 +147,10 @@ function applyOpUnchecked(state, op, mesId) {
             break;
         }
         case 'set_outfit': {
-            const outfit = String(op.outfit ?? '').trim();
+            // Normalize first: models sometimes include the verb
+            // ("wearing a silver ring") — renderers add their own
+            // "wearing", so a stored verb doubles it.
+            const outfit = String(op.outfit ?? '').trim().replace(/^wearing\s+/i, '');
             // Hedge guard (v1.5.0 live find): the extractor sometimes
             // fills the field with a non-answer ("not specified, but
             // visible and wearing enough to be present...") when the

@@ -469,8 +469,10 @@ panel showed swipe 1's state, and swiping back restored swipe 0's
 crimson dress exactly. Recycled-slot proof: a crafted chat with a
 lingering snapshot for a deleted swipe slot (state carrying a
 brass sextant + oilskin outfit found nowhere else) had that
-snapshot pruned on load, and its facts were absent from the hot
-slot. Empty state ("No scene notes yet…"), a floor-length outfit
+snapshot pruned on load — the snapshot editor's picker listed
+exactly 0:0, 1:0, 2:0 — and a captured swipe-generation prompt
+for that chat contained neither the deleted variant's facts nor
+the selected variant's, only the pre-message base state. Empty state ("No scene notes yet…"), a floor-length outfit
 with six scene objects (wraps cleanly, no overflow), the disable
 test (wand entry removed + panel closed; re-enable restored the
 entry), and half-window geometry (900×800: panel on-screen, no
@@ -488,14 +490,74 @@ and the meta opacity raised 0.8 → 0.9 (it read dim against the
 blur tint); (2) wrapped outfit lines sat flush under the
 character's name with tight leading — body line-height set to
 1.35 and character-row spacing widened; re-shot after the fix,
-no breakage. Noted, not code defects: the extractor's outfit
-strings are the model's own wording (one swipe variant's outfit
-came back as a junk "not specified, but visible…" sentence the
-model produced for an outfit-less reply — an extraction-quality
-observation for a future prompt-tightening pass, the evidence
-gate cannot reject a quote the message arguably supports); the
+no breakage. Noted, not code defects: the
 panel intentionally covers the right edge of the chat while open
 (it is a toggle overlay, and it closes from the same wand entry).
+The extractor-quality issue visible in the same screenshots — an
+outfit stored as a junk "not specified, but visible…" sentence
+for an outfit-less reply — was fixed in the ship pass; see the
+addendum below.
+
+### v1.5.0 addendum — extraction-quality fixes + post-fix re-verification
+
+**Bugs found & fixed (same pass).**
+- Hedge outfits: for a reply that never mentions clothing, the
+  extractor filled `set_outfit` with hedged prose ("not specified,
+  but visible and wearing enough to be present…"), which then
+  rendered as the character's outfit in the panel, the scene line
+  and the hot tier. Three layers now prevent it: the scene rules
+  explicitly forbid placeholder/hedge outfits (no op is correct
+  when the text is silent); a core guard in `applyDelta` drops a
+  `set_outfit` whose value opens with a hedge ("not specified",
+  "unknown", "not mentioned", …) instead of storing prose as an
+  outfit; and a leading verb in a model-supplied outfit
+  ("wearing a silver ring") is normalized off at apply time, so
+  renderers never double it ("wearing wearing…"). Unit-tested.
+- "at by the…": the extractor recorded a position inside the
+  scene ("by the oak chart table") as a character location, and
+  every renderer prefixed it with "at". The scene rules now state
+  a location is a place, not a position; and renderers share one
+  `locationPhrase()` helper — positional phrases render bare,
+  place names get "at" — across the scene line, the hot tier and
+  the panel. Unit-tested.
+
+**Gaps.**
+- Extraction fidelity is bounded by the local model: grounded but
+  loose readings still occur (a ring mentioned in passing became
+  the recorded outfit). The ledger is owner-correctable in the
+  snapshot editor; no code gate can grade prose fidelity.
+- A stale owner-edited snapshot at a recycled swipe slot stays
+  sticky and blocks fresh extraction of the new variant there
+  (pre-existing edited-snapshot semantics) — a missing-notes
+  issue, not a leak; unchanged by this version.
+- Scene state inherits the standing gaps: no per-chat settings
+  (G7) and no extraction profile choice (G6).
+
+**Security.**
+- No new data leaves the machine: extraction uses the owner's
+  existing connection, the panel renders only the owner's own
+  ledger, all story text via `textContent`.
+- The diff was grepped per `ai/SECURITY-CHECKS.md` (no
+  credentials, personal data, real names, local paths or IPs);
+  test fixtures use invented names only.
+
+**Post-fix live re-verification (same evening, after the fixes
+above were deployed).** Fresh throwaway chats, default Assistant:
+extraction committed Msg 2 (352 chars injected, 3 snapshots);
+panel showed the crimson dress + held astrolabe with no "at by"
+artefact; the captured swipe-generation prompt (2,398 chars)
+again contained the base observatory state and none of the
+replaced variant's outfit, item or text; the new variant's panel
+state carried no hedge outfit, and after the normalization fix
+its stored "wearing a silver ring" renders as "wearing a silver
+ring" (single verb, verified on replay of the stored delta);
+swiping back restored swipe 0's state exactly. Recycled-slot
+chat: editor picker listed exactly 0:0 / 1:0 / 2:0 after load,
+and its captured swipe prompt was free of both variants' planted
+facts. Empty-state text, long-content wrapping, and half-window
+geometry re-checked (900×800: panel bottom 355 vs send-form top
+761 — no overlap); the panel was closed at the end of every run
+so its persisted open flag ends false. Core suite: 47 passing.
 
 ## Long-story design target (owner addendum, 2026-12-03)
 

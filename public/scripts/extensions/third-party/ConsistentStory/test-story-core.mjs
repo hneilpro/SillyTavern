@@ -815,6 +815,11 @@ ok('set_outfit: a hedge instead of an outfit is dropped, a real outfit applies',
         { op: 'set_outfit', entity: 'Mara', outfit: 'a green travelling cloak', evidence: 'stood in the doorway' },
     ], msg, 0);
     assert.equal(real.state.characters.Mara.outfit, 'a green travelling cloak');
+    // A leading verb in the model's value is normalized away.
+    const verbed = applyDelta(real.state, [
+        { op: 'set_outfit', entity: 'Mara', outfit: 'wearing a silver ring', evidence: 'stood in the doorway' },
+    ], msg, 0);
+    assert.equal(verbed.state.characters.Mara.outfit, 'a silver ring');
 });
 
 console.log(`\n${passed} tests passed`);
