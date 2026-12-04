@@ -11,10 +11,10 @@ dialogue, sensory detail, body language, tone, internal feeling —
 show, don't tell), rephrase/reorder/dramatize freely, keep every
 beat, intention, and fact from the guidance and the context file,
 and output only the reply. The "Write my reply" default gained the
-same descriptive-richness instruction. The owner's live CUSTOM
-saved templates were updated to the new defaults in the same pass,
-so the panel keeps showing CUSTOM only where his text still differs
-(it no longer does for these two templates).
+same descriptive-richness instruction. The owner's live saved
+templates in settings.json (which differed from the old defaults)
+were updated to the new defaults in the same pass, with a backup —
+so what he copies is the new text, not just what a reset would give.
 
 Purpose: the owner roleplays locally, then continues in a hosted chat AI
 and wants that AI to draft HIS next reply — written as his persona, in
