@@ -14,8 +14,8 @@ scrolled) and wheel scrolling is contained
 (overscroll-behavior). At <=1000px (SillyTavern's own breakpoint,
 where the chat goes full-width and native drawers overlay too) the
 floating-card form returns; at <=700px with both panels open the
-scene panel re-anchors above the send form at capped height so the
-two panels never cover each other. CSS only; no behaviour change.
+scene panel raises its z-index above Story Handoff so it stays
+reachable when the two overlap. CSS only; no behaviour change.
 
 
 Owner spec (2026-12-03): automatically maintained story notes tracking

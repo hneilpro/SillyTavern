@@ -186,9 +186,8 @@
    the chat full-width, so there is no gutter to dock into — native
    drawers simply overlay there, and so do these panels (floating
    card form returns, clear of the edges). At <=700px, when both
-   panels are open they would cover each other, so the scene panel
-   re-anchors above the send form and caps its height; Story
-   Handoff keeps the top dock. */
+   panels are open and must overlap, the scene panel raises its
+   z-index above Story Handoff so it stays reachable. */
 @media screen and (max-width: 1000px) {
     .cs_scene_panel {
         top: calc(var(--topBarBlockSize) + 8px);
@@ -202,10 +201,15 @@
 }
 
 @media screen and (max-width: 700px) {
+    /* Both panels open at this width must overlap horizontally.
+       The scene panel paints above Story Handoff (3001 vs 3000,
+       still below #top-bar at 3005) so its header and close stay
+       reachable. Bottom-anchoring was tried and removed: this app
+       sizes html/body for its own absolute layout, so a
+       bottom-anchored fixed element renders off the top of the
+       viewport — every native panel top-anchors, and so does this. */
     .cs_scene_panel {
-        top: auto;
-        bottom: var(--bottomFormBlockSize);
-        max-height: 45dvh;
+        z-index: 3001;
     }
 }
 
