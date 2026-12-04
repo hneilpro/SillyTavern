@@ -122,7 +122,8 @@ its files are deleted from the tree.
   the owner's character list or Recent Chats.
 - After any change: the app must load to the main screen with no new browser
   console errors; the Extensions panel must open and render.
-- Test extension changes on a throwaway character/chat, never on live story
+- Test extension changes on a throwaway chat (on the built-in default
+  character, per the rule above), never on live story
   data. Deleting test data afterwards is part of the change.
 - Extensions in this repo carry their own node tests (`test-*.mjs`) where
   they have testable cores — run them before pushing, and add tests for new
