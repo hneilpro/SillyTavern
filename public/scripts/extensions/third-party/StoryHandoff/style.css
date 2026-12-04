@@ -117,30 +117,64 @@
     white-space: nowrap;
 }
 
-/* ---------- left panel (v1.1.0) ---------- */
+/* ---------- left panel (v1.1.0, docked in the UI audit fix) ---------- */
 /* Mirrors Consistent Story's scene panel (.cs_scene_panel, right
-   side) with the anchor flipped to the left: fixed, top-anchored
-   under the top bar, max-height stops above the send form,
+   side) with the anchor flipped to the left: docked flush under
+   the top bar and against the edge like a native drawer,
+   gutter-capped width, max-height stops above the send form,
    standard chrome vars, display toggled by the .open class only. */
 
+/* Docked side panel (UI audit fix): hangs flush under the top bar
+   and flush against the screen edge, exactly like a native
+   .drawer-content (top: var(--topBarBlockSize), no floating gap),
+   instead of floating 8px off both edges as a rounded card — the
+   floating card read as a modal overlay, unlike every native panel.
+   Width is capped by the gutter beside the chat column
+   ((100dvw - var(--sheldWidth)) / 2, the same math native
+   #movingDivs panels use) so the panel can never cover the chat at
+   desktop widths, with a floor so its form rows stay usable when
+   the owner widens the chat. z-index 3000 matches #left-nav-panel:
+   below #top-bar (3005) so the bar and its drawers always win,
+   below native popups (4000). overscroll-behavior contains wheel
+   chaining so scrolling the panel never scrolls the chat behind. */
 .sh_panel {
     position: fixed;
-    top: calc(var(--topBarBlockSize) + 8px);
-    left: 8px;
-    width: min(360px, calc(100vw - 16px));
-    max-height: calc(100vh - var(--topBarBlockSize) - var(--bottomFormBlockSize) - 16px);
-    max-height: calc(100dvh - var(--topBarBlockSize) - var(--bottomFormBlockSize) - 16px);
+    top: var(--topBarBlockSize);
+    left: 0;
+    width: clamp(280px, calc((100dvw - var(--sheldWidth)) / 2), 360px);
+    max-height: calc(100vh - var(--topBarBlockSize) - var(--bottomFormBlockSize));
+    max-height: calc(100dvh - var(--topBarBlockSize) - var(--bottomFormBlockSize));
     overflow-y: auto;
+    overscroll-behavior: contain;
     background-color: var(--SmartThemeBlurTintColor);
     color: var(--SmartThemeBodyColor);
     border: 1px solid var(--SmartThemeBorderColor);
-    border-radius: 10px;
+    border-top: none;
+    border-left: none;
+    border-radius: 0 0 10px 0;
+    box-shadow: 0 2px 20px 0 var(--black70a);
     backdrop-filter: blur(var(--SmartThemeBlurStrength));
     -webkit-backdrop-filter: blur(var(--SmartThemeBlurStrength));
     padding: 10px;
     z-index: 3000;
     display: none;
     text-align: left;
+}
+
+/* Narrow windows: at <=1000px SillyTavern's own mobile styles make
+   the chat full-width, so there is no gutter to dock into — native
+   drawers simply overlay there, and so does this panel (floating
+   card form returns, clear of the edges). */
+@media screen and (max-width: 1000px) {
+    .sh_panel {
+        top: calc(var(--topBarBlockSize) + 8px);
+        left: 8px;
+        width: min(360px, calc(100dvw - 16px));
+        max-height: calc(100dvh - var(--topBarBlockSize) - var(--bottomFormBlockSize) - 16px);
+        border-top: 1px solid var(--SmartThemeBorderColor);
+        border-left: 1px solid var(--SmartThemeBorderColor);
+        border-radius: 10px;
+    }
 }
 
 .sh_panel.open {
@@ -153,6 +187,14 @@
     align-items: center;
     gap: 8px;
     margin-bottom: 6px;
+    /* Sticky: title and close stay reachable however far the
+       panel content is scrolled (the head used to scroll away). */
+    position: sticky;
+    top: -10px;
+    z-index: 1;
+    background-color: var(--SmartThemeBlurTintColor);
+    padding-top: 4px;
+    padding-bottom: 4px;
 }
 
 .sh_panel .sh_panel_close {
