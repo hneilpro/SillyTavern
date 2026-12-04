@@ -1,16 +1,107 @@
-/* Consistent Story — settings block + notes editor, standard ST chrome. */
+/* Consistent Story — settings block + notes editor, standard ST chrome.
+   Layout notes (v1.1.0, from the owner's rendered-UI review):
+   - Upstream toggles .inline-drawer-content with an inline
+     display:block and gives it no padding, so all layout lives on
+     the inner .cs_body wrapper. Without it the rows sit flush on the
+     block edge and the status line slides under the gold inset bar
+     Panel Tweaks draws on custom blocks, reading as clipped.
+   - Upstream .menu_button is width:min-content, which stacks
+     multi-word labels into tall narrow boxes inside a flex row. The
+     button rows below override the width and forbid wrapping. */
+
+/* ---------- settings drawer block ---------- */
+
+.cs_settings .cs_body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 6px 8px 10px;
+}
+
+.cs_settings .checkbox_label {
+    align-items: flex-start;
+    margin: 0;
+}
+
+.cs_settings .checkbox_label input {
+    flex: 0 0 auto;
+    margin-top: 3px;
+}
+
+.cs_settings .checkbox_label span {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
 .cs_settings .cs_status {
     opacity: 0.85;
     font-size: 0.9em;
-    margin: 6px 0;
+    margin: 0;
+}
+
+.cs_settings .cs_btnrow {
+    display: flex;
+    gap: 10px;
+}
+
+.cs_settings .cs_btnrow .menu_button {
+    flex: 1 1 0;
+    width: auto;
+    margin: 0;
+    white-space: nowrap;
+}
+
+/* ---------- notes editor popup ---------- */
+
+.cs_editor {
+    display: flex;
+    flex-direction: column;
+    text-align: left;
+    height: 100%;
+}
+
+.cs_editor .cs_intro {
+    margin: 0 0 8px;
+}
+
+.cs_editor .cs_pickerrow {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.cs_editor .cs_pickerrow select {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+}
+
+.cs_editor .cs_pickerrow .menu_button {
+    flex: 0 0 auto;
+    width: auto;
+    margin: 0;
+    white-space: nowrap;
+}
+
+.cs_editor .cs_snap_status {
+    margin-bottom: 8px;
+    opacity: 0.9;
 }
 
 .cs_editor textarea {
     font-family: var(--monoFontFamily, monospace);
     font-size: 0.85em;
-    min-height: 300px;
+    min-height: 260px;
+    flex: 1 1 auto;
 }
 
-.cs_editor select {
-    margin-bottom: 8px;
+.cs_editor .cs_actionrow {
+    margin-top: 10px;
+}
+
+.cs_editor .cs_actionrow .menu_button {
+    flex: 1 1 0;
+    width: auto;
+    margin: 0;
+    white-space: nowrap;
 }

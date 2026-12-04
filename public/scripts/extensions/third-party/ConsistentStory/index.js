@@ -1,4 +1,4 @@
-// Consistent Story v1.0.0 — auto-generated continuity ledger for the
+// Consistent Story v1.1.0 — auto-generated continuity ledger for the
 // current chat: who is where, who holds what, conditions, relationships,
 // facts and open threads. See DESIGN.md for the full design and the
 // research behind it. Short version:
@@ -24,6 +24,9 @@ import { callGenericPopup, POPUP_TYPE } from '../../../popup.js';
 import {
     emptyState, applyDelta, renderState, hashText, snapshotKey,
     firstMismatchIndex, truncateFrom, SNAPSHOT_VERSION,
+    sortedSnapshotKeys, baseSnapshotKey, stepSnapshotKey,
+    canStepSnapshot, snapshotLabel, stripUnsupportedSamplers,
+    parseDeltaResponse,
 } from './story-core.js';
 
 const MODULE = 'consistent_story';
@@ -67,14 +70,9 @@ function chat() {
 // is the one being generated); while the tail is a swipe being
 // regenerated, MESSAGE_SWIPED switches injection to the parent.
 function committedSnapshot() {
-    const messages = chat();
-    if (!messages?.length) return null;
     const snaps = store().snapshots;
-    for (let i = messages.length - 1; i >= 0; i--) {
-        const snap = snaps[snapshotKey(i, messages[i].swipe_id ?? 0)];
-        if (snap && !snap.failed) return snap;
-    }
-    return null;
+    const key = baseSnapshotKey(snaps, chat());
+    return key ? snaps[key] : null;
 }
 
 function refreshInjection() {
@@ -93,39 +91,15 @@ function refreshInjection() {
 }
 
 // ---------- extraction ----------
-
-const DELTA_SCHEMA = {
-    name: 'continuity_delta',
-    strict: true,
-    value: {
-        type: 'object',
-        properties: {
-            ops: {
-                type: 'array',
-                items: {
-                    type: 'object',
-                    properties: {
-                        op: { type: 'string', enum: ['set_scene', 'move', 'set_condition', 'set_relationship', 'give_item', 'drop_item', 'set_item_status', 'add_fact', 'resolve_fact', 'add_thread', 'resolve_thread'] },
-                        entity: { type: 'string' }, with: { type: 'string' },
-                        to: { type: 'string' }, location: { type: 'string' }, time: { type: 'string' },
-                        condition: { type: 'string' }, text: { type: 'string' }, id: { type: 'string' },
-                        item: { type: 'string' }, holder: { type: 'string' }, status: { type: 'string' },
-                        present: { type: 'array', items: { type: 'string' } },
-                        evidence: { type: 'string' },
-                    },
-                    required: ['op', 'evidence'],
-                },
-            },
-        },
-        required: ['ops'],
-    },
-};
+// (No DELTA_SCHEMA constant: see the generateRaw call site for why the
+// extension deliberately does not use generateRaw's jsonSchema path.)
 
 function buildExtractionPrompt(baseState, speaker, text) {
     return [
         'You maintain a story continuity ledger. Given the CURRENT LEDGER and ONE new message, output ONLY the changes the message makes, as delta ops.',
         'Rules: every op needs "evidence": a verbatim quote copied exactly from the message. Only record durable facts: scene location/time, who is present, character locations, conditions/injuries, who holds which item, item state changes, relationship changes, hard facts, and plot threads opened or resolved. No style, no dialogue summaries, no guesses. If nothing durable changed, return {"ops": []}.',
         'Op shapes: set_scene {location?, time?, present?[]}; move {entity, to}; set_condition {entity, condition}; set_relationship {entity, with, text}; give_item {item, holder}; drop_item {item, location?}; set_item_status {item, status: intact|damaged|lost|gone}; add_fact {text}; resolve_fact {id or text}; add_thread {text}; resolve_thread {id or text}.',
+        'Output format: ONLY a JSON object {"ops": [ ... ]}. Every op is a JSON object with "op" set to the op name and "evidence" set to its verbatim quote, plus the fields shown for that op.',
         `CURRENT LEDGER:\n${JSON.stringify(baseState)}`,
         `NEW MESSAGE (${speaker}):\n${text}`,
     ].join('\n\n');
@@ -134,6 +108,10 @@ function buildExtractionPrompt(baseState, speaker, text) {
 const queue = [];
 let processing = false;
 let debounceTimer = null;
+// True only while this extension's own generateRaw extraction call is
+// in flight; gates the sampler strip in bindEvents so the owner's
+// own generations are never touched.
+let extractionInFlight = false;
 
 function enqueue(mesId) {
     if (!settings().enabled || !settings().autoUpdate) return;
@@ -174,7 +152,7 @@ async function extractForMessage(mesId, { force = false } = {}) {
     const existing = store().snapshots[key];
     if (existing && existing.hash === hashText(text)) {
         if (existing.editedByUser) return; // sticky: never overwrite the owner's corrections
-        if (!force) return;
+        if (!force && !existing.failed) return; // a FAILED snapshot retries instead of sticking forever
     }
     if (existing?.editedByUser) return;
 
@@ -187,19 +165,32 @@ async function extractForMessage(mesId, { force = false } = {}) {
     const parentKey = mesId === 0 ? null : snapshotKey(mesId - 1, messages[mesId - 1].swipe_id ?? 0);
 
     let ops = null;
-    for (let attempt = 0; attempt < 2 && ops === null; attempt++) {
-        try {
-            const raw = await generateRaw({
-                prompt: buildExtractionPrompt(base, message.name || (message.is_user ? 'User' : 'Character'), text),
-                systemPrompt: 'You are a precise continuity tracker. Output only the requested JSON.',
-                jsonSchema: DELTA_SCHEMA,
-                responseLength: 600,
-            });
-            const parsed = JSON.parse(raw);
-            if (Array.isArray(parsed?.ops)) ops = parsed.ops;
-        } catch (err) {
-            console.warn(LOG, `extraction attempt ${attempt + 1} failed for message ${mesId}`, err);
+    extractionInFlight = true;
+    try {
+        for (let attempt = 0; attempt < 2 && ops === null; attempt++) {
+            try {
+                // No jsonSchema argument on purpose: generateRaw's
+                // schema path (extractJsonFromData) only implements
+                // chat-completion APIs — on the text-completion
+                // backend it discards the model's output and returns
+                // '{}' every time, which failed every extraction here
+                // until 2026-12-03. The prompt carries the format,
+                // parseDeltaResponse tolerates the shapes the model
+                // actually returns, and applyDelta validates every op.
+                const raw = await generateRaw({
+                    prompt: buildExtractionPrompt(base, message.name || (message.is_user ? 'User' : 'Character'), text),
+                    systemPrompt: 'You are a precise continuity tracker. Output only the requested JSON.',
+                    responseLength: 600,
+                });
+                const parsed = parseDeltaResponse(raw);
+                if (parsed) ops = parsed.ops;
+                else console.warn(LOG, 'extraction response was not a JSON ops object:', String(raw).slice(0, 200));
+            } catch (err) {
+                console.warn(LOG, `extraction attempt ${attempt + 1} failed for message ${mesId}`, err);
+            }
         }
+    } finally {
+        extractionInFlight = false;
     }
     if (ops === null) {
         store().snapshots[key] = { v: SNAPSHOT_VERSION, mesId, swipeId, hash: hashText(text), parent: parentKey, delta: null, state: base, failed: true, editedByUser: false };
@@ -265,6 +256,17 @@ function onMessageSettled(mesId) {
 }
 
 function bindEvents() {
+    // The local Ollama backend rejects the preset's typical_p sampler
+    // ("typical_p is no longer supported"), which failed EVERY
+    // extraction while the owner's own generations (a different API
+    // path) kept working. generateRaw has no per-call override, so
+    // strip the rejected keys from the outgoing params of this
+    // extension's extraction calls only, via the settings-ready hook.
+    if (event_types?.TEXT_COMPLETION_SETTINGS_READY) {
+        eventSource.on(event_types.TEXT_COMPLETION_SETTINGS_READY, (params) => {
+            if (extractionInFlight) stripUnsupportedSamplers(params);
+        });
+    }
     eventSource.on(event_types.MESSAGE_RECEIVED, (mesId) => onMessageSettled(mesId));
     eventSource.on(event_types.MESSAGE_SENT, (mesId) => onMessageSettled(mesId));
     eventSource.on(event_types.MESSAGE_EDITED, () => validateChainAndRepair());
@@ -312,20 +314,25 @@ async function openNotesEditor() {
     const wrap = document.createElement('div');
     wrap.classList.add('cs_editor');
     const intro = document.createElement('p');
-    intro.textContent = 'One snapshot per message per swipe. Pick a snapshot to view its ledger; edit the JSON and save to correct it — your edits are sticky and will not be overwritten by the tracker. Rebuild re-extracts from the picked message forward.';
+    intro.classList.add('cs_intro');
+    intro.textContent = 'One snapshot per message per swipe. Edits are sticky.';
     wrap.appendChild(intro);
+    const keys = sortedSnapshotKeys(st.snapshots);
+    const baseKey = baseSnapshotKey(st.snapshots, messages);
+    // Picker row: Prev / dropdown / Next, so older snapshots are one
+    // click away without opening the dropdown.
+    const pickerRow = document.createElement('div');
+    pickerRow.classList.add('cs_pickerrow');
+    const prevBtn = document.createElement('button');
+    prevBtn.classList.add('menu_button');
+    prevBtn.textContent = '‹ Prev';
     const select = document.createElement('select');
-    select.classList.add('text_pole', 'wide100p');
-    const keys = Object.keys(st.snapshots).sort((a, b) => {
-        const [am, as] = a.split(':').map(Number); const [bm, bs] = b.split(':').map(Number);
-        return am - bm || as - bs;
-    });
+    select.classList.add('text_pole');
     for (const key of keys) {
         const snap = st.snapshots[key];
         const opt = document.createElement('option');
         opt.value = key;
-        const preview = (messages[snap.mesId]?.mes ?? '').replace(/\s+/g, ' ').slice(0, 40);
-        opt.textContent = `Msg ${snap.mesId} · swipe ${snap.swipeId}${snap.editedByUser ? ' · edited by owner' : ''}${snap.failed ? ' · FAILED' : ''}${snap.stale ? ' · stale' : ''} — ${preview}…`;
+        opt.textContent = snapshotLabel(snap, messages[snap.mesId]?.mes ?? '', { isBase: key === baseKey });
         select.appendChild(opt);
     }
     if (!keys.length) {
@@ -333,19 +340,50 @@ async function openNotesEditor() {
         opt.textContent = 'No snapshots yet in this chat';
         select.appendChild(opt);
     }
-    wrap.appendChild(select);
+    const nextBtn = document.createElement('button');
+    nextBtn.classList.add('menu_button');
+    nextBtn.textContent = 'Next ›';
+    pickerRow.append(prevBtn, select, nextBtn);
+    wrap.appendChild(pickerRow);
+    // Status line for the picked snapshot: names the base snapshot in
+    // plain words, and explains a FAILED one instead of letting its
+    // empty fallback ledger read as broken.
+    const status = document.createElement('div');
+    status.classList.add('cs_snap_status');
+    wrap.appendChild(status);
     const area = document.createElement('textarea');
     area.classList.add('text_pole', 'wide100p');
     area.rows = 18;
     const loadSelected = () => {
         const snap = st.snapshots[select.value];
         area.value = snap ? JSON.stringify(snap.state, null, 2) : '';
+        if (!keys.length) {
+            status.textContent = 'No snapshots yet in this chat. A snapshot is created automatically after the first tracked message (with Enabled and Auto-update on above), or press "Update notes now" in the Consistent Story settings to build one for the latest message.';
+        } else if (snap?.failed) {
+            status.textContent = 'Extraction failed for this message, so the ledger below is the empty fallback — not a saved state. "Rebuild from this message" retries it.';
+        } else if (select.value === baseKey) {
+            status.textContent = 'This snapshot is used for the next reply.';
+        } else {
+            status.textContent = '';
+        }
+        status.style.display = status.textContent ? '' : 'none';
+        prevBtn.disabled = !canStepSnapshot(keys, select.value, -1);
+        nextBtn.disabled = !canStepSnapshot(keys, select.value, 1);
     };
+    const step = (dir) => {
+        const next = stepSnapshotKey(keys, select.value, dir);
+        if (next && next !== select.value) { select.value = next; loadSelected(); }
+    };
+    prevBtn.addEventListener('click', () => step(-1));
+    nextBtn.addEventListener('click', () => step(1));
     select.addEventListener('change', loadSelected);
+    // Open on the current base snapshot — the one that will be
+    // injected into the next generation — not the oldest.
+    if (keys.length) select.value = baseKey ?? keys[keys.length - 1];
     loadSelected();
     wrap.appendChild(area);
     const row = document.createElement('div');
-    row.classList.add('flex-container', 'gap10px');
+    row.classList.add('flex-container', 'gap10px', 'cs_actionrow');
     const saveBtn = document.createElement('button');
     saveBtn.classList.add('menu_button');
     saveBtn.textContent = 'Save edit (sticky)';
@@ -376,7 +414,11 @@ async function openNotesEditor() {
     });
     row.append(saveBtn, rebuildBtn);
     wrap.appendChild(row);
-    await callGenericPopup(wrap, POPUP_TYPE.TEXT, '', { okButton: 'Close', wide: true, large: true });
+    // No `large`: that forces a 90%-of-screen popup and strands the
+    // content at the top of a mostly empty shell. Wide only — the
+    // popup sizes to the editor, and the textarea flexes to fill any
+    // extra height (see style.css).
+    await callGenericPopup(wrap, POPUP_TYPE.TEXT, '', { okButton: 'Close', wide: true });
 }
 
 function renderSettings() {
@@ -393,12 +435,14 @@ function renderSettings() {
                 <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
             </div>
             <div class="inline-drawer-content">
-                <label class="checkbox_label"><input type="checkbox" id="cs_enabled" ${s.enabled ? 'checked' : ''}> Enabled</label>
-                <label class="checkbox_label"><input type="checkbox" id="cs_auto" ${s.autoUpdate ? 'checked' : ''}> Auto-update notes after each message (uncheck to pause)</label>
-                <div id="cs_status" class="cs_status"></div>
-                <div class="flex-container gap10px">
-                    <button id="cs_open_editor" class="menu_button">View / edit notes</button>
-                    <button id="cs_extract_last" class="menu_button">Update notes now</button>
+                <div class="cs_body">
+                    <label class="checkbox_label"><input type="checkbox" id="cs_enabled" ${s.enabled ? 'checked' : ''}><span>Enabled</span></label>
+                    <label class="checkbox_label"><input type="checkbox" id="cs_auto" ${s.autoUpdate ? 'checked' : ''}><span>Auto-update notes after each message (uncheck to pause)</span></label>
+                    <div id="cs_status" class="cs_status"></div>
+                    <div class="cs_btnrow">
+                        <button id="cs_open_editor" class="menu_button">View / edit notes</button>
+                        <button id="cs_extract_last" class="menu_button">Update notes now</button>
+                    </div>
                 </div>
             </div>
         </div>`;

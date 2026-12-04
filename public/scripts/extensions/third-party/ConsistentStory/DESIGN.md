@@ -76,6 +76,62 @@ failure mode).
   `chat_metadata`; `CHAT_CHANGED` revalidates and re-injects for the
   newly opened chat.
 
+## v1.1.0 — UI fixes + the extraction failure chain (2026-12-03)
+
+From the owner's rendered-UI review of v1.0.0, all diagnosed against
+the live app before editing:
+
+- **Drawer layout.** Upstream toggles `.inline-drawer-content` with
+  an inline `display:block` and gives it no padding, and upstream
+  `.menu_button` is `width:min-content`. v1.0.0's block therefore sat
+  flush on the block edge (the status line slid under Panel Tweaks'
+  gold inset bar and read as clipped), its label text was not a real
+  flex item (wrap lines lost the hanging indent), and the two action
+  buttons stacked into tall narrow towers. Fix: layout lives on an
+  inner `.cs_body` wrapper (padding, column flex, gap), label text is
+  wrapped in a `<span>` flex item, and the button row forces
+  `flex:1 + width:auto + nowrap`. Verified in the rendered drawer:
+  status inset 8px, buttons 179×28 single-line, 10px below the row.
+- **Snapshot browsing.** The editor now opens on the current base
+  snapshot (the one-behind snapshot `refreshInjection()` will inject
+  next — selection logic shared with `committedSnapshot()` via
+  `baseSnapshotKey()` in the core), labels it "— used for next
+  reply", and adds Prev/Next buttons beside the picker that step one
+  snapshot at a time (disabled at the ends). A picked FAILED snapshot
+  gets a status line explaining the empty fallback ledger and that
+  Rebuild retries it; the no-snapshots state says what creates one.
+  The popup no longer passes `large` (90%-of-screen shell, content
+  stranded at the top); it sizes to the editor and the textarea
+  flexes to fill. The intro is one short line.
+- **Extraction was failing on every message** in the owner's live
+  setup — three stacked causes, each proven from live evidence:
+  1. The local Ollama backend rejects the active preset's
+     `typical_p` sampler ("typical_p is no longer supported"), and
+     `generateRaw` has no per-call override. Fix: strip the rejected
+     keys from this extension's OWN generation params via the
+     `TEXT_COMPLETION_SETTINGS_READY` hook, gated by an in-flight
+     flag so the owner's generations are never touched
+     (`stripUnsupportedSamplers` in the core).
+  2. With that fixed, `generateRaw`'s `jsonSchema` path returned
+     `'{}'` for every call: upstream `extractJsonFromData` only
+     implements chat-completion APIs, so on the text-completion
+     backend the model's output is discarded. Fix: the extension no
+     longer passes `jsonSchema`; the prompt carries the format and
+     its own parser + validator do the work on every backend.
+  3. The model's actual reply was code-fenced JSON with the op name
+     under `"type"` instead of `"op"`. Fix: `parseDeltaResponse`
+     tolerates fences, prose wrapping, bare arrays, and the `type`
+     alias; ops still face full validation in `applyDelta` (the
+     same live reply's two ops with non-verbatim "evidence" were
+     correctly rejected by the evidence gate). The extraction prompt
+     now also states the output object shape explicitly. FAILED
+     snapshots now retry on the next pass instead of sticking
+     forever (previously a same-hash failed snapshot was skipped by
+     every non-force extraction).
+  End-to-end proof after the fixes: a real extraction against the
+  live model committed in ~12s, applying the valid ops (item holder
+  changed) and rejecting the two fabricated-evidence ops.
+
 ## UI placement (owner's panel standard)
 
 - Settings: the standard extension settings block in the extensions
@@ -88,7 +144,9 @@ failure mode).
 
 - `test-story-core.mjs`: node tests for the pure core (delta apply,
   evidence rejection, single-holder invariant, render tiers, hash
-  mismatch scan, swipe re-parenting, truncation with sticky edits).
+  mismatch scan, swipe re-parenting, truncation with sticky edits,
+  picker ordering/base selection/prev-next stepping/labels, sampler
+  strip, extraction-response parsing). 15 passing at v1.1.0.
 - Live checks: server discovery of the extension, restart survival,
   and the state-machine paths exercised against the real event wiring
   are recorded in the registry row's notes.

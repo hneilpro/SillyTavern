@@ -208,6 +208,115 @@ export function firstMismatchIndex(snapshots, messages) {
     return -1;
 }
 
+// ---------- extraction-response parsing ----------
+
+// Parse a model's extraction response into { ops } or null. The
+// schema in DELTA_SCHEMA only reaches the model on chat-completion
+// backends; on the text-completion/Ollama path the model free-forms,
+// and live responses arrive code-fenced, prose-wrapped, as a bare ops
+// array, or with the op name under "type" instead of "op" (all seen
+// in the owner's live logs, 2026-12-03). Tolerate the shapes; the ops
+// themselves still face full validation in applyDelta.
+function normalizeOp(op) {
+    if (op && typeof op === 'object' && typeof op.op !== 'string' && typeof op.type === 'string') {
+        return { ...op, op: op.type };
+    }
+    return op;
+}
+
+export function parseDeltaResponse(raw) {
+    if (typeof raw !== 'string') return null;
+    let text = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '');
+    const candidates = [text];
+    const objStart = text.indexOf('{'); const objEnd = text.lastIndexOf('}');
+    if (objStart !== -1 && objEnd > objStart) candidates.push(text.slice(objStart, objEnd + 1));
+    const arrStart = text.indexOf('['); const arrEnd = text.lastIndexOf(']');
+    if (arrStart !== -1 && arrEnd > arrStart) candidates.push(text.slice(arrStart, arrEnd + 1));
+    for (const candidate of candidates) {
+        try {
+            const parsed = JSON.parse(candidate);
+            const ops = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.ops) ? parsed.ops : null);
+            if (ops) return { ops: ops.map(normalizeOp) };
+        } catch { /* try the next candidate shape */ }
+    }
+    return null;
+}
+
+// ---------- generation-param hygiene ----------
+
+// Sampler keys the local text-completion backend (Ollama) rejects
+// outright — every call carrying one fails with "typical_p is no
+// longer supported". They ride along in the active preset (where
+// typical_p = 1 is a no-op anyway) and generateRaw offers no per-call
+// override, so the extension strips them from its OWN generation
+// params via the TEXT_COMPLETION_SETTINGS_READY hook, only while an
+// extraction call is in flight. Returns the keys actually removed.
+export const UNSUPPORTED_SAMPLERS = ['typical_p', 'typical'];
+
+export function stripUnsupportedSamplers(params) {
+    if (!params || typeof params !== 'object') return [];
+    const removed = [];
+    for (const key of UNSUPPORTED_SAMPLERS) {
+        if (key in params) { delete params[key]; removed.push(key); }
+    }
+    return removed;
+}
+
+// ---------- snapshot browsing (editor UI logic, pure) ----------
+
+function parseSnapshotKey(key) {
+    const [mesId, swipeId] = String(key).split(':').map(Number);
+    return { mesId: mesId || 0, swipeId: swipeId || 0 };
+}
+
+// All snapshot keys in the index, ascending by (mesId, swipeId) —
+// numeric, so message 10 sorts after message 9.
+export function sortedSnapshotKeys(snapshots) {
+    return Object.keys(snapshots ?? {}).sort((a, b) => {
+        const ka = parseSnapshotKey(a); const kb = parseSnapshotKey(b);
+        return ka.mesId - kb.mesId || ka.swipeId - kb.swipeId;
+    });
+}
+
+// The key of the snapshot generation will inject next: the last
+// committed (non-failed) snapshot on the selected-swipe path, scanning
+// from the tail — the same selection committedSnapshot() makes in
+// index.js. Returns null when nothing committed exists yet.
+export function baseSnapshotKey(snapshots, messages) {
+    if (!snapshots || !messages?.length) return null;
+    for (let i = messages.length - 1; i >= 0; i--) {
+        const key = snapshotKey(i, messages[i].swipe_id ?? 0);
+        const snap = snapshots[key];
+        if (snap && !snap.failed) return key;
+    }
+    return null;
+}
+
+// Step one snapshot older (dir -1) or newer (dir +1) along the sorted
+// key list. Clamps at the ends (returns the current key) and returns
+// null for an empty list or an unknown current key.
+export function stepSnapshotKey(keys, currentKey, dir) {
+    if (!keys?.length) return null;
+    const idx = keys.indexOf(currentKey);
+    if (idx === -1) return null;
+    const next = Math.min(keys.length - 1, Math.max(0, idx + (dir < 0 ? -1 : 1)));
+    return keys[next];
+}
+
+export function canStepSnapshot(keys, currentKey, dir) {
+    const stepped = stepSnapshotKey(keys, currentKey, dir);
+    return stepped !== null && stepped !== currentKey;
+}
+
+// Picker label for one snapshot. The base snapshot (the one that will
+// be injected into the next generation) is named in plain words.
+export function snapshotLabel(snap, preview, { isBase = false } = {}) {
+    const flags = `${snap.editedByUser ? ' · edited by owner' : ''}${snap.failed ? ' · FAILED' : ''}${snap.stale ? ' · stale' : ''}`;
+    const base = isBase ? ' — used for next reply' : '';
+    const text = String(preview ?? '').replace(/\s+/g, ' ').slice(0, 40);
+    return `Msg ${snap.mesId} · swipe ${snap.swipeId}${flags}${base} — ${text}…`;
+}
+
 // Truncate helper: return a new index without snapshots at or after
 // mesId on the selected path, and without ANY snapshot of later messages
 // (their variants were derived from the old path). Owner-edited snapshots
