@@ -1,4 +1,4 @@
-# Story Handoff — design note (v1.0.0, 2026-12-03)
+# Story Handoff — design note (v1.1.0, 2026-12-04; v1.0.0 2026-12-03)
 
 Purpose: the owner roleplays locally, then continues in a hosted chat AI
 and wants that AI to draft HIS next reply — written as his persona, in
@@ -45,11 +45,51 @@ chat input: the extension creates its own `sh_wand_container` inside
 `#extensionsMenu` (the built-ins' per-extension container pattern from
 the wandMenu template; third-party extensions create their container
 the same way — AI Chat Helper's approach, with its bounded retry so
-the entries cannot silently go missing). Two entries — **Copy prompt**
-and **Download context file** — call the exact handlers the drawer
-buttons call, so mode, framing, extra request, and include toggles
-apply identically. The container hides while the extension is
-disabled.
+the entry cannot silently go missing). v1.0.0 put two entries there —
+**Copy prompt** and **Download context file**. v1.1.0 (owner's ask,
+2026-12-04) replaces them with ONE entry, **Show Story Handoff**,
+whose label flips to **Hide Story Handoff** while the panel is open.
+
+### The left panel (v1.1.0)
+
+The single wand entry toggles a left-side panel holding the FULL
+controls — the same markup (`controlsHtml()`), the same wiring
+(`wireControls()`), and the same single settings object as the drawer
+block. Every change on either surface writes the settings and mirrors
+into the other via `syncControlsFromSettings()` (the field being
+typed in is never overwritten), so the two surfaces cannot diverge.
+The Copy prompt / Download context file buttons at the panel's bottom
+call the exact handlers the drawer buttons call.
+
+Surface choice, investigated before building: SillyTavern's built-in
+left drawer (`#left-nav-panel`, which hosts the AI Response
+Configuration / Text Completion presets) is a core-managed drawer —
+its open/pin state and its content belong to the app's own
+configuration, it has no per-extension persisted toggle, and opening
+it would bury the handoff controls among core sections instead of
+giving the extension its own panel. The built-in gallery popup is a
+bottom-anchored sheet, which the owner explicitly did not want. So
+the panel is a custom left overlay mirroring Consistent Story's scene
+panel mechanics with the anchor flipped: fixed, top-anchored under
+the top bar (`--topBarBlockSize`), left 8px, max-height stopping
+above the send form (`--bottomFormBlockSize`), standard chrome vars
+(`--SmartThemeBlurTintColor`, `--SmartThemeBorderColor`, blur),
+z-index 3000, shown only by the `.open` class.
+
+Header and closing: the panel header carries the **Story Handoff**
+title and its own X close button (like the gallery's X). Closing via
+the X, closing via the wand toggle, and disabling the extension all
+funnel through the same state (`settings.panelOpen` + `setPanelOpen` /
+`syncWandMenu`), so the wand label, the persisted state, and the
+panel's visibility can never disagree. Behaviour rules, copied from
+the scene panel standard: the panel NEVER opens itself; it toggles
+only when the owner toggles it; open/closed persists across messages
+and reloads exactly as he left it; the wand entry is visible only
+while the extension is enabled — disabling hides the entry AND
+closes an open panel (and clears the persisted open state, so
+re-enabling never resurrects it). The pure state rules
+(`panelToggleLabel`, `wandEntryVisible`, `panelVisible`) live in
+`handoff-core.js` and are pinned by the node tests.
 
 Fit: the block reuses the built-in block markup rhythm exactly
 (inline-drawer chrome, padded inner body like Consistent Story's,
@@ -269,7 +309,7 @@ and, where marked, pinned by a node test:
 - **Persistence.** The only writes are the extension's own settings
   (`extensionSettings.story_handoff`, including the last-export
   record: mode, section names, message/token counts, filename — no
-  story content). It creates, edits, and deletes no characters,
+  story content — and, since v1.1.0, the panel's open/closed flag). It creates, edits, and deletes no characters,
   chats, or other extensions' data; the Consistent Story and
   Summarize reads are read-only.
 - **Repo hygiene.** Test fixtures use invented names only; nothing
@@ -326,3 +366,46 @@ and, where marked, pinned by a node test:
   than in the include-toggle group, and section-header icons sit
   inline after their labels while row icons right-align (the same
   dual rhythm Consistent Story ships).
+
+## Verification (2026-12-04, v1.1.0)
+
+- Node tests: `test-handoff-core.mjs` — all assertions pass,
+  including the new panel/wand state section (`panelToggleLabel`,
+  `wandEntryVisible`, `panelVisible`: label flips, entry only while
+  enabled, panel only while enabled AND left open, null-safe).
+  Existing suites re-run green on the install (Consistent Story
+  47/47, Panel Tweaks 8/8, Ollama Sampler Compat all assertions).
+- Live verification on the owner's install (headless Edge over CDP,
+  fresh profile, server restarted clean on v1.1.0; screenshots
+  viewed): the wand menu carries exactly ONE Story Handoff entry,
+  "Show Story Handoff", below Consistent Story's scene entry — the
+  old Copy prompt / Download context file entries are gone. The
+  entry opens the left panel (360px, top under the top bar, bottom
+  stopping 3px above the send form) with the title + X header and
+  all controls; the label flips to "Hide Story Handoff" and the
+  state persists. The panel and Consistent Story's right-side scene
+  panel were open simultaneously with no overlap. Toggling
+  "Character card" in the panel mirrored instantly in the drawer
+  block (and back). Closing via the X closed the panel, flipped the
+  label back, and persisted closed; reopening and reloading the
+  page restored the panel open. Disabling the extension in the
+  drawer hid the wand entry, closed the open panel, and cleared the
+  persisted open state; re-enabling restored the entry with the
+  panel closed.
+- Exports from the PANEL (throwaway stock-Assistant chat, removed
+  afterwards with its automatic backup, disk-verified): Copy
+  produced the full prompt (built-in template start, mature-theme
+  framing, and the extra request typed into the panel, verbatim) —
+  success toast matched. Download produced
+  `story-context-assistant.md` whose only section was Transcript,
+  exactly the checked includes for that chat (card/persona/lorebook
+  unchecked in the owner's settings; ledger/summary absent for that
+  chat and gracefully omitted); the status line updated identically
+  in the panel and the drawer block. With no chat open, both panel
+  buttons refuse with "Open a chat first.", as before. The owner's
+  settings were restored after the pass (enabled, panel closed,
+  no last-export record, his include choices untouched).
+- One unrelated console error was seen on the very first fresh-
+  profile load (`getBackgrounds` fetch, core code, immediately
+  after the server restart); it did not recur on reload or in the
+  export pass, and no Story Handoff errors appeared anywhere.

@@ -317,6 +317,25 @@ export function buildContextFile(input) {
     return { markdown, sections, messageCount, approxTokens: estimateTokens(markdown) };
 }
 
+// ---------- panel / wand-menu state (pure) ----------
+// One wand entry toggles the left panel; its label names the
+// action it will take, so the state reads at a glance. The entry
+// exists only while the extension is enabled, and the panel is
+// visible only while enabled AND left open. Disabling closes the
+// panel. These rules are pure so the node tests can pin them; the
+// DOM wiring in index.js must go through them.
+export function panelToggleLabel(panelOpen) {
+    return panelOpen ? 'Hide Story Handoff' : 'Show Story Handoff';
+}
+
+export function wandEntryVisible(settings) {
+    return !!settings?.enabled;
+}
+
+export function panelVisible(settings) {
+    return !!settings?.enabled && !!settings?.panelOpen;
+}
+
 // Help tooltips, one per control, in upstream's standard pattern
 // (a fa-circle-info glyph at 50% opacity whose title attribute is
 // the tooltip). Pure data + one tiny renderer, pinned by tests —

@@ -19,6 +19,9 @@ import {
     contextFileName,
     estimateTokens,
     buildContextFile,
+    panelToggleLabel,
+    wandEntryVisible,
+    panelVisible,
     HELP_TEXTS,
     helpIconHtml,
 } from './handoff-core.js';
@@ -338,6 +341,26 @@ const fullInput = {
     }
     // Quotes in a tooltip cannot break out of the title attribute.
     assert.ok(!helpIconHtml('mode').includes('"Write my reply": it drafts'));
+}
+
+// ---------- panel / wand-menu state ----------
+// One wand entry ('Show/Hide Story Handoff') toggles the panel.
+// The entry exists only while the extension is enabled; the panel
+// shows only while enabled AND left open (persisted panelOpen).
+{
+    assert.strictEqual(panelToggleLabel(false), 'Show Story Handoff');
+    assert.strictEqual(panelToggleLabel(true), 'Hide Story Handoff');
+    assert.strictEqual(wandEntryVisible({ enabled: true }), true);
+    assert.strictEqual(wandEntryVisible({ enabled: false }), false);
+    assert.strictEqual(wandEntryVisible({}), false);
+    assert.strictEqual(wandEntryVisible(), false);
+    assert.strictEqual(wandEntryVisible(null), false);
+    assert.strictEqual(panelVisible({ enabled: true, panelOpen: true }), true);
+    assert.strictEqual(panelVisible({ enabled: true, panelOpen: false }), false);
+    assert.strictEqual(panelVisible({ enabled: false, panelOpen: true }), false);
+    assert.strictEqual(panelVisible({ enabled: false, panelOpen: false }), false);
+    assert.strictEqual(panelVisible(), false);
+    assert.strictEqual(panelVisible(null), false);
 }
 
 console.log('test-handoff-core: all assertions passed');

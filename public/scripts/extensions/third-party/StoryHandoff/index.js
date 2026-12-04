@@ -1,8 +1,13 @@
-// Story Handoff v1.0.0 — hands the current roleplay to a hosted
+// Story Handoff v1.1.0 — hands the current roleplay to a hosted
 // chat AI so it can draft HIS next reply, as his persona, in first
 // person.
 //
-// Two artifacts, two buttons in the extensions drawer:
+// v1.1.0: the two wand-menu quick entries are replaced by ONE
+// 'Show/Hide Story Handoff' entry that toggles a left-side panel
+// holding the FULL controls (the same shared settings as the
+// extensions-drawer block — one state, two surfaces).
+//
+// Two artifacts, two buttons (drawer block and panel alike):
 //   - "Copy prompt": the instruction prompt on the clipboard,
 //     ready to paste into the hosted chat.
 //   - "Download context file": one Markdown file to attach there,
@@ -28,6 +33,9 @@ import {
     selectWorldEntries,
     contextFileName,
     buildContextFile,
+    panelToggleLabel,
+    wandEntryVisible,
+    panelVisible,
     helpIconHtml,
 } from './handoff-core.js';
 
@@ -49,6 +57,7 @@ const defaultSettings = {
     includeSummary: true,
     includeTranscript: true,
     promptInFile: false,
+    panelOpen: false,
     lastExport: null,
 };
 
@@ -71,7 +80,7 @@ function settings() {
     for (const key of ['promptTemplate', 'polishTemplate', 'extraRequest']) {
         if (typeof stored[key] !== 'string') stored[key] = defaultSettings[key];
     }
-    for (const key of ['enabled', 'includeCard', 'includePersona', 'includeLorebook', 'includeLedger', 'includeSummary', 'includeTranscript', 'promptInFile', 'includeFraming']) {
+    for (const key of ['enabled', 'includeCard', 'includePersona', 'includeLorebook', 'includeLedger', 'includeSummary', 'includeTranscript', 'promptInFile', 'includeFraming', 'panelOpen']) {
         stored[key] = !!stored[key];
     }
     return stored;
@@ -232,16 +241,14 @@ function downloadFile(fileName, markdown) {
 }
 
 function updateStatusLine() {
-    const el = document.getElementById('sh_status');
-    if (!el) return;
     const last = settings().lastExport;
-    if (!last) {
-        el.textContent = 'No export yet.';
-        return;
+    let text = 'No export yet.';
+    if (last) {
+        const sections = last.sections?.length ? last.sections.join(', ') : 'no sections';
+        const mode = last.modeLabel ? ` (${last.modeLabel})` : '';
+        text = `Last export${mode}: ${last.messages} messages, ~${last.approxTokens} tokens — ${sections}.`;
     }
-    const sections = last.sections?.length ? last.sections.join(', ') : 'no sections';
-    const mode = last.modeLabel ? ` (${last.modeLabel})` : '';
-    el.textContent = `Last export${mode}: ${last.messages} messages, ~${last.approxTokens} tokens — ${sections}.`;
+    for (const el of document.querySelectorAll('.sh_status')) el.textContent = text;
 }
 
 // Textarea values reach settings on 'change' (blur). A button
@@ -250,12 +257,15 @@ function updateStatusLine() {
 // a just-typed extra request.
 function syncDomInputs() {
     const s = settings();
-    const templateEl = document.getElementById('sh_template');
-    if (templateEl) {
-        s[s.mode === 'polish' ? 'polishTemplate' : 'promptTemplate'] = templateEl.value;
+    // Two surfaces (drawer block + panel) render the same controls
+    // and are kept in sync, so reading every copy is safe — they all
+    // hold the same value, and the last one read wins identically.
+    for (const el of document.querySelectorAll('.sh_template')) {
+        s[s.mode === 'polish' ? 'polishTemplate' : 'promptTemplate'] = el.value;
     }
-    const extraEl = document.getElementById('sh_extra');
-    if (extraEl) s.extraRequest = extraEl.value;
+    for (const el of document.querySelectorAll('.sh_extra')) {
+        s.extraRequest = el.value;
+    }
 }
 
 async function onCopyPrompt() {
@@ -319,13 +329,154 @@ async function onDownload() {
     }
 }
 
+// ---------- shared controls (drawer block + left panel) ----------
+// ONE settings object, TWO surfaces: the extensions-drawer block
+// and the left-side panel both render controlsHtml() and both are
+// wired by wireControls(). Every change writes the settings and
+// then mirrors them into the other surface via
+// syncControlsFromSettings(), so the two can never diverge.
+
+const templateKeyFor = (mode) => (mode === 'polish' ? 'polishTemplate' : 'promptTemplate');
+
+function controlsHtml(s) {
+    return `
+        <label class="checkbox_label"><input type="checkbox" class="sh_enabled" ${s.enabled ? 'checked' : ''}><span>Enabled</span>${helpIconHtml('enabled')}</label>
+        <div class="sh_section"><span>Include in the context file</span></div>
+        <label class="checkbox_label"><input type="checkbox" class="sh_inc_card" ${s.includeCard ? 'checked' : ''}><span>Character card</span>${helpIconHtml('includeCard')}</label>
+        <label class="checkbox_label"><input type="checkbox" class="sh_inc_persona" ${s.includePersona ? 'checked' : ''}><span>Persona</span>${helpIconHtml('includePersona')}</label>
+        <label class="checkbox_label"><input type="checkbox" class="sh_inc_lorebook" ${s.includeLorebook ? 'checked' : ''}><span>Lorebook (world info)</span>${helpIconHtml('includeLorebook')}</label>
+        <label class="checkbox_label"><input type="checkbox" class="sh_inc_ledger" ${s.includeLedger ? 'checked' : ''}><span>Consistent Story ledger</span>${helpIconHtml('includeLedger')}</label>
+        <label class="checkbox_label"><input type="checkbox" class="sh_inc_summary" ${s.includeSummary ? 'checked' : ''}><span>Story summary (Summarize)</span>${helpIconHtml('includeSummary')}</label>
+        <label class="checkbox_label"><input type="checkbox" class="sh_inc_transcript" ${s.includeTranscript ? 'checked' : ''}><span>Transcript</span>${helpIconHtml('includeTranscript')}</label>
+        <label class="checkbox_label"><input type="checkbox" class="sh_prompt_in_file" ${s.promptInFile ? 'checked' : ''}><span>Prompt at top of the downloaded file</span>${helpIconHtml('promptInFile')}</label>
+        <div class="sh_numrow">
+            <label><span>Transcript messages</span>${helpIconHtml('transcriptCount')}<input class="sh_count text_pole widthUnset" type="number" min="1" max="10000" value="${s.transcriptCount}"></label>
+        </div>
+        <div class="sh_section"><span>Prompt</span><span class="sh_template_help_slot">${helpIconHtml(s.mode === 'polish' ? 'polishTemplate' : 'promptTemplate')}</span></div>
+        <div class="sh_numrow">
+            <label><span>Mode</span>${helpIconHtml('mode')}<select class="sh_mode text_pole widthUnset">
+                <option value="reply" ${s.mode !== 'polish' ? 'selected' : ''}>Write my reply</option>
+                <option value="polish" ${s.mode === 'polish' ? 'selected' : ''}>Polish my draft</option>
+            </select></label>
+        </div>
+        <textarea class="sh_template text_pole" rows="8" spellcheck="false"></textarea>
+        <label class="checkbox_label"><input type="checkbox" class="sh_framing" ${s.includeFraming ? 'checked' : ''}><span>Include mature-theme framing</span>${helpIconHtml('framing')}</label>
+        <div class="sh_btnrow">
+            <button class="menu_button sh_reset_template">Reset this mode's prompt to default</button>
+        </div>
+        <div class="sh_section"><span>Extra request (optional)</span>${helpIconHtml('extraRequest')}</div>
+        <textarea class="sh_extra text_pole" rows="3" spellcheck="false" placeholder="One-off instruction added to the copied prompt, e.g. a tone or length ask."></textarea>
+        <div class="sh_statusrow">${helpIconHtml('status')}<div class="sh_status"></div></div>
+        <div class="sh_btnrow">
+            <button class="menu_button sh_copy_prompt">Copy prompt</button>
+            <button class="menu_button sh_download">Download context file</button>
+        </div>`;
+}
+
+// Push the settings into every rendered surface. The field the
+// user is actively typing in is never overwritten (its own change
+// handler writes the setting on blur, then this mirrors it).
+function syncControlsFromSettings() {
+    const s = settings();
+    for (const root of document.querySelectorAll('.sh_controls_root')) {
+        const setChecked = (sel, val) => {
+            const el = root.querySelector(sel);
+            if (el) el.checked = !!val;
+        };
+        setChecked('.sh_enabled', s.enabled);
+        setChecked('.sh_inc_card', s.includeCard);
+        setChecked('.sh_inc_persona', s.includePersona);
+        setChecked('.sh_inc_lorebook', s.includeLorebook);
+        setChecked('.sh_inc_ledger', s.includeLedger);
+        setChecked('.sh_inc_summary', s.includeSummary);
+        setChecked('.sh_inc_transcript', s.includeTranscript);
+        setChecked('.sh_prompt_in_file', s.promptInFile);
+        setChecked('.sh_framing', s.includeFraming);
+        const countEl = root.querySelector('.sh_count');
+        if (countEl && document.activeElement !== countEl) countEl.value = s.transcriptCount;
+        const modeEl = root.querySelector('.sh_mode');
+        if (modeEl) modeEl.value = s.mode;
+        const templateEl = root.querySelector('.sh_template');
+        if (templateEl && document.activeElement !== templateEl) {
+            templateEl.value = promptTemplateForMode(s.mode, {
+                replyTemplate: s.promptTemplate,
+                polishTemplate: s.polishTemplate,
+            });
+        }
+        const slot = root.querySelector('.sh_template_help_slot');
+        if (slot) slot.innerHTML = helpIconHtml(s.mode === 'polish' ? 'polishTemplate' : 'promptTemplate');
+        const extraEl = root.querySelector('.sh_extra');
+        if (extraEl && document.activeElement !== extraEl) extraEl.value = s.extraRequest ?? '';
+    }
+    updateStatusLine();
+}
+
+function wireControls(root) {
+    const save = () => getContext().saveSettingsDebounced();
+    const wireCheck = (sel, key) => {
+        root.querySelector(sel).addEventListener('change', (e) => {
+            settings()[key] = e.target.checked;
+            save();
+            syncControlsFromSettings();
+        });
+    };
+    wireCheck('.sh_enabled', 'enabled');
+    root.querySelector('.sh_enabled').addEventListener('change', syncWandMenu);
+    wireCheck('.sh_inc_card', 'includeCard');
+    wireCheck('.sh_inc_persona', 'includePersona');
+    wireCheck('.sh_inc_lorebook', 'includeLorebook');
+    wireCheck('.sh_inc_ledger', 'includeLedger');
+    wireCheck('.sh_inc_summary', 'includeSummary');
+    wireCheck('.sh_inc_transcript', 'includeTranscript');
+    wireCheck('.sh_prompt_in_file', 'promptInFile');
+    wireCheck('.sh_framing', 'includeFraming');
+    const countEl = root.querySelector('.sh_count');
+    countEl.addEventListener('change', () => {
+        const n = Number(countEl.value);
+        settings().transcriptCount = Number.isFinite(n) && n >= 1 ? Math.floor(n) : defaultSettings.transcriptCount;
+        countEl.value = settings().transcriptCount;
+        save();
+        syncControlsFromSettings();
+    });
+    // One textarea serves both modes: it shows the current mode's
+    // template, and switching the mode first saves whatever was
+    // typed for the outgoing mode, then loads the incoming one.
+    const templateEl = root.querySelector('.sh_template');
+    templateEl.addEventListener('change', () => {
+        settings()[templateKeyFor(settings().mode)] = templateEl.value;
+        save();
+        syncControlsFromSettings();
+    });
+    root.querySelector('.sh_mode').addEventListener('change', (e) => {
+        settings()[templateKeyFor(settings().mode)] = templateEl.value;
+        settings().mode = e.target.value === 'polish' ? 'polish' : 'reply';
+        save();
+        syncControlsFromSettings();
+    });
+    root.querySelector('.sh_reset_template').addEventListener('click', () => {
+        const mode = settings().mode;
+        settings()[templateKeyFor(mode)] = mode === 'polish' ? DEFAULT_POLISH_TEMPLATE : DEFAULT_PROMPT_TEMPLATE;
+        save();
+        syncControlsFromSettings();
+        toastr.success('This mode\'s prompt reset to its built-in default.');
+    });
+    const extraEl = root.querySelector('.sh_extra');
+    extraEl.addEventListener('change', () => {
+        settings().extraRequest = extraEl.value;
+        save();
+        syncControlsFromSettings();
+    });
+    root.querySelector('.sh_copy_prompt').addEventListener('click', onCopyPrompt);
+    root.querySelector('.sh_download').addEventListener('click', onDownload);
+}
+
 function renderSettings() {
     const container = document.getElementById('extensions_settings2') || document.getElementById('extensions_settings');
     if (!container || document.getElementById('sh_settings_block')) return;
     const s = settings();
     const block = document.createElement('div');
     block.id = 'sh_settings_block';
-    block.classList.add('sh_settings');
+    block.classList.add('sh_settings', 'sh_controls_root');
     block.innerHTML = `
         <div class="inline-drawer">
             <div class="inline-drawer-toggle inline-drawer-header">
@@ -333,112 +484,71 @@ function renderSettings() {
                 <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
             </div>
             <div class="inline-drawer-content">
-                <div class="sh_body">
-                    <label class="checkbox_label"><input type="checkbox" id="sh_enabled" ${s.enabled ? 'checked' : ''}><span>Enabled</span>${helpIconHtml('enabled')}</label>
-                    <div class="sh_section"><span>Include in the context file</span></div>
-                    <label class="checkbox_label"><input type="checkbox" id="sh_inc_card" ${s.includeCard ? 'checked' : ''}><span>Character card</span>${helpIconHtml('includeCard')}</label>
-                    <label class="checkbox_label"><input type="checkbox" id="sh_inc_persona" ${s.includePersona ? 'checked' : ''}><span>Persona</span>${helpIconHtml('includePersona')}</label>
-                    <label class="checkbox_label"><input type="checkbox" id="sh_inc_lorebook" ${s.includeLorebook ? 'checked' : ''}><span>Lorebook (world info)</span>${helpIconHtml('includeLorebook')}</label>
-                    <label class="checkbox_label"><input type="checkbox" id="sh_inc_ledger" ${s.includeLedger ? 'checked' : ''}><span>Consistent Story ledger</span>${helpIconHtml('includeLedger')}</label>
-                    <label class="checkbox_label"><input type="checkbox" id="sh_inc_summary" ${s.includeSummary ? 'checked' : ''}><span>Story summary (Summarize)</span>${helpIconHtml('includeSummary')}</label>
-                    <label class="checkbox_label"><input type="checkbox" id="sh_inc_transcript" ${s.includeTranscript ? 'checked' : ''}><span>Transcript</span>${helpIconHtml('includeTranscript')}</label>
-                    <label class="checkbox_label"><input type="checkbox" id="sh_prompt_in_file" ${s.promptInFile ? 'checked' : ''}><span>Prompt at top of the downloaded file</span>${helpIconHtml('promptInFile')}</label>
-                    <div class="sh_numrow">
-                        <label><span>Transcript messages</span>${helpIconHtml('transcriptCount')}<input id="sh_count" class="text_pole widthUnset" type="number" min="1" max="10000" value="${s.transcriptCount}"></label>
-                    </div>
-                    <div class="sh_section"><span>Prompt</span><span id="sh_template_help_slot">${helpIconHtml('promptTemplate')}</span></div>
-                    <div class="sh_numrow">
-                        <label><span>Mode</span>${helpIconHtml('mode')}<select id="sh_mode" class="text_pole widthUnset">
-                            <option value="reply" ${s.mode !== 'polish' ? 'selected' : ''}>Write my reply</option>
-                            <option value="polish" ${s.mode === 'polish' ? 'selected' : ''}>Polish my draft</option>
-                        </select></label>
-                    </div>
-                    <textarea id="sh_template" class="text_pole sh_template" rows="8" spellcheck="false"></textarea>
-                    <label class="checkbox_label"><input type="checkbox" id="sh_framing" ${s.includeFraming ? 'checked' : ''}><span>Include mature-theme framing</span>${helpIconHtml('framing')}</label>
-                    <div class="sh_btnrow">
-                        <button id="sh_reset_template" class="menu_button">Reset this mode's prompt to default</button>
-                    </div>
-                    <div class="sh_section"><span>Extra request (optional)</span>${helpIconHtml('extraRequest')}</div>
-                    <textarea id="sh_extra" class="text_pole sh_template" rows="3" spellcheck="false" placeholder="One-off instruction added to the copied prompt, e.g. a tone or length ask."></textarea>
-                    <div class="sh_statusrow">${helpIconHtml('status')}<div id="sh_status" class="sh_status"></div></div>
-                    <div class="sh_btnrow">
-                        <button id="sh_copy_prompt" class="menu_button">Copy prompt</button>
-                        <button id="sh_download" class="menu_button">Download context file</button>
-                    </div>
-                </div>
+                <div class="sh_body">${controlsHtml(s)}</div>
             </div>
         </div>`;
     container.appendChild(block);
-    const save = () => getContext().saveSettingsDebounced();
-    const wireCheck = (id, key) => {
-        block.querySelector(id).addEventListener('change', (e) => { settings()[key] = e.target.checked; save(); });
-    };
-    wireCheck('#sh_enabled', 'enabled');
-    block.querySelector('#sh_enabled').addEventListener('change', updateWandVisibility);
-    wireCheck('#sh_inc_card', 'includeCard');
-    wireCheck('#sh_inc_persona', 'includePersona');
-    wireCheck('#sh_inc_lorebook', 'includeLorebook');
-    wireCheck('#sh_inc_ledger', 'includeLedger');
-    wireCheck('#sh_inc_summary', 'includeSummary');
-    wireCheck('#sh_inc_transcript', 'includeTranscript');
-    wireCheck('#sh_prompt_in_file', 'promptInFile');
-    wireCheck('#sh_framing', 'includeFraming');
-    const countEl = block.querySelector('#sh_count');
-    countEl.addEventListener('change', () => {
-        const n = Number(countEl.value);
-        settings().transcriptCount = Number.isFinite(n) && n >= 1 ? Math.floor(n) : defaultSettings.transcriptCount;
-        countEl.value = settings().transcriptCount;
-        save();
-    });
-    // One textarea serves both modes: it shows the current mode's
-    // template, and switching the mode first saves whatever was
-    // typed for the outgoing mode, then loads the incoming one.
-    const templateEl = block.querySelector('#sh_template');
-    const templateKeyFor = (mode) => (mode === 'polish' ? 'polishTemplate' : 'promptTemplate');
-    const loadTemplate = () => {
-        const st = settings();
-        templateEl.value = promptTemplateForMode(st.mode, {
-            replyTemplate: st.promptTemplate,
-            polishTemplate: st.polishTemplate,
-        });
-        const slot = block.querySelector('#sh_template_help_slot');
-        if (slot) slot.innerHTML = helpIconHtml(st.mode === 'polish' ? 'polishTemplate' : 'promptTemplate');
-    };
-    loadTemplate();
-    templateEl.addEventListener('change', () => {
-        settings()[templateKeyFor(settings().mode)] = templateEl.value;
-        save();
-    });
-    block.querySelector('#sh_mode').addEventListener('change', (e) => {
-        settings()[templateKeyFor(settings().mode)] = templateEl.value;
-        settings().mode = e.target.value === 'polish' ? 'polish' : 'reply';
-        save();
-        loadTemplate();
-    });
-    block.querySelector('#sh_reset_template').addEventListener('click', () => {
-        const mode = settings().mode;
-        settings()[templateKeyFor(mode)] = mode === 'polish' ? DEFAULT_POLISH_TEMPLATE : DEFAULT_PROMPT_TEMPLATE;
-        loadTemplate();
-        save();
-        toastr.success('This mode\'s prompt reset to its built-in default.');
-    });
-    const extraEl = block.querySelector('#sh_extra');
-    extraEl.value = s.extraRequest ?? '';
-    extraEl.addEventListener('change', () => { settings().extraRequest = extraEl.value; save(); });
-    block.querySelector('#sh_copy_prompt').addEventListener('click', onCopyPrompt);
-    block.querySelector('#sh_download').addEventListener('click', onDownload);
-    updateStatusLine();
+    wireControls(block);
+    syncControlsFromSettings();
 }
 
-// ---------- wand menu (quick access) ----------
+// ---------- left panel ----------
+// A custom left overlay mirroring Consistent Story's scene panel
+// (right side): the built-in left drawer (#left-nav-panel) is a
+// core-managed surface whose open/pin state and content belong to
+// the app's own AI-response configuration — it cannot host a
+// dedicated panel with its own persisted toggle state, and opening
+// it would bury these controls among core sections. The gallery
+// popup is a bottom sheet, which the owner explicitly did not
+// want. So: fixed left overlay, standard chrome vars, top-anchored
+// under the top bar, stopping above the send form, header with the
+// extension title and its own X close button.
+function buildPanel() {
+    if (document.getElementById('sh_panel')) return;
+    const s = settings();
+    const panel = document.createElement('div');
+    panel.id = 'sh_panel';
+    panel.classList.add('sh_panel', 'sh_settings', 'sh_controls_root');
+    panel.innerHTML = `
+        <div class="sh_panel_head">
+            <b>Story Handoff</b>
+            <button class="menu_button sh_panel_close" title="Close Story Handoff panel"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div class="sh_body">${controlsHtml(s)}</div>`;
+    document.body.appendChild(panel);
+    wireControls(panel);
+    panel.querySelector('.sh_panel_close').addEventListener('click', () => setPanelOpen(false));
+    // The panel NEVER opens itself (owner requirement, same rule
+    // as the scene panel): it appears only when he toggles it, and
+    // its open/closed state persists in the settings across
+    // messages and reloads — left open, it is restored open here;
+    // left closed, it stays closed. It is never restored while the
+    // extension is disabled (syncWandMenu closes it in that case).
+    if (panelVisible(s)) panel.classList.add('open');
+    syncControlsFromSettings();
+}
+
+function setPanelOpen(open) {
+    const s = settings();
+    const target = !!open && s.enabled;
+    s.panelOpen = target;
+    getContext().saveSettingsDebounced();
+    const panel = document.getElementById('sh_panel');
+    if (panel) panel.classList.toggle('open', target);
+    if (target) syncControlsFromSettings();
+    syncWandMenu();
+}
+
+// ---------- wand menu (single toggle entry) ----------
 // The standard extensions-menu mechanism: built-ins each own a
 // <name>_wand_container inside #extensionsMenu (see the wandMenu
 // template); third-party extensions create their own container the
 // same way (AI Chat Helper's pattern, including its bounded retry —
 // a single append attempt can silently miss if the menu is not in
-// the DOM yet). Both entries call the same handlers as the drawer
-// buttons, so the current settings (mode, framing, extra request,
-// include toggles) are honoured identically from either place.
+// the DOM yet). ONE entry only: it toggles the left panel, and its
+// label flips between 'Show Story Handoff' and 'Hide Story
+// Handoff'. The entry exists (visible) only while the extension is
+// enabled; disabling hides it and closes an open panel.
 function renderWandMenu(attempt = 0) {
     if (document.getElementById('sh_wand_container')) return;
     const menu = document.getElementById('extensionsMenu');
@@ -450,27 +560,33 @@ function renderWandMenu(attempt = 0) {
     container.id = 'sh_wand_container';
     container.classList.add('extension_container');
     container.innerHTML = `
-        <div id="sh_wand_copy" class="list-group-item flex-container flexGap5 alignItemsCenter" style="cursor:pointer">
-            <div class="fa-solid fa-copy extensionsMenuExtensionButton"></div>
-            <span>Copy prompt</span>
-        </div>
-        <div id="sh_wand_download" class="list-group-item flex-container flexGap5 alignItemsCenter" style="cursor:pointer">
-            <div class="fa-solid fa-download extensionsMenuExtensionButton"></div>
-            <span>Download context file</span>
+        <div id="sh_wand_toggle" class="list-group-item flex-container flexGap5 alignItemsCenter" style="cursor:pointer">
+            <div class="fa-solid fa-file-export extensionsMenuExtensionButton"></div>
+            <span class="sh_wand_label">Show Story Handoff</span>
         </div>`;
     menu.appendChild(container);
-    container.querySelector('#sh_wand_copy').addEventListener('click', onCopyPrompt);
-    container.querySelector('#sh_wand_download').addEventListener('click', onDownload);
-    updateWandVisibility();
+    container.querySelector('#sh_wand_toggle').addEventListener('click', () => setPanelOpen(!settings().panelOpen));
+    syncWandMenu();
 }
 
-function updateWandVisibility() {
+function syncWandMenu() {
+    const s = settings();
     const container = document.getElementById('sh_wand_container');
-    if (container) container.style.display = settings().enabled ? '' : 'none';
+    if (container) container.style.display = wandEntryVisible(s) ? '' : 'none';
+    // Disabling the extension closes an open panel and clears the
+    // persisted state, so re-enabling never resurrects it.
+    if (!wandEntryVisible(s) && s.panelOpen) {
+        s.panelOpen = false;
+        getContext().saveSettingsDebounced();
+        document.getElementById('sh_panel')?.classList.remove('open');
+    }
+    const label = document.querySelector('#sh_wand_toggle .sh_wand_label');
+    if (label) label.textContent = panelToggleLabel(s.panelOpen);
 }
 
 export function init() {
     renderSettings();
+    buildPanel();
     renderWandMenu();
-    console.log(LOG, 'active: copy-prompt + stable-name context download for hosted-AI handoff');
+    console.log(LOG, 'active: left panel + copy-prompt + stable-name context download for hosted-AI handoff');
 }

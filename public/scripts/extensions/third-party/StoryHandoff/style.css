@@ -116,3 +116,55 @@
     margin: 0;
     white-space: nowrap;
 }
+
+/* ---------- left panel (v1.1.0) ---------- */
+/* Mirrors Consistent Story's scene panel (.cs_scene_panel, right
+   side) with the anchor flipped to the left: fixed, top-anchored
+   under the top bar, max-height stops above the send form,
+   standard chrome vars, display toggled by the .open class only. */
+
+.sh_panel {
+    position: fixed;
+    top: calc(var(--topBarBlockSize) + 8px);
+    left: 8px;
+    width: min(360px, calc(100vw - 16px));
+    max-height: calc(100vh - var(--topBarBlockSize) - var(--bottomFormBlockSize) - 16px);
+    max-height: calc(100dvh - var(--topBarBlockSize) - var(--bottomFormBlockSize) - 16px);
+    overflow-y: auto;
+    background-color: var(--SmartThemeBlurTintColor);
+    color: var(--SmartThemeBodyColor);
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 10px;
+    backdrop-filter: blur(var(--SmartThemeBlurStrength));
+    -webkit-backdrop-filter: blur(var(--SmartThemeBlurStrength));
+    padding: 10px;
+    z-index: 3000;
+    display: none;
+    text-align: left;
+}
+
+.sh_panel.open {
+    display: block;
+}
+
+.sh_panel .sh_panel_head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+
+.sh_panel .sh_panel_close {
+    width: auto;
+    margin: 0;
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+
+.sh_panel .sh_body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 2px 2px 4px;
+}
