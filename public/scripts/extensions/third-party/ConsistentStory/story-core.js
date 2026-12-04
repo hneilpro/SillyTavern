@@ -544,6 +544,15 @@ export function renderState(state, { hotCap = 2000, coldCap = 1200, sceneLine = 
     const hotLines = [];
     const s = state.scene || {};
     hotLines.push(`Scene: ${s.location || 'unknown'}${s.time ? `, ${s.time}` : ''}${s.present?.length ? ` — present: ${s.present.join(', ')}` : ''}`);
+    // Resolved threads are COMPLETED one-time events (v1.6.1): they
+    // render right under the scene line, ahead of characters and open
+    // threads, as an explicit do-not-replay instruction. The live
+    // failure this fixes: a guard let the characters into a venue,
+    // extraction never resolved the "being denied access" thread, and
+    // the next reply replayed the entry as if it had not happened.
+    for (const t of (state.threads || []).filter(t => t.status === 'resolved')) {
+        hotLines.push(`Completed: ${t.text} — done; do not replay it, and do not return anyone to how things were before it`);
+    }
     for (const [name, c] of Object.entries(state.characters || {})) {
         const bits = [];
         if (c.location) bits.push(locationPhrase(c.location));

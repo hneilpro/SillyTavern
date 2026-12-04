@@ -635,6 +635,68 @@ logic or snapshot change:
   button. Snapshot meta moved to a muted footer under a hairline,
   worded "Snapshot · msg N · swipe M".
 
+## v1.6.1 — location transitions + completed events (2026-12-04)
+
+Live failure (owner's Hana chat): the guard let Hana and Lock into the
+venue in message 3, but extraction re-asserted the old scene
+("outside… backstage door looms") and never resolved the open
+"being denied access" thread or recorded the completed entry. Every
+later snapshot therefore injected *outside, guard present, entry
+denied* as authoritative state, and the next reply replayed the entry
+— Hana hurried to the backstage door and got waved through a second
+time before finally landing in the hallway. Root cause was the
+extraction miss, faithfully amplified by injection (not truncation,
+not the model ignoring a correct ledger).
+
+Fix, three parts:
+
+- Extraction rules (index.js, core rules, always on): location
+  transitions are the highest-priority delta — set_scene carries the
+  location where the action ENDS and the full updated present list
+  (people left behind drop out); completed one-time events (entry
+  granted, blocker passed) must be closed in the same delta with
+  resolve_thread + an add_fact stating the completed outcome, and a
+  stale ledger the message has overtaken must be repaired in that
+  same delta.
+- Injection (story-core renderState): resolved threads now render in
+  the hot tier, directly under the scene line, as
+  "Completed: … — done; do not replay it…". The injection header also
+  states the ledger is where everyone is NOW and completed events
+  must not be replayed.
+- Regression test replays outside → guard → inside through
+  applyDelta + renderState and asserts inside location, guard gone
+  from present, the denied-access thread rendered Completed (never
+  Open), and the completed-entry fact in the cold tier.
+
+The owner's live chat snapshot for the final message was corrected
+through the same sticky owner-edit mechanism the snapshot editor uses
+(state attached, editedByUser): guard removed from present, the
+denied-access thread resolved, and a completed-entry fact added. Chat
+messages themselves were not touched.
+
+Delete / edit / regenerate handling (owner's follow-up question,
+verified in this pass): MESSAGE_DELETED and MESSAGE_EDITED already
+ran the chain scan — a deleted tail message's snapshot is pruned
+(pruneBeyondLength), a hash mismatch truncates every snapshot from
+the first changed message and rebuilds forward, and stale
+owner-edited snapshots are kept for the editor but never chosen as
+an injection base (baseSnapshotKey skips stale/failed). One real gap
+was found and fixed: GENERATION_STARTED re-asserted the injection
+without re-validating, so an edit/delete whose event fired while the
+extension was not listening (reload, disabled, another tab) could
+have let a stale snapshot ship as authoritative. The generation-start
+hook now runs validateChainAndRepair() first; on divergence the
+injection falls back to the last unaffected snapshot while the
+rebuild queues behind the running generation (B16 gate) — the new
+reply's extraction then commits on the rebuilt base, and swipes of
+it snapshot independently as before. A core-level regression test
+replays the owner's exact sequence (delete the scene-changing
+reply → edit the preceding user message → regenerate) and asserts
+the deleted change and the old edit's facts are both gone and the
+rebuilt chain is consistent. System messages remain extraction
+barriers (no snapshot, no ledger reset) — checked in
+planExtractionBatches.
+
 ## Testing
 
 - `test-story-core.mjs`: node tests for the pure core (delta apply,

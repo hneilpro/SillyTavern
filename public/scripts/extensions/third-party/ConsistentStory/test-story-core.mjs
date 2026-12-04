@@ -822,4 +822,104 @@ ok('set_outfit: a hedge instead of an outfit is dropped, a real outfit applies',
     assert.equal(verbed.state.characters.Mara.outfit, 'a silver ring');
 });
 
+ok('regression v1.6.1: outside → guard lets them through → inside; completed entry renders as do-not-replay', () => {
+    // The live Hana failure, replayed at ledger level: the characters
+    // start outside arguing with a guard, the guard lets them through,
+    // and the next state must say INSIDE, with the guard left behind
+    // and the blocked-entry thread closed — not still open.
+    const outside = 'Hana is standing outside the venue in the rain, arguing with a security guard near the backstage door.';
+    const through = 'The guard steps aside and unclips the velvet rope, gesturing Hana through. She hurries past the guard and through the backstage door into the hallway inside.';
+    let state = applyDelta(emptyState(), [
+        { op: 'set_scene', location: 'outside the venue, near the backstage door', present: ['Hana', 'security guard', 'Lock'], evidence: 'standing outside the venue in the rain, arguing with a security guard near the backstage door' },
+        { op: 'add_thread', text: 'Hana is being denied access despite having proper credentials', evidence: 'arguing with a security guard near the backstage door' },
+    ], outside, 0).state;
+    const before = renderState(state, { sceneLine: true }).hot;
+    assert.match(before, /Scene: outside the venue/);
+    assert.match(before, /Open thread: Hana is being denied access/);
+    state = applyDelta(state, [
+        { op: 'set_scene', location: 'inside the venue, hallway', present: ['Hana', 'Lock'], evidence: 'through the backstage door into the hallway inside' },
+        { op: 'move', entity: 'Hana', to: 'inside the venue, hallway', evidence: 'She hurries past the guard and through the backstage door' },
+        { op: 'resolve_thread', text: 'Hana is being denied access despite having proper credentials', evidence: 'The guard steps aside and unclips the velvet rope, gesturing Hana through' },
+        { op: 'add_fact', text: 'Hana and Lock are inside the venue; Hana was let past the security guard — entry is finished', evidence: 'gesturing Hana through' },
+    ], through, 1).state;
+    assert.equal(state.scene.location, 'inside the venue, hallway');
+    assert.ok(!state.scene.present.includes('security guard'), 'guard must be left behind in present');
+    const { hot, cold } = renderState(state, { sceneLine: true });
+    assert.match(hot, /Scene: inside the venue, hallway/);
+    assert.ok(!/present:.*security guard/.test(hot), `guard still present in hot tier:\n${hot}`);
+    assert.ok(!hot.includes('Open thread: Hana is being denied access'), 'resolved thread must not render as open');
+    assert.match(hot, /Completed: Hana is being denied access.*do not replay/);
+    assert.match(cold, /entry is finished/);
+});
+
+ok('regression v1.6.1: delete a scene-changing reply + edit the user message before it + regenerate', () => {
+    // The owner's exact sequence: Hana's reply (which moved the scene
+    // inside) is deleted, Lock's preceding message is edited, then a
+    // new reply is generated. The deleted reply's ledger changes must
+    // vanish, the edited message's OLD facts must vanish, the base
+    // chosen for the new generation must be the last unaffected
+    // snapshot, and the new reply builds on the rebuilt base.
+    const m0 = 'Hana stands outside the venue in the rain, arguing with a security guard.';
+    const m1old = 'Lock says the green room is stocked with blue towels.';
+    const m1new = 'Lock says forget the towels, just get inside before soundcheck.';
+    const m2 = 'Hana hurries through the backstage door into the hallway inside the venue.';
+    const snap = (mesId, text, parent, delta, base) => {
+        const { state } = applyDelta(base, delta, text, mesId);
+        return { v: SNAPSHOT_VERSION, mesId, swipeId: 0, hash: hashText(text), parent, delta, state, failed: false, editedByUser: false, depth: mesId };
+    };
+    let snaps = {};
+    const s0 = snap(0, m0, null, [
+        { op: 'set_scene', location: 'outside the venue', present: ['Hana', 'security guard', 'Lock'], evidence: 'outside the venue in the rain, arguing with a security guard' },
+    ], emptyState());
+    snaps['0:0'] = s0;
+    const s1 = snap(1, m1old, '0:0', [
+        { op: 'add_fact', text: 'The green room is stocked with blue towels', evidence: 'the green room is stocked with blue towels' },
+    ], s0.state);
+    snaps['1:0'] = s1;
+    const s2 = snap(2, m2, '1:0', [
+        { op: 'set_scene', location: 'inside the venue, hallway', present: ['Hana', 'Lock'], evidence: 'through the backstage door into the hallway inside the venue' },
+    ], s1.state);
+    snaps['2:0'] = s2;
+    assert.equal(reconstructState(snaps, '2:0').scene.location, 'inside the venue, hallway');
+
+    // 1) Delete Hana's reply: its snapshot and its scene change go.
+    let messages = [{ mes: m0, swipe_id: 0 }, { mes: m1old, swipe_id: 0 }];
+    snaps = pruneBeyondLength(snaps, messages.length);
+    assert.equal(snaps['2:0'], undefined);
+    assert.equal(baseSnapshotKey(snaps, messages), '1:0');
+
+    // 2) Edit Lock's message: hash scan spots it, everything from
+    // there on is truncated, the base falls back to the unaffected
+    // snapshot BEFORE the edited message — old Lock facts are gone.
+    messages = [{ mes: m0, swipe_id: 0 }, { mes: m1new, swipe_id: 0 }];
+    assert.equal(firstMismatchIndex(snaps, messages), 1);
+    snaps = truncateFrom(snaps, 1);
+    assert.equal(snaps['1:0'], undefined);
+    assert.equal(baseSnapshotKey(snaps, messages), '0:0');
+    const baseState = reconstructState(snaps, '0:0');
+    assert.equal(baseState.scene.location, 'outside the venue');
+    assert.ok(!baseState.facts.some(f => f.text.includes('blue towels')), 'fact from the OLD edit must be gone');
+
+    // 2b) A stale owner-edited snapshot kept by truncateFrom is never
+    // chosen as the injection base.
+    const staleSnaps = { '0:0': snaps['0:0'], '1:0': { ...s1, editedByUser: true, stale: true } };
+    assert.equal(baseSnapshotKey(staleSnaps, messages), '0:0');
+
+    // 3) Rebuild from the edited text, then the new reply commits on
+    // top: new facts come from the NEW text only.
+    const s1b = snap(1, m1new, '0:0', [
+        { op: 'add_fact', text: 'Lock wants Hana inside before soundcheck', evidence: 'just get inside before soundcheck' },
+    ], baseState);
+    snaps['1:0'] = s1b;
+    const s2b = snap(2, m2, '1:0', [
+        { op: 'set_scene', location: 'inside the venue, hallway', present: ['Hana', 'Lock'], evidence: 'through the backstage door into the hallway inside the venue' },
+    ], s1b.state);
+    snaps['2:0'] = s2b;
+    const finalState = reconstructState(snaps, '2:0');
+    assert.equal(finalState.scene.location, 'inside the venue, hallway');
+    assert.ok(finalState.facts.some(f => f.text.includes('inside before soundcheck')));
+    assert.ok(!finalState.facts.some(f => f.text.includes('blue towels')));
+    assert.equal(firstMismatchIndex(snaps, [...messages, { mes: m2, swipe_id: 0 }]), -1);
+});
+
 console.log(`\n${passed} tests passed`);
