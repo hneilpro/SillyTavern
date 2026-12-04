@@ -607,6 +607,34 @@ events, so the design targets unbounded story length:
   menu or the drawer block, never self-opening, its state
   persisted. See the v1.5.0 section.
 
+## v1.6.0 — scene panel presentation pass (2026-12-04)
+
+Owner's call after seeing the panel live on the Hana chat: "doesn't
+look right" — a harsh-review pass on the rendered panel (live CDP
+screenshots, before/after) found: everything read bold so nothing
+stood out; no grouping between location, people and props; bare
+bold names ("security guard", "you (Lock)") for characters with no
+recorded details; the character line a semicolon run-on; a crammed
+header with two bordered buttons; snapshot metadata ("Msg 2 ·
+swipe 0") given content-level prominence; dead space with no
+visual closure.
+
+Presentation only — same data, same ledger strings verbatim, no
+logic or snapshot change:
+
+- Panel restructured into labelled sections (SCENE / CHARACTERS /
+  IN THE SCENE): small muted uppercase labels, consistent spacing.
+- Bold reserved for the title and character names; body text is
+  normal weight (explicit `font-weight: 400`), location normal,
+  time a muted sub-line.
+- Each character is a block: name line, then labelled detail rows
+  (Wearing / Where / Holding) with a muted fixed-width label column
+  and hanging indent; a character with no details gets a muted
+  "present — no details recorded" row instead of a bare bold name.
+- Header: "Edit notes" smaller/quieter; close is a borderless icon
+  button. Snapshot meta moved to a muted footer under a hairline,
+  worded "Snapshot · msg N · swipe M".
+
 ## Testing
 
 - `test-story-core.mjs`: node tests for the pure core (delta apply,

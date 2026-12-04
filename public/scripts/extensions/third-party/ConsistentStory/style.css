@@ -174,46 +174,126 @@
     justify-content: space-between;
     align-items: center;
     gap: 8px;
-    margin-bottom: 4px;
+    margin-bottom: 2px;
+}
+
+.cs_scene_panel .cs_panel_head b {
+    font-size: 1.05em;
 }
 
 .cs_scene_panel .cs_panel_btns {
     display: flex;
     gap: 6px;
     flex: 0 0 auto;
+    align-items: center;
 }
 
 .cs_scene_panel .cs_panel_btns .menu_button {
     width: auto;
     margin: 0;
     white-space: nowrap;
+    font-size: 0.85em;
+    padding: 2px 8px;
 }
 
+/* Close is a quiet icon button, not a second bordered action. */
+.cs_scene_panel .cs_panel_close {
+    background: none;
+    border: none;
+    color: inherit;
+    opacity: 0.75;
+    cursor: pointer;
+    padding: 4px 6px;
+    font-size: 1em;
+    line-height: 1;
+}
+
+.cs_scene_panel .cs_panel_close:hover {
+    opacity: 1;
+}
+
+/* Snapshot provenance is a footer, under a hairline — not content. */
 .cs_scene_panel .cs_panel_meta {
-    opacity: 0.9;
-    font-size: 0.85em;
-    margin-bottom: 6px;
+    opacity: 0.6;
+    font-size: 0.78em;
+    margin-top: 10px;
+    padding-top: 6px;
+    border-top: 1px solid var(--SmartThemeBorderColor);
 }
 
 .cs_scene_panel .cs_panel_meta:empty {
     display: none;
 }
 
+/* Body copy is normal weight: bold is reserved for the title and
+   character names, so the hierarchy reads at a glance. */
 .cs_scene_panel .cs_panel_body {
-    line-height: 1.35;
+    line-height: 1.45;
+    font-weight: 400;
 }
 
-.cs_scene_panel .cs_panel_loc {
-    font-weight: bold;
+.cs_scene_panel .cs_panel_section {
+    margin-top: 10px;
+}
+
+.cs_scene_panel .cs_panel_section:first-child {
+    margin-top: 6px;
+}
+
+.cs_scene_panel .cs_panel_label {
+    font-size: 0.72em;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    opacity: 0.55;
     margin-bottom: 4px;
 }
 
+.cs_scene_panel .cs_panel_loc {
+    font-weight: 400;
+}
+
+.cs_scene_panel .cs_panel_time {
+    opacity: 0.75;
+    font-size: 0.9em;
+}
+
 .cs_scene_panel .cs_panel_char {
-    margin: 5px 0;
+    margin: 0 0 8px;
+}
+
+.cs_scene_panel .cs_panel_char:last-child {
+    margin-bottom: 0;
+}
+
+.cs_scene_panel .cs_panel_name {
+    font-weight: 700;
+}
+
+/* Labelled detail rows with a hanging indent: the label column is
+   fixed-width and muted, the value wraps under itself, never under
+   the label. */
+.cs_scene_panel .cs_panel_detail {
+    display: flex;
+    gap: 6px;
+    margin-top: 1px;
+}
+
+.cs_scene_panel .cs_panel_dlabel {
+    flex: 0 0 52px;
+    opacity: 0.55;
+    font-size: 0.85em;
+    padding-top: 0.15em;
+}
+
+.cs_scene_panel .cs_panel_none {
+    opacity: 0.6;
+    font-size: 0.9em;
+    font-style: italic;
 }
 
 .cs_scene_panel .cs_panel_items {
-    margin-top: 6px;
+    font-weight: 400;
 }
 
 /* ---------- notes editor popup ---------- */

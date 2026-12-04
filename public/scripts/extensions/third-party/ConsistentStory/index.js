@@ -984,34 +984,82 @@ function refreshScenePanel() {
     }
     const [mesId, swipeId] = found.key.split(':');
     const lag = panelLag(found.key);
-    meta.textContent = `Msg ${mesId} · swipe ${swipeId}${lag.behind ? (lag.failed ? ' · last extraction failed — showing earlier state' : ' · catching up — showing earlier state') : ''}`;
+    meta.textContent = `Snapshot · msg ${mesId} · swipe ${swipeId}${lag.behind ? (lag.failed ? ' · last extraction failed — showing earlier state' : ' · catching up — showing earlier state') : ''}`;
     const view = panelSceneView(found.state);
     if (!view) { line('Nothing recorded for the current scene yet.'); return; }
+    // Presentation (v1.6.0): labelled sections, bold reserved for
+    // names, one labelled row per character detail. Same data as
+    // before — every string below is a ledger string verbatim; only
+    // the grouping and chrome changed.
+    const section = (label) => {
+        const sec = document.createElement('div');
+        sec.classList.add('cs_panel_section');
+        const lab = document.createElement('div');
+        lab.classList.add('cs_panel_label');
+        lab.textContent = label;
+        sec.appendChild(lab);
+        body.appendChild(sec);
+        return sec;
+    };
+    const detailRow = (parent, label, text) => {
+        const r = document.createElement('div');
+        r.classList.add('cs_panel_detail');
+        const l = document.createElement('span');
+        l.classList.add('cs_panel_dlabel');
+        l.textContent = label;
+        const v = document.createElement('span');
+        v.textContent = text;
+        r.append(l, v);
+        parent.appendChild(r);
+    };
     if (view.location || view.time) {
-        line(`${view.location || 'Somewhere'}${view.time ? ` · ${view.time}` : ''}`, 'cs_panel_loc');
-    }
-    for (const c of view.characters) {
-        const row = document.createElement('div');
-        row.classList.add('cs_panel_char');
-        const nameEl = document.createElement('b');
-        nameEl.textContent = c.name;
-        row.appendChild(nameEl);
-        const bits = [];
-        if (c.outfit) bits.push(`wearing ${c.outfit}`);
-        if (c.elsewhere) bits.push(locationPhrase(c.location));
-        if (c.holding.length) bits.push(`holding ${c.holding.join(', ')}`);
-        if (bits.length) {
-            const span = document.createElement('span');
-            span.textContent = ` — ${bits.join('; ')}`;
-            row.appendChild(span);
+        const sec = section('Scene');
+        if (view.location) {
+            const loc = document.createElement('div');
+            loc.classList.add('cs_panel_loc');
+            loc.textContent = view.location;
+            sec.appendChild(loc);
         }
-        body.appendChild(row);
+        if (view.time) {
+            const t = document.createElement('div');
+            t.classList.add('cs_panel_time');
+            t.textContent = view.time;
+            sec.appendChild(t);
+        }
+    }
+    if (view.characters.length) {
+        const sec = section('Characters');
+        for (const c of view.characters) {
+            const row = document.createElement('div');
+            row.classList.add('cs_panel_char');
+            const nameEl = document.createElement('div');
+            nameEl.classList.add('cs_panel_name');
+            nameEl.textContent = c.name;
+            row.appendChild(nameEl);
+            let details = 0;
+            if (c.outfit) { detailRow(row, 'Wearing', c.outfit); details++; }
+            if (c.elsewhere) { detailRow(row, 'Where', locationPhrase(c.location)); details++; }
+            if (c.holding.length) { detailRow(row, 'Holding', c.holding.join(', ')); details++; }
+            if (!details) {
+                const none = document.createElement('div');
+                none.classList.add('cs_panel_detail', 'cs_panel_none');
+                none.textContent = 'present — no details recorded';
+                row.appendChild(none);
+            }
+            sec.appendChild(row);
+        }
     }
     const sceneBits = [...view.objects];
     for (const item of view.looseItems) {
         sceneBits.push(item.location && item.location !== view.location ? `${item.name} (${locationPhrase(item.location)})` : item.name);
     }
-    if (sceneBits.length) line(`In the scene: ${sceneBits.join(', ')}`, 'cs_panel_items');
+    if (sceneBits.length) {
+        const sec = section('In the scene');
+        const items = document.createElement('div');
+        items.classList.add('cs_panel_items');
+        items.textContent = sceneBits.join(', ');
+        sec.appendChild(items);
+    }
     if (!view.characters.length && !sceneBits.length && !view.location) {
         line('Nothing recorded for the current scene yet.');
     }
@@ -1047,11 +1095,11 @@ function buildScenePanel() {
             <b>Scene right now</b>
             <span class="cs_panel_btns">
                 <button class="menu_button cs_panel_edit">Edit notes</button>
-                <button class="menu_button cs_panel_close" title="Close scene panel"><i class="fa-solid fa-xmark"></i></button>
+                <button class="cs_panel_close" title="Close scene panel"><i class="fa-solid fa-xmark"></i></button>
             </span>
         </div>
-        <div class="cs_panel_meta"></div>
-        <div class="cs_panel_body"></div>`;
+        <div class="cs_panel_body"></div>
+        <div class="cs_panel_meta"></div>`;
     document.body.appendChild(panel);
     panel.querySelector('.cs_panel_close').addEventListener('click', () => setScenePanelOpen(false));
     panel.querySelector('.cs_panel_edit').addEventListener('click', () => openNotesEditor());
