@@ -22,8 +22,10 @@ failure mode).
   the snapshot is marked `failed` and the previous state stays current
   — visible in the UI, never silent.
 - **Per-swipe snapshots.** One snapshot per (message index, swipe id):
-  `{ parent, hash, delta, state }`, full state stored (rollback is
-  O(1), no chain replay). Storage: index of record in
+  `{ parent, hash, delta, state? }`. Since v1.4.0 the full state is
+  stored only at checkpoints (see "Long-story design" below); other
+  snapshots store just their validated delta and reconstruct by
+  replay. Storage: index of record in
   `chat_metadata.consistent_story.snapshots`, mirrored into
   `message.extra` and `swipe_info[swipeId].extra` when present.
 - **One-behind injection.** Generation always sees the last COMMITTED
@@ -49,9 +51,11 @@ failure mode).
   in the background. Owner-edited snapshots are sticky: kept as bases,
   flagged stale, never overwritten by the tracker.
 - **Cost/latency (gap).** Extractions are queued and debounced
-  (default 1200 ms) so rapid-fire messages batch; one call per settled
-  message, sequential queue, short response cap. Pause = uncheck
-  Auto-update in settings; "Update notes now" extracts on demand.
+  (default 1200 ms). Since v1.4.0 they are also scheduled and
+  coalesced (audit B16): never run during a generation, and a burst
+  of settled messages costs one model call per contiguous run, not
+  one per message. Pause = uncheck Auto-update in settings; "Update
+  notes now" extracts on demand.
 - **Drift control (gap).** Structured state + evidence-gated deltas
   are the primary defence, and the editor's "Rebuild from this
   message" runs the truncation + forward re-extraction path manually
@@ -253,6 +257,149 @@ pattern); zero console errors. Screenshots viewed:
 cs-help-icons.png (block clip), cs-help-tooltip.png (full page,
 drawer in context).
 
+## v1.4.0 — performance pass: delta storage, extraction scheduling, cold-tier compaction (2026-12-03)
+
+Closes audit B9 and B16, plus the owner's long-story addendum of the
+same evening (design target above). Baseline first, measured on a
+deterministic synthetic 1000-message story (final ledger 58.9 KB,
+357 facts) built with the real core, plus live timings on the
+owner's install:
+
+| metric (1000 messages) | v1.3.0 | v1.4.0 |
+|---|---|---|
+| chat_metadata payload | 31.24 MB | 1.58 MB |
+| average snapshot | 32.0 KB | 1.6 KB |
+| JSON stringify (save) | ~124–139 ms | ~5.5–7.4 ms |
+| JSON parse (load) | ~155–159 ms | ~8.8–9.4 ms |
+| deepest state read | stored copy | 0.42 ms reconstruction |
+| cold tier at cap 1200 | 19 of 264 facts, oldest silently dropped | 16 verbatim (scene-relevant first) + fold covering the whole span |
+| burst of 5 settled messages | 5 model calls, 16.6 s | 1 model call |
+| extraction during a generation | committed 4.3 s into an open generation window | never starts; commits after the generation ends |
+
+- **Delta/checkpoint storage (B9).** A snapshot stores the full
+  ledger only when its chain depth (parent-pointer distance from a
+  genesis snapshot) is a multiple of `CHECKPOINT_INTERVAL` (25), or
+  when the owner edited it; every other snapshot stores only its
+  validated delta ops, and its state is reconstructed by walking to
+  the nearest state-carrying ancestor and replaying deltas forward
+  (`reconstructState` / `replayDelta` in the core — replay shares
+  `applyDelta`'s op-application switch, so the two paths cannot
+  drift). Failed / pass-through / coalesced snapshots store no state
+  either: their state IS the parent's, which is what reconstruction
+  yields. A snapshot whose parent is missing restarts at depth 0 —
+  always a checkpoint — so its chain can never dangle. Broken chains
+  reconstruct to null and callers fall back to injecting nothing,
+  never a partial state. The injection path stays O(state):
+  base selection is a key scan, reconstruction is bounded by the
+  interval (≤ 24 replays, 0.42 ms at the 1000-message scale), and
+  renders read only the current snapshot's state (small per-store
+  cache, dropped on every persist).
+- **Migration.** v1 stores migrate in place on first load
+  (`migrateSnapshotIndex`): depths are assigned, non-checkpoint
+  states stripped, every key and field preserved, idempotent. The
+  equivalence is proven three ways: unit tests on generated chains
+  with swipe branches, a 1000/1000 deep-equal harness run, and the
+  owner's real chat (6 snapshots, states byte-identical after
+  migration; pre-migration file backed up outside the app first).
+  One deliberate parity rule: an owner edit in the editor first
+  MATERIALISES the edited snapshot's descendants to full
+  checkpoints, freezing their pre-edit states — in the full-copy
+  format an edit never retroactively changed a descendant's stored
+  state, and it still does not.
+- **Extraction scheduling (B16).** `GENERATION_STARTED` (non-dry-run)
+  raises a gate; the queue never starts a call while it is up, and
+  `GENERATION_ENDED` / `GENERATION_STOPPED` re-kick the drain after
+  a beat so the reply's own settle event lands first. A call a
+  generation overtakes — or one the owner's Stop aborts through
+  generateRaw's own GENERATION_STOPPED hook — returns 'aborted':
+  re-queued, never written as a FAILED snapshot. (generateRaw emits
+  no generation events, so the extension's own calls never trip the
+  gate.) The status line says so honestly: "notes queued — will
+  update when the reply finishes".
+- **Burst coalescing (B16).** Each drain gathers everything queued
+  for the chat and plans it with `planExtractionBatches`: maximal
+  contiguous runs of extractable messages become ONE batch call
+  (a combined prompt; evidence validates against the union of the
+  run's texts; the combined delta lands at the run's newest
+  message). Intermediates are recorded as coalesced pass-through
+  snapshots (labelled "· batched" in the editor) whose state is the
+  batch base — the snapshot one-behind injection reads is the run's
+  end, so injection semantics are unchanged. System messages, empty
+  texts and owner-edited snapshots split runs and keep the classic
+  per-message path, as do explicit editor rebuilds (queued
+  `sequential`) and any run whose parent chain has a gap.
+- **Cold-tier compaction (long-story addendum).** `renderColdTier`
+  replaces plain truncation for facts. Priority: scene-relevant
+  facts (terms read from the ledger itself — scene location,
+  present characters, character names, live item names) verbatim
+  first in story order, then the rest newest-first. Overflow facts
+  are FOLDED into one line of word-boundary-clipped prefixes in
+  story order — the folded span always starts at the earliest
+  unfolded fact; if even clips overflow, middle clips are omitted
+  behind an exact count marker (first and last always stay), and
+  the clip length itself shrinks before the fold gives up. Resolved
+  facts fold the same way when room remains, else stay a count.
+  Compaction can only merge, clip or count — never rewrite or
+  invent wording (pinned by tests that check every rendered
+  fragment is a verbatim fact or a prefix of one). The extraction
+  prompt still embeds the base ledger as raw JSON (the other half
+  of B9's note) — deliberately unchanged: the model needs fact and
+  thread IDs to resolve them, and the capped renderer does not
+  carry IDs.
+- **Deferred to v1.5 (spec only, not built).** Chapter checkpoints +
+  semantic archival: every K messages, a model-written chapter
+  summary (names, relationships, promises, secrets, open threads —
+  the owner's Summarize template rules) stored as an archival tier;
+  relevance-ranked retrieval of older individual facts against the
+  latest messages (embedding or keyword scoring beyond the
+  scene-term match) when the fold's span coverage is not enough.
+  Both need model calls or embeddings whose output cannot be
+  proven lossless by unit tests, so per the owner's rule they ship
+  as this spec, not code, until they get their own pass. Also still
+  deferred: G6 (extraction connection profile), G7 (per-chat
+  overrides), B15 (32-bit hash).
+
+Live verification 2026-12-03 (headless Edge over CDP against the
+live server, fresh profile, no restart; server served v1.4.0):
+zero console errors; a throwaway character (deleted afterwards,
+disk-verified) — message 0 extracted singly in ~3.0 s; a burst of 5
+settled messages produced the log line "batch extraction: 5
+messages (1-5) in one call", snapshots 1–4 flagged coalesced, the
+delta on 5, depths 0–5, state stored only on the depth-0
+checkpoint; one op was evidence-rejected inside the batch (the
+gate working). Generation-window test: with an artificial
+generation window open, a settled user message produced NO commit
+for the full 6.3 s window (v1.3.0 committed 4.3 s into the same
+test); after the window closed, the commit landed ~5 s later. The
+editor opened on the base snapshot ("used for next reply"),
+stepped Prev to a delta-stored snapshot and back, its reconstructed
+JSON parsing cleanly with the cumulative state; picker labels show
+"· batched" on the coalesced snapshots. The owner's real chat
+migrated on open ("migrated 6 snapshot(s) to delta storage (v2)")
+and its file-level states verified byte-identical afterwards.
+Screenshots viewed: cs-v140-drawer.png (drawer unchanged from
+v1.3.0, status line live), cs-v140-editor.png (editor on the base
+snapshot, reconstructed ledger).
+
+## Long-story design target (owner addendum, 2026-12-03)
+
+Stories are assumed to get LONG — hundreds to thousands of messages,
+past the model's context window. Once the raw chat scrolls out of
+context, the injected ledger is the model's only memory of early
+events, so the design targets unbounded story length:
+
+- Storage must grow with the number of DELTAS, not with
+  messages × state size (delta/checkpoint snapshots, v1.4.0).
+- Saving/loading a chat must stay fast at 1000+ messages (the
+  metadata payload is the chat file's growth term).
+- The injected cold tier must keep covering the story's whole span
+  within its character budget — oldest facts are folded, never
+  silently dropped (deterministic compaction, v1.4.0).
+- The ledger is the memory of record: when chat history and ledger
+  disagree because the history is no longer in context, the ledger
+  is what the model sees, so its correctness outranks every
+  performance goal in this document.
+
 ## UI placement (owner's panel standard)
 
 - Settings: the standard extension settings block in the extensions
@@ -270,9 +417,11 @@ drawer in context).
   strip, extraction-response parsing, stale-skip and tail-exclusion
   in base selection, line-wise truncation, whitespace-tolerant
   evidence, per-op required fields, message-indexed IDs, orphan
-  pruning, help-text coverage and help-icon markup). 24 passing
-  at v1.3.0; the v1.3.0 tests fail against the v1.2.0 core (the
-  help exports do not exist there).
+  pruning, help-text coverage and help-icon markup, replay/reconstruction
+  equivalence incl. branches and checkpoint edges, migration
+  losslessness, batch planning, cold-tier compaction and relevance
+  ordering). 37 passing at v1.4.0; the v1.4.0 tests fail against the
+  v1.3.0 core (the storage/compaction exports do not exist there).
 - Live checks: server discovery of the extension, restart survival,
   and the state-machine paths exercised against the real event wiring
   are recorded in the registry row's notes.

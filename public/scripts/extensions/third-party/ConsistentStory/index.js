@@ -1,15 +1,24 @@
-// Consistent Story v1.3.0 — auto-generated continuity ledger for the
+// Consistent Story v1.4.0 — auto-generated continuity ledger for the
 // current chat: who is where, who holds what, conditions, relationships,
 // facts and open threads. See DESIGN.md for the full design and the
 // research behind it. Short version:
 //  - The ledger is a fixed-schema JSON object. The model only proposes
 //    DELTA ops with verbatim evidence quotes; story-core.js validates
 //    and applies them. No recursive prose summaries (they drift).
-//  - One snapshot per (message, swipe): { parent, hash, delta, state }.
+//  - One snapshot per (message, swipe): { parent, hash, delta, state? }.
 //    Generation always injects the last COMMITTED snapshot — the state
 //    through the previous settled message — never state derived from
 //    the message currently being generated. Swiping selects that
 //    swipe's snapshot; continuing from a swipe builds on its snapshot.
+//  - Storage is delta/checkpoint (audit B9): a snapshot stores the
+//    full ledger only at a checkpoint (chain depth a multiple of 25,
+//    or owner-edited); the rest store just their delta ops and their
+//    state is reconstructed by replay — proven deep-equal to the old
+//    full-copy states. v1 stores migrate in place on load.
+//  - Extraction is scheduled (audit B16): it never runs while a
+//    generation is in progress, and a burst of settled messages is
+//    coalesced into ONE model call for the newest state instead of
+//    one call per message.
 //  - Snapshots live in chat_metadata (index of record) and are mirrored
 //    into message.extra / swipe_info[swipeId].extra when present.
 //  - Edits/deletes/swipes are caught by a content-hash scan: the first
@@ -27,6 +36,8 @@ import {
     sortedSnapshotKeys, baseSnapshotKey, stepSnapshotKey,
     canStepSnapshot, snapshotLabel, stripUnsupportedSamplers,
     parseDeltaResponse, pruneBeyondLength, helpIconHtml,
+    reconstructState, migrateSnapshotIndex, descendantKeys,
+    planExtractionBatches, CHECKPOINT_INTERVAL, isCheckpointDepth,
 } from './story-core.js';
 
 const MODULE = 'consistent_story';
@@ -81,10 +92,28 @@ function store() {
     if (!chat_metadata[MODULE]) {
         chat_metadata[MODULE] = { version: SNAPSHOT_VERSION, snapshots: {} };
     }
-    return chat_metadata[MODULE];
+    const st = chat_metadata[MODULE];
+    if (st.version !== SNAPSHOT_VERSION && st.snapshots && Object.keys(st.snapshots).length) {
+        // v1 -> v2 storage migration (audit B9): assign chain depths,
+        // strip full states from non-checkpoint snapshots. Lossless —
+        // reconstruction replays the recorded deltas (proven against
+        // the full-copy states in the core tests and on the owner's
+        // real chat at ship time); the pre-migration chat file is also
+        // backed up outside the app before deploy. Runs once per chat.
+        const before = Object.keys(st.snapshots).length;
+        st.snapshots = migrateSnapshotIndex(st.snapshots);
+        st.version = SNAPSHOT_VERSION;
+        clearStateCache();
+        console.log(LOG, `migrated ${before} snapshot(s) to delta storage (v${SNAPSHOT_VERSION})`);
+        persist();
+    }
+    return st;
 }
 
 function persist() {
+    // Every persist follows a mutation of the snapshot index; cached
+    // reconstructions may predate it.
+    clearStateCache();
     saveChatConditional();
 }
 
@@ -102,15 +131,45 @@ let excludeTailForGeneration = false;
 // What refreshInjection last wrote, for the status line (audit G9).
 let lastInjection = { key: null, chars: 0 };
 
+// ---------- snapshot state access (delta storage) ----------
+// A snapshot's state comes from its stored copy when it has one
+// (checkpoint / owner-edited), else from reconstruction over its
+// parent chain. Reconstructions are cached per store; the cache is
+// dropped on every persist (persist follows every mutation) and
+// whenever the store object changes. Callers must not mutate the
+// returned state — renderers and applyDelta never do (applyDelta
+// deep-copies its base).
+let stateCacheStore = null;
+const stateCache = new Map();
+
+function clearStateCache() {
+    stateCache.clear();
+    stateCacheStore = null;
+}
+
+function snapshotState(storeRef, key) {
+    const snap = storeRef?.snapshots?.[key];
+    if (!snap) return null;
+    if (snap.state) return snap.state;
+    if (stateCacheStore !== storeRef) { stateCache.clear(); stateCacheStore = storeRef; }
+    if (stateCache.has(key)) return stateCache.get(key);
+    const state = reconstructState(storeRef.snapshots, key);
+    if (state) stateCache.set(key, state);
+    else console.warn(LOG, `snapshot ${key}: state reconstruction failed (broken chain) — treating as no state`);
+    return state;
+}
+
 // The snapshot generation should inject right now: state through the
 // last settled message on the selected path. For the tail message this
 // is its own snapshot once committed (it is settled — the NEXT message
 // is the one being generated); while the tail is a swipe being
 // regenerated, MESSAGE_SWIPED switches injection to the parent.
 function committedSnapshot() {
-    const snaps = store().snapshots;
-    const key = baseSnapshotKey(snaps, chat(), { excludeTail: excludeTailForGeneration });
-    return key ? { key, snap: snaps[key] } : null;
+    const st = store();
+    const key = baseSnapshotKey(st.snapshots, chat(), { excludeTail: excludeTailForGeneration });
+    if (!key) return null;
+    const state = snapshotState(st, key);
+    return state ? { key, snap: st.snapshots[key], state } : null;
 }
 
 function refreshInjection() {
@@ -123,7 +182,7 @@ function refreshInjection() {
         updateStatusLine();
         return;
     }
-    const { hot, cold } = renderState(found.snap.state, { hotCap: s.hotMaxChars, coldCap: s.coldMaxChars });
+    const { hot, cold } = renderState(found.state, { hotCap: s.hotMaxChars, coldCap: s.coldMaxChars });
     const header = '[Story state — authoritative continuity ledger. If the reply would contradict it, follow the ledger.]';
     const hotText = hot ? `${header}\n${hot}` : '';
     const coldText = cold ? `[Established facts]\n${cold}` : '';
@@ -137,20 +196,29 @@ function refreshInjection() {
 // (No DELTA_SCHEMA constant: see the generateRaw call site for why the
 // extension deliberately does not use generateRaw's jsonSchema path.)
 
+// The extraction prompt's shared rules block (single + batch forms).
+const EXTRACTION_RULES = [
+    'You maintain a story continuity ledger. Given the CURRENT LEDGER and ONE new message, output ONLY the changes the message makes, as delta ops.',
+    'Rules: every op needs "evidence": a verbatim quote copied exactly from the message. Only record durable facts: scene location/time, who is present, character locations, conditions/injuries, who holds which item, item state changes, relationship changes, hard facts, and plot threads opened or resolved. No style, no dialogue summaries, no guesses. If nothing durable changed, return {"ops": []}.',
+    'Op shapes: set_scene {location?, time?, present?[]}; move {entity, to}; set_condition {entity, condition}; set_relationship {entity, with, text}; give_item {item, holder}; drop_item {item, location?}; set_item_status {item, status: intact|damaged|lost|gone}; add_fact {text}; resolve_fact {id or text}; add_thread {text}; resolve_thread {id or text}.',
+    'Output format: ONLY a JSON object {"ops": [ ... ]}. Every op is a JSON object with "op" set to the op name and "evidence" set to its verbatim quote, plus the fields shown for that op.',
+];
+const EXTRACTION_REPAIR_LINE = 'IMPORTANT: your previous reply was not valid JSON ops. Reply with ONLY the JSON object — no prose, no code fences — and keep evidence quotes short.';
+
 function buildExtractionPrompt(baseState, speaker, text, { repair = false } = {}) {
-    const lines = [
-        'You maintain a story continuity ledger. Given the CURRENT LEDGER and ONE new message, output ONLY the changes the message makes, as delta ops.',
-        'Rules: every op needs "evidence": a verbatim quote copied exactly from the message. Only record durable facts: scene location/time, who is present, character locations, conditions/injuries, who holds which item, item state changes, relationship changes, hard facts, and plot threads opened or resolved. No style, no dialogue summaries, no guesses. If nothing durable changed, return {"ops": []}.',
-        'Op shapes: set_scene {location?, time?, present?[]}; move {entity, to}; set_condition {entity, condition}; set_relationship {entity, with, text}; give_item {item, holder}; drop_item {item, location?}; set_item_status {item, status: intact|damaged|lost|gone}; add_fact {text}; resolve_fact {id or text}; add_thread {text}; resolve_thread {id or text}.',
-        'Output format: ONLY a JSON object {"ops": [ ... ]}. Every op is a JSON object with "op" set to the op name and "evidence" set to its verbatim quote, plus the fields shown for that op.',
-    ];
-    if (repair) {
-        // Audit B6: the old retry re-sent the identical prompt with
-        // the identical cap — a deterministic second failure. A repair
-        // attempt says what went wrong and tightens the format.
-        lines.push('IMPORTANT: your previous reply was not valid JSON ops. Reply with ONLY the JSON object — no prose, no code fences — and keep evidence quotes short.');
-    }
+    const lines = [...EXTRACTION_RULES];
+    if (repair) lines.push(EXTRACTION_REPAIR_LINE);
     lines.push(`CURRENT LEDGER:\n${JSON.stringify(baseState)}`, `NEW MESSAGE (${speaker}):\n${text}`);
+    return lines.join('\n\n');
+}
+
+// Batch form (B16 coalescing): several settled messages, ONE call.
+// Same rules; the evidence pool is the union of the batch's texts.
+function buildBatchExtractionPrompt(baseState, entries, { repair = false } = {}) {
+    const lines = [...EXTRACTION_RULES];
+    if (repair) lines.push(EXTRACTION_REPAIR_LINE);
+    lines.push(`CURRENT LEDGER:\n${JSON.stringify(baseState)}`);
+    lines.push(`NEW MESSAGES (in order — evidence quotes may come from any of them):\n${entries.map(e => `(${e.speaker}):\n${e.text}`).join('\n\n')}`);
     return lines.join('\n\n');
 }
 
@@ -162,6 +230,15 @@ let debounceTimer = null;
 // own generations are never touched.
 let extractionInFlight = false;
 
+// True between GENERATION_STARTED and GENERATION_ENDED/STOPPED for a
+// real (non-dry-run) generation (audit B16). Extraction never starts
+// while this is set, and a call that a generation overtakes is
+// abandoned and re-queued instead of committing into the middle of
+// the owner's reply or being written off as failed. (generateRaw
+// does not emit these events — the extension's own calls never trip
+// the gate.)
+let generationInProgress = false;
+
 // Cross-chat race guard (audit B2): extraction awaits a model call
 // for seconds while chat()/store()/persist() re-resolve against the
 // CURRENT chat. Every queued item and extraction captures the chat
@@ -170,28 +247,147 @@ let extractionInFlight = false;
 // written into the newly opened chat's store.
 let chatEpoch = 0;
 
-function enqueue(mesId, { manual = false } = {}) {
+function isAbortError(err) {
+    return err?.name === 'AbortError' || /abort/i.test(String(err?.message ?? ''));
+}
+
+// One extraction's model-call loop, shared by the single and batch
+// paths: up to extractAttempts tries, later tries with the repair
+// prompt. Returns { status: 'ok', ops } | { status: 'failed' } |
+// { status: 'aborted' } — aborted means "a generation took the GPU
+// or the owner stopped one": the caller re-queues, and NO failed
+// snapshot is written (audit B16: an abort is not a failure).
+async function runExtractionAttempts(promptFor) {
+    const s = settings();
+    const attempts = Math.max(1, s.extractAttempts || 2);
+    extractionInFlight = true;
+    try {
+        for (let attempt = 0; attempt < attempts; attempt++) {
+            try {
+                // No jsonSchema argument on purpose: generateRaw's
+                // schema path (extractJsonFromData) only implements
+                // chat-completion APIs — on the text-completion
+                // backend it discards the model's output and returns
+                // '{}' every time, which failed every extraction here
+                // until 2026-12-03. The prompt carries the format,
+                // parseDeltaResponse tolerates the shapes the model
+                // actually returns, and applyDelta validates every op.
+                const raw = await generateRaw({
+                    prompt: promptFor(attempt > 0),
+                    systemPrompt: 'You are a precise continuity tracker. Output only the requested JSON.',
+                    responseLength: s.extractResponseLength,
+                });
+                const parsed = parseDeltaResponse(raw);
+                if (parsed) return { status: 'ok', ops: parsed.ops };
+                console.warn(LOG, 'extraction response was not a JSON ops object:', String(raw).slice(0, 200));
+            } catch (err) {
+                if (isAbortError(err)) return { status: 'aborted' };
+                console.warn(LOG, `extraction attempt ${attempt + 1} failed`, err);
+            }
+            if (generationInProgress) return { status: 'aborted' };
+        }
+        return { status: 'failed' };
+    } finally {
+        extractionInFlight = false;
+    }
+}
+
+// Build the stored form of a snapshot (delta storage, audit B9): the
+// full ledger is attached only at a checkpoint depth (see
+// CHECKPOINT_INTERVAL) — every other snapshot reconstructs from its
+// delta. A snapshot whose parent is missing restarts at depth 0,
+// which is always a checkpoint, so its state is stored and the chain
+// behind it can never dangle.
+function makeSnapshot({ mesId, swipeId, text, parentKey, parentSnap, delta, state, failed = false, passthrough = false, coalesced = false }) {
+    const depth = parentSnap && Number.isInteger(parentSnap.depth) ? parentSnap.depth + 1 : 0;
+    const snap = {
+        v: SNAPSHOT_VERSION, mesId, swipeId, hash: hashText(text), parent: parentKey,
+        delta, failed, editedByUser: false, depth,
+    };
+    if (passthrough) snap.passthrough = true;
+    if (coalesced) snap.coalesced = true;
+    if (isCheckpointDepth(depth)) snap.state = state;
+    return snap;
+}
+
+function enqueue(mesId, { manual = false, sequential = false } = {}) {
     if (!settings().enabled) return;
     if (!manual && !settings().autoUpdate) return; // manual means manual (audit B12)
     if (!queue.some(item => item.mesId === mesId && item.epoch === chatEpoch)) {
-        queue.push({ mesId, epoch: chatEpoch, storeRef: store() });
+        queue.push({ mesId, epoch: chatEpoch, storeRef: store(), sequential });
     }
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(processQueue, settings().debounceMs);
 }
 
+// After a generation ends, give the reply's own MESSAGE_RECEIVED
+// enqueue a beat to land, then drain — so a full exchange (user
+// message + reply) coalesces into one batch instead of two calls.
+function kickExtractionQueue() {
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(processQueue, settings().debounceMs + 350);
+}
+
+function requeueUnfinished(mesIds, { epoch, storeRef }) {
+    const messages = chat();
+    for (const mesId of mesIds) {
+        const message = messages[mesId];
+        if (!message) continue;
+        const snap = storeRef.snapshots[snapshotKey(mesId, message.swipe_id ?? 0)];
+        const done = snap && snap.hash === hashText(message.mes ?? '') && !snap.failed;
+        if (!done && !queue.some(q => q.mesId === mesId && q.epoch === epoch)) {
+            queue.push({ mesId, epoch, storeRef });
+        }
+    }
+}
+
 async function processQueue() {
     if (processing) return;
+    // Audit B16: while the owner's reply is generating, extraction
+    // waits — GENERATION_ENDED/STOPPED re-kicks the queue.
+    if (generationInProgress) { updateStatusLine(); return; }
     processing = true;
     try {
         while (queue.length) {
+            if (generationInProgress) break;
             const item = queue.shift();
             if (item.epoch !== chatEpoch || item.storeRef !== store()) {
                 console.log(LOG, `dropping queued extraction for message ${item.mesId}: the chat changed`);
                 continue;
             }
-            await extractForMessage(item.mesId, { epoch: item.epoch, storeRef: item.storeRef })
-                .catch(err => console.warn(LOG, 'extraction failed', item.mesId, err));
+            if (item.sequential) {
+                // Explicit rebuilds keep per-message granularity.
+                const r = await extractForMessage(item.mesId, { epoch: item.epoch, storeRef: item.storeRef })
+                    .catch(err => { console.warn(LOG, 'extraction failed', item.mesId, err); return 'error'; });
+                if (r === 'aborted') { queue.unshift(item); break; }
+                continue;
+            }
+            // Coalescing: everything else queued for this chat joins
+            // this drain and is planned into batches — a burst costs
+            // one model call per contiguous run, not one per message.
+            const groupIds = [item.mesId];
+            for (let i = queue.length - 1; i >= 0; i--) {
+                const q = queue[i];
+                if (!q.sequential && q.epoch === item.epoch && q.storeRef === item.storeRef) {
+                    groupIds.push(q.mesId);
+                    queue.splice(i, 1);
+                }
+            }
+            const groups = planExtractionBatches(groupIds, chat(), item.storeRef.snapshots);
+            let aborted = false;
+            for (const group of groups) {
+                if (generationInProgress) { aborted = true; break; }
+                const r = group.type === 'single'
+                    ? await extractForMessage(group.mesId, { epoch: item.epoch, storeRef: item.storeRef })
+                        .catch(err => { console.warn(LOG, 'extraction failed', group.mesId, err); return 'error'; })
+                    : await extractBatch(group.mesIds, { epoch: item.epoch, storeRef: item.storeRef })
+                        .catch(err => { console.warn(LOG, 'batch extraction failed', err); return 'error'; });
+                if (r === 'aborted') { aborted = true; break; }
+            }
+            if (aborted) {
+                requeueUnfinished(groupIds, item);
+                break;
+            }
         }
     } finally {
         processing = false;
@@ -207,11 +403,25 @@ function parentSnapshotFor(mesId, storeRef = store()) {
     return storeRef.snapshots[snapshotKey(mesId - 1, prev.swipe_id ?? 0)] ?? null;
 }
 
+// The parent snapshot's STATE (reconstructed when delta-stored), or
+// null when there is no parent snapshot / its chain is broken.
+function parentStateFor(mesId, storeRef = store()) {
+    const messages = chat();
+    if (mesId <= 0) return null;
+    const prev = messages[mesId - 1];
+    if (!prev) return null;
+    const key = snapshotKey(mesId - 1, prev.swipe_id ?? 0);
+    return storeRef.snapshots[key] ? snapshotState(storeRef, key) : null;
+}
+
+// Extract one message. Returns 'ok' (committed or legitimately
+// skipped), 'aborted' (a generation took precedence — re-queue, do
+// not mark failed), or 'discarded' (the chat changed mid-flight).
 async function extractForMessage(mesId, { force = false, epoch = chatEpoch, storeRef = store() } = {}) {
     const stillCurrent = () => epoch === chatEpoch && storeRef === store();
     const messages = chat();
     const message = messages[mesId];
-    if (!message) return;
+    if (!message) return 'ok';
     const swipeId = message.swipe_id ?? 0;
     const text = message.mes ?? '';
     const key = snapshotKey(mesId, swipeId);
@@ -224,89 +434,134 @@ async function extractForMessage(mesId, { force = false, epoch = chatEpoch, stor
         // message changes no story state — carry the parent's state
         // forward under its own snapshot so the chain stays unbroken.
         const existingSys = storeRef.snapshots[key];
-        if (existingSys && existingSys.hash === hashText(text) && !existingSys.failed) return;
+        if (existingSys && existingSys.hash === hashText(text) && !existingSys.failed) return 'ok';
         if (mesId > 0 && !parentSnapshotFor(mesId, storeRef)) {
-            await extractForMessage(mesId - 1, { force, epoch, storeRef });
-            if (!stillCurrent()) return;
+            const r = await extractForMessage(mesId - 1, { force, epoch, storeRef });
+            if (r === 'aborted') return 'aborted';
+            if (!stillCurrent()) return 'discarded';
         }
-        const baseSys = (mesId === 0 ? null : parentSnapshotFor(mesId, storeRef))?.state ?? emptyState();
-        storeRef.snapshots[key] = {
-            v: SNAPSHOT_VERSION, mesId, swipeId, hash: hashText(text), parent: parentKey,
-            delta: null, state: baseSys, failed: false, editedByUser: false, passthrough: true,
-        };
+        const baseSys = (mesId === 0 ? null : parentStateFor(mesId, storeRef)) ?? emptyState();
+        storeRef.snapshots[key] = makeSnapshot({
+            mesId, swipeId, text, parentKey,
+            parentSnap: mesId === 0 ? null : parentSnapshotFor(mesId, storeRef),
+            delta: null, state: baseSys, passthrough: true,
+        });
         persist();
         refreshInjection();
-        return;
+        return 'ok';
     }
-    if (!text.trim()) return;
+    if (!text.trim()) return 'ok';
     const existing = storeRef.snapshots[key];
     if (existing && existing.hash === hashText(text)) {
-        if (existing.editedByUser) return; // sticky: never overwrite the owner's corrections
-        if (!force && !existing.failed) return; // a FAILED snapshot retries instead of sticking forever
+        if (existing.editedByUser) return 'ok'; // sticky: never overwrite the owner's corrections
+        if (!force && !existing.failed) return 'ok'; // a FAILED snapshot retries instead of sticking forever
     }
-    if (existing?.editedByUser) return;
+    if (existing?.editedByUser) return 'ok';
 
-    const parent = mesId === 0 ? null : parentSnapshotFor(mesId, storeRef);
-    if (mesId > 0 && !parent) {
+    if (mesId > 0 && !parentSnapshotFor(mesId, storeRef)) {
         // Chain gap: extract the parent first (rebuild path).
-        await extractForMessage(mesId - 1, { force, epoch, storeRef });
-        if (!stillCurrent()) return;
+        const r = await extractForMessage(mesId - 1, { force, epoch, storeRef });
+        if (r === 'aborted') return 'aborted';
+        if (!stillCurrent()) return 'discarded';
     }
-    const base = (mesId === 0 ? null : parentSnapshotFor(mesId, storeRef))?.state ?? emptyState();
+    const base = (mesId === 0 ? null : parentStateFor(mesId, storeRef)) ?? emptyState();
+    const parentSnap = mesId === 0 ? null : parentSnapshotFor(mesId, storeRef);
 
-    const s = settings();
-    const attempts = Math.max(1, s.extractAttempts || 2);
-    let ops = null;
-    extractionInFlight = true;
-    try {
-        for (let attempt = 0; attempt < attempts && ops === null; attempt++) {
-            try {
-                // No jsonSchema argument on purpose: generateRaw's
-                // schema path (extractJsonFromData) only implements
-                // chat-completion APIs — on the text-completion
-                // backend it discards the model's output and returns
-                // '{}' every time, which failed every extraction here
-                // until 2026-12-03. The prompt carries the format,
-                // parseDeltaResponse tolerates the shapes the model
-                // actually returns, and applyDelta validates every op.
-                const raw = await generateRaw({
-                    prompt: buildExtractionPrompt(base, message.name || (message.is_user ? 'User' : 'Character'), text, { repair: attempt > 0 }),
-                    systemPrompt: 'You are a precise continuity tracker. Output only the requested JSON.',
-                    responseLength: s.extractResponseLength,
-                });
-                const parsed = parseDeltaResponse(raw);
-                if (parsed) ops = parsed.ops;
-                else console.warn(LOG, 'extraction response was not a JSON ops object:', String(raw).slice(0, 200));
-            } catch (err) {
-                console.warn(LOG, `extraction attempt ${attempt + 1} failed for message ${mesId}`, err);
-            }
-        }
-    } finally {
-        extractionInFlight = false;
-    }
+    const result = await runExtractionAttempts(
+        (repair) => buildExtractionPrompt(base, message.name || (message.is_user ? 'User' : 'Character'), text, { repair }),
+    );
     if (!stillCurrent()) {
         // The owner switched chats while the model was answering.
         // The result belongs to the old chat; writing it here would
         // contaminate the new chat's store (audit B2).
         console.log(LOG, `discarding extraction for message ${mesId}: the chat changed during the call`);
-        return;
+        return 'discarded';
     }
-    if (ops === null) {
-        storeRef.snapshots[key] = { v: SNAPSHOT_VERSION, mesId, swipeId, hash: hashText(text), parent: parentKey, delta: null, state: base, failed: true, editedByUser: false };
+    if (result.status === 'aborted' || generationInProgress) return 'aborted';
+    if (result.status === 'failed') {
+        storeRef.snapshots[key] = makeSnapshot({
+            mesId, swipeId, text, parentKey, parentSnap, delta: null, state: base, failed: true,
+        });
         persist();
         updateStatusLine('extraction failed — keeping previous state');
-        return;
+        return 'ok';
     }
-    const { state, applied, rejected } = applyDelta(base, ops, text, mesId);
+    const { state, applied, rejected } = applyDelta(base, result.ops, text, mesId);
     if (rejected.length) console.warn(LOG, `message ${mesId}: ${rejected.length} op(s) rejected`, rejected);
-    const snapshot = {
-        v: SNAPSHOT_VERSION, mesId, swipeId, hash: hashText(text), parent: parentKey,
-        delta: { ops: applied }, state, failed: false, editedByUser: false,
-    };
+    const snapshot = makeSnapshot({
+        mesId, swipeId, text, parentKey, parentSnap, delta: { ops: applied }, state,
+    });
     storeRef.snapshots[key] = snapshot;
     mirrorSnapshot(message, swipeId, snapshot);
     persist();
     refreshInjection();
+    return 'ok';
+}
+
+// Extract a contiguous run of settled messages with ONE model call
+// (audit B16 coalescing). The combined delta is applied over the
+// run's base and committed at the run's newest message; intermediates
+// are recorded as coalesced pass-through snapshots (their state is
+// the base — the delta lands at the end of the run, which is the
+// snapshot one-behind injection reads). Same return contract as
+// extractForMessage.
+async function extractBatch(mesIds, { epoch = chatEpoch, storeRef = store() } = {}) {
+    const stillCurrent = () => epoch === chatEpoch && storeRef === store();
+    const messages = chat();
+    const first = mesIds[0];
+    const last = mesIds[mesIds.length - 1];
+    if (first > 0 && !parentSnapshotFor(first, storeRef)) {
+        // Chain gap under the run: fall back to the per-message path,
+        // whose recursion rebuilds the chain link by link.
+        for (const id of mesIds) {
+            const r = await extractForMessage(id, { epoch, storeRef });
+            if (r !== 'ok') return r;
+        }
+        return 'ok';
+    }
+    const parentSnap = first === 0 ? null : parentSnapshotFor(first, storeRef);
+    const parentKey = first === 0 ? null : snapshotKey(first - 1, messages[first - 1].swipe_id ?? 0);
+    const base = (first === 0 ? null : parentStateFor(first, storeRef)) ?? emptyState();
+    const entries = mesIds.map(id => {
+        const m = messages[id];
+        return { mesId: id, swipeId: m.swipe_id ?? 0, speaker: m.name || (m.is_user ? 'User' : 'Character'), text: m.mes ?? '' };
+    });
+    const combinedText = entries.map(e => e.text).join('\n');
+    console.log(LOG, `batch extraction: ${entries.length} messages (${first}-${last}) in one call`);
+    const result = await runExtractionAttempts(
+        (repair) => buildBatchExtractionPrompt(base, entries, { repair }),
+    );
+    if (!stillCurrent()) {
+        console.log(LOG, `discarding batch ${first}-${last}: the chat changed during the call`);
+        return 'discarded';
+    }
+    if (result.status === 'aborted' || generationInProgress) return 'aborted';
+    let prevKey = parentKey;
+    let prevSnap = parentSnap;
+    const commit = (entry, delta, state, flags = {}) => {
+        const snap = makeSnapshot({
+            mesId: entry.mesId, swipeId: entry.swipeId, text: entry.text,
+            parentKey: prevKey, parentSnap: prevSnap, delta, state, ...flags,
+        });
+        storeRef.snapshots[snapshotKey(entry.mesId, entry.swipeId)] = snap;
+        mirrorSnapshot(messages[entry.mesId], entry.swipeId, snap);
+        prevKey = snapshotKey(entry.mesId, entry.swipeId);
+        prevSnap = snap;
+    };
+    if (result.status === 'failed') {
+        for (const entry of entries.slice(0, -1)) commit(entry, null, base, { coalesced: true });
+        commit(entries[entries.length - 1], null, base, { failed: true });
+        persist();
+        updateStatusLine('extraction failed — keeping previous state');
+        return 'ok';
+    }
+    const { state, applied, rejected } = applyDelta(base, result.ops, combinedText, last);
+    if (rejected.length) console.warn(LOG, `batch ${first}-${last}: ${rejected.length} op(s) rejected`, rejected);
+    for (const entry of entries.slice(0, -1)) commit(entry, null, base, { coalesced: true });
+    commit(entries[entries.length - 1], { ops: applied }, state);
+    persist();
+    refreshInjection();
+    return 'ok';
 }
 
 function mirrorSnapshot(message, swipeId, snapshot) {
@@ -386,19 +641,33 @@ function bindEvents() {
     // so a message is never injected into its own continuation. The
     // extraction-lag half of B5 is surfaced, not hidden: the status
     // line flags "notes catching up" while the queue is non-empty.
+    // The same hook drives the B16 scheduling gate: while a real
+    // generation runs, extraction waits (see generationInProgress).
     if (event_types?.GENERATION_STARTED) {
         eventSource.on(event_types.GENERATION_STARTED, (type, _options, dryRun) => {
             if (dryRun) return;
+            generationInProgress = true;
             excludeTailForGeneration = (type === 'continue' || type === 'regenerate');
             refreshInjection();
         });
     }
     if (event_types?.GENERATION_ENDED) {
         eventSource.on(event_types.GENERATION_ENDED, () => {
+            generationInProgress = false;
             if (excludeTailForGeneration) {
                 excludeTailForGeneration = false;
                 refreshInjection();
             }
+            kickExtractionQueue();
+        });
+    }
+    if (event_types?.GENERATION_STOPPED) {
+        // The owner stopped a generation: no reply is coming, so the
+        // queued extractions may proceed (and an extraction the stop
+        // aborted is re-queued, never marked failed — audit B16).
+        eventSource.on(event_types.GENERATION_STOPPED, () => {
+            generationInProgress = false;
+            kickExtractionQueue();
         });
     }
     eventSource.on(event_types.MESSAGE_SWIPED, (mesId) => {
@@ -448,7 +717,8 @@ function updateStatusLine(note) {
         parts.push('Nothing injected yet');
     }
     parts.push(`${count} snapshot(s) tracked${failed ? `, ${failed} failed` : ''}`);
-    if (queue.length || processing) parts.push('notes catching up…');
+    if (generationInProgress && (queue.length || processing)) parts.push('notes queued — will update when the reply finishes');
+    else if (queue.length || processing) parts.push('notes catching up…');
     else if (failed) parts.push('last extraction failed');
     el.textContent = parts.join(' · ') + '.';
 }
@@ -501,7 +771,10 @@ async function openNotesEditor() {
     area.rows = 18;
     const loadSelected = () => {
         const snap = st.snapshots[select.value];
-        area.value = snap ? JSON.stringify(snap.state, null, 2) : '';
+        // Delta-stored snapshots carry no state of their own — the
+        // editor shows the reconstructed ledger (identical content).
+        const state = snap ? snapshotState(st, select.value) : null;
+        area.value = state ? JSON.stringify(state, null, 2) : '';
         if (!keys.length) {
             status.textContent = 'No snapshots yet in this chat. A snapshot is created automatically after the first tracked message (with Enabled and Auto-update on above), or press "Update notes now" in the Consistent Story settings to build one for the latest message.';
         } else if (snap?.failed) {
@@ -536,7 +809,21 @@ async function openNotesEditor() {
         const snap = st.snapshots[select.value];
         if (!snap) return;
         try {
-            snap.state = JSON.parse(area.value);
+            const parsed = JSON.parse(area.value);
+            // Delta storage: descendants' states are DERIVED from this
+            // snapshot, so before the edit lands, freeze every
+            // descendant at its current (pre-edit) state by
+            // materialising it to a full checkpoint — the exact
+            // v1.3.0 full-copy semantics, where an edit never
+            // retroactively changed a descendant's stored state.
+            for (const k of descendantKeys(st.snapshots, select.value)) {
+                const d = st.snapshots[k];
+                if (d && !d.state) {
+                    const frozen = snapshotState(st, k);
+                    if (frozen) d.state = frozen;
+                }
+            }
+            snap.state = parsed;
             snap.editedByUser = true;
             snap.stale = false;
             persist();
@@ -554,7 +841,9 @@ async function openNotesEditor() {
         if (!snap) return;
         store().snapshots = truncateFrom(store().snapshots, snap.mesId);
         persist();
-        for (let i = snap.mesId; i < chat().length; i++) enqueue(i);
+        // An explicit rebuild keeps per-message granularity (the
+        // owner asked for THIS chain rebuilt, not a batched pass).
+        for (let i = snap.mesId; i < chat().length; i++) enqueue(i, { sequential: true });
         toastr.success(`Rebuilding from message ${snap.mesId}.`);
     });
     row.append(saveBtn, rebuildBtn);

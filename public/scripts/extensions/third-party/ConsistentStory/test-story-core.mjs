@@ -7,6 +7,9 @@ import {
     canStepSnapshot, snapshotLabel, stripUnsupportedSamplers,
     parseDeltaResponse, truncateLines, pruneBeyondLength, validateOp,
     HELP_TEXTS, helpIconHtml,
+    replayDelta, reconstructState, descendantKeys, migrateSnapshotIndex,
+    planExtractionBatches, renderColdTier, clipText, isCheckpointDepth,
+    SNAPSHOT_VERSION,
 } from './story-core.js';
 
 let passed = 0;
@@ -215,14 +218,22 @@ ok('render truncation is line-wise with an explicit elision tail (B10)', () => {
     assert.equal(parts[0], 'Scene: library'); // highest priority survives
     // Under the cap: untouched, no tail.
     assert.equal(truncateLines(lines, 500, 'more lines'), lines.join('\n'));
-    // renderState: a long fact list elides whole facts and counts them.
+    // renderState: a long fact list compacts within the cold cap —
+    // whole verbatim facts, prefix clips in the fold, and an explicit
+    // omission marker. (v1.4.0 supersedes the B10 slice-tail for the
+    // cold tier with deterministic compaction; truncateLines above
+    // still governs the hot tier.)
     const state = emptyState();
     for (let i = 0; i < 8; i++) state.facts.push({ id: `f0-${i}`, text: `fact number ${i} with some length`, status: 'active' });
     const { cold } = renderState(state, { hotCap: 2000, coldCap: 80 });
     assert.ok(cold.length <= 80);
-    assert.match(cold, /… \(\d+ more facts\)/);
     for (const line of cold.split('\n')) {
-        assert.ok(line.startsWith('Fact: fact number') && line.endsWith('length') || line.startsWith('…'), `cut line: ${line}`);
+        if (line.startsWith('Fact: ')) {
+            assert.ok(line.endsWith('length'), `cut verbatim line: ${line}`);
+        } else {
+            assert.match(line, /^Earlier facts \(folded\): /);
+            assert.ok(line.includes('fact number 0'), 'fold lost the earliest fact');
+        }
     }
 });
 
@@ -295,6 +306,299 @@ ok('help icon markup is the upstream circle-info + title pattern, escaped', () =
     const html = helpIconHtml('enabled');
     assert.match(html, /^<div class="fa-solid fa-circle-info opacity50p cs_help" title="[^"]*"><\/div>$/);
     assert.equal(helpIconHtml('no-such-key'), '');
+});
+
+// ---------- v1.4.0: delta storage (B9) ----------
+
+// Build a full-copy chain (the v1.3.0 storage shape) from scripted
+// extractions, including a swipe branch, a failed snapshot and a
+// system pass-through — the shapes reconstruction must reproduce.
+function buildFullChain() {
+    const texts = [
+        'Mara slipped into the library and picked up the brass key.',
+        'She handed the brass key to Tom, who limped to the door.',
+        'Tom set the brass key down at the harbour as the light changed.',
+        'Mara swore to find who moved the harbour chain.',
+    ];
+    const opsList = [
+        [
+            { op: 'set_scene', location: 'library', evidence: 'slipped into the library' },
+            { op: 'give_item', item: 'brass key', holder: 'Mara', evidence: 'picked up the brass key' },
+        ],
+        [
+            { op: 'give_item', item: 'brass key', holder: 'Tom', evidence: 'handed the brass key to Tom' },
+            { op: 'set_condition', entity: 'Tom', condition: 'limping', evidence: 'who limped to the door' },
+        ],
+        [
+            { op: 'drop_item', item: 'brass key', location: 'the harbour', evidence: 'set the brass key down at the harbour' },
+        ],
+        [
+            { op: 'add_thread', text: 'find who moved the harbour chain', evidence: 'swore to find who moved the harbour chain' },
+        ],
+    ];
+    const snaps = {};
+    let state = emptyState();
+    for (let i = 0; i < texts.length; i++) {
+        const res = applyDelta(state, opsList[i], texts[i], i);
+        state = res.state;
+        snaps[snapshotKey(i, 0)] = {
+            v: 1, mesId: i, swipeId: 0, hash: hashText(texts[i]),
+            parent: i === 0 ? null : snapshotKey(i - 1, 0),
+            delta: { ops: res.applied }, state, failed: false, editedByUser: false,
+        };
+    }
+    // Swipe branch: message 1, swipe 1 — a different continuation of 0:0.
+    const altText = 'She kept the brass key and slipped out to the garden.';
+    const alt = applyDelta(snaps['0:0'].state, [
+        { op: 'move', entity: 'Mara', to: 'garden', evidence: 'slipped out to the garden' },
+    ], altText, 1);
+    snaps['1:1'] = {
+        v: 1, mesId: 1, swipeId: 1, hash: hashText(altText), parent: '0:0',
+        delta: { ops: alt.applied }, state: alt.state, failed: false, editedByUser: false,
+    };
+    // Failed snapshot on message 4: state stays at the parent state.
+    snaps['4:0'] = {
+        v: 1, mesId: 4, swipeId: 0, hash: hashText('anything'), parent: '3:0',
+        delta: null, state: snaps['3:0'].state, failed: true, editedByUser: false,
+    };
+    // Pass-through on message 5 (system message): same state again.
+    snaps['5:0'] = {
+        v: 1, mesId: 5, swipeId: 0, hash: hashText('system'), parent: '4:0',
+        delta: null, state: snaps['3:0'].state, failed: false, editedByUser: false, passthrough: true,
+    };
+    return { snaps, texts };
+}
+
+// Convert a full-copy index to the v2 storage form the way the writer
+// does: keep state only on checkpoints (depth % interval) and edits.
+function toDeltaForm(snaps) {
+    const out = {};
+    const depthOf = (key) => {
+        let d = 0; let cur = snaps[key];
+        while (cur && cur.parent != null) { d++; cur = snaps[cur.parent]; }
+        return d;
+    };
+    for (const [key, snap] of Object.entries(snaps)) {
+        const depth = depthOf(key);
+        const next = { ...snap, v: SNAPSHOT_VERSION, depth };
+        if (!snap.editedByUser && !isCheckpointDepth(depth)) delete next.state;
+        out[key] = next;
+    }
+    return out;
+}
+
+ok('replayDelta reproduces applyDelta exactly (no re-validation)', () => {
+    const base = applyDelta(emptyState(), [
+        { op: 'give_item', item: 'brass key', holder: 'Mara', evidence: 'picked up the brass key' },
+    ], msg1, 0).state;
+    const ops = [
+        { op: 'give_item', item: 'brass key', holder: 'Tom', evidence: 'handed the brass key to Tom' },
+        { op: 'set_condition', entity: 'Tom', condition: 'limping', evidence: 'who limped to the door' },
+        { op: 'add_fact', text: 'a fact', evidence: 'handed the brass key to Tom' },
+    ];
+    const viaApply = applyDelta(base, ops, msg2, 1).state;
+    const viaReplay = replayDelta(base, ops, 1);
+    assert.deepEqual(viaReplay, viaApply);
+    // Unknown ops are skipped, never half-applied.
+    const withJunk = replayDelta(base, [{ op: 'nonsense' }, null, ops[0]], 1);
+    assert.equal(withJunk.items['brass-key'].holder, 'Tom');
+});
+
+ok('reconstruction from delta form deep-equals the full-copy states (branches, failed, pass-through)', () => {
+    const { snaps } = buildFullChain();
+    const delta = toDeltaForm(snaps);
+    // Sanity: the conversion really did strip states somewhere.
+    assert.ok(Object.values(delta).some(s => !('state' in s)), 'expected some delta-only snapshots');
+    for (const [key, snap] of Object.entries(snaps)) {
+        assert.deepEqual(reconstructState(delta, key), snap.state, `state mismatch at ${key}`);
+    }
+    // The branch reconstructed from the shared parent, not the main line.
+    assert.equal(reconstructState(delta, '1:1').characters.Mara.location, 'garden');
+    assert.equal(reconstructState(delta, '1:0').characters.Mara.location, '');
+});
+
+ok('reconstruction is bounded by the checkpoint interval and exact at the edges', () => {
+    // A 60-message linear chain of tiny deltas.
+    const snaps = {};
+    let state = emptyState();
+    for (let i = 0; i < 60; i++) {
+        const text = `Mara moved to room ${i} and noted it.`;
+        const res = applyDelta(state, [{ op: 'move', entity: 'Mara', to: `room ${i}`, evidence: 'Mara moved to room' }], text, i);
+        state = res.state;
+        snaps[snapshotKey(i, 0)] = {
+            v: 2, mesId: i, swipeId: 0, hash: hashText(text), parent: i === 0 ? null : snapshotKey(i - 1, 0),
+            delta: { ops: res.applied }, state, failed: false, editedByUser: false, depth: i,
+        };
+    }
+    const delta = toDeltaForm(snaps);
+    // Checkpoints at depths 0, 25, 50 keep state; 24/26/49 do not.
+    assert.ok('state' in delta['0:0'] && 'state' in delta['25:0'] && 'state' in delta['50:0']);
+    assert.ok(!('state' in delta['24:0']) && !('state' in delta['26:0']) && !('state' in delta['49:0']));
+    for (const key of Object.keys(snaps)) {
+        assert.deepEqual(reconstructState(delta, key), snaps[key].state, `edge mismatch at ${key}`);
+    }
+    // Broken chains return null, never a partial state — but only for
+    // the segment that actually routes through the missing link: keys
+    // anchored at the depth-50 checkpoint never touch 30:0.
+    const broken = { ...delta };
+    delete broken['30:0'];
+    assert.equal(reconstructState(broken, '49:0'), null);
+    assert.deepEqual(reconstructState(broken, '59:0'), snaps['59:0'].state);
+    assert.equal(reconstructState(delta, '99:0'), null);
+    assert.equal(reconstructState(null, '0:0'), null);
+    const cyclic = { '0:0': { mesId: 0, parent: '1:0', delta: { ops: [] } }, '1:0': { mesId: 1, parent: '0:0', delta: { ops: [] } } };
+    assert.equal(reconstructState(cyclic, '0:0'), null);
+});
+
+ok('owner edit semantics: materialised descendants keep their pre-edit states (v1.3.0 parity)', () => {
+    const { snaps } = buildFullChain();
+    const delta = toDeltaForm(snaps);
+    // The editor flow: materialise descendants of 1:0 BEFORE the edit.
+    const descendants = descendantKeys(delta, '1:0');
+    assert.deepEqual(descendants.sort(), ['2:0', '3:0', '4:0', '5:0']);
+    for (const k of descendants) {
+        if (!delta[k].state) delta[k] = { ...delta[k], state: reconstructState(delta, k) };
+    }
+    const preEdit2 = reconstructState(delta, '2:0');
+    const editedState = { ...emptyState(), scene: { location: 'owner rewrite', time: '', present: [] } };
+    delta['1:0'] = { ...delta['1:0'], state: editedState, editedByUser: true, stale: false };
+    // The edited snapshot reads back as the edit…
+    assert.deepEqual(reconstructState(delta, '1:0'), editedState);
+    // …and its descendants still read as their pre-edit states, exactly
+    // as the full-copy format behaved.
+    assert.deepEqual(reconstructState(delta, '2:0'), preEdit2);
+    assert.deepEqual(reconstructState(delta, '2:0'), snaps['2:0'].state);
+});
+
+ok('migration v1 -> v2 is lossless and idempotent', () => {
+    const { snaps } = buildFullChain();
+    const migrated = migrateSnapshotIndex(snaps);
+    assert.deepEqual(Object.keys(migrated).sort(), Object.keys(snaps).sort());
+    for (const [key, snap] of Object.entries(snaps)) {
+        assert.deepEqual(reconstructState(migrated, key), snap.state, `migration lost state at ${key}`);
+    }
+    assert.equal(migrated['0:0'].depth, 0);
+    assert.equal(migrated['3:0'].depth, 3);
+    assert.equal(migrated['1:1'].depth, 1);
+    // Message-0 snapshots (parent null) are genesis checkpoints: state kept.
+    assert.ok('state' in migrated['0:0']);
+    // Idempotent: migrating the migrated index changes nothing.
+    assert.deepEqual(migrateSnapshotIndex(migrated), migrated);
+    // An owner-edited v1 snapshot keeps its state through migration.
+    const withEdit = buildFullChain().snaps;
+    withEdit['2:0'] = { ...withEdit['2:0'], editedByUser: true };
+    const migratedEdit = migrateSnapshotIndex(withEdit);
+    assert.ok('state' in migratedEdit['2:0']);
+    assert.deepEqual(reconstructState(migratedEdit, '2:0'), withEdit['2:0'].state);
+});
+
+// ---------- v1.4.0: extraction coalescing plan (B16) ----------
+
+ok('batch plan coalesces a contiguous burst into one call', () => {
+    const messages = Array.from({ length: 8 }, (_, i) => ({ mes: `message ${i}`, swipe_id: 0, is_user: i % 2 === 0 }));
+    assert.deepEqual(planExtractionBatches([1, 2, 3, 4, 5], messages, {}), [{ type: 'batch', mesIds: [1, 2, 3, 4, 5] }]);
+    assert.deepEqual(planExtractionBatches([3], messages, {}), [{ type: 'single', mesId: 3 }]);
+    // Unsorted + duplicated input is normalised.
+    assert.deepEqual(planExtractionBatches([5, 3, 4, 3], messages, {}), [{ type: 'batch', mesIds: [3, 4, 5] }]);
+    // A gap splits the plan.
+    assert.deepEqual(planExtractionBatches([1, 2, 5], messages, {}), [
+        { type: 'batch', mesIds: [1, 2] }, { type: 'single', mesId: 5 },
+    ]);
+});
+
+ok('batch plan splits at system messages, empty texts and owner-edited snapshots', () => {
+    const messages = Array.from({ length: 8 }, (_, i) => ({ mes: `message ${i}`, swipe_id: 0 }));
+    messages[3] = { mes: 'system note', swipe_id: 0, is_system: true };
+    messages[6] = { mes: '   ', swipe_id: 0 };
+    const snaps = { '5:0': { editedByUser: true } };
+    const plan = planExtractionBatches([1, 2, 3, 4, 5, 6, 7], messages, snaps);
+    assert.deepEqual(plan, [
+        { type: 'batch', mesIds: [1, 2] },
+        { type: 'single', mesId: 3 },
+        { type: 'single', mesId: 4 },
+        { type: 'single', mesId: 5 },
+        { type: 'single', mesId: 6 },
+        { type: 'single', mesId: 7 },
+    ]);
+});
+
+// ---------- v1.4.0: cold-tier compaction (long-story survival) ----------
+
+function factState(facts, extra = {}) {
+    const s = emptyState();
+    s.facts = facts.map((text, i) => ({ id: `f0-${i + 1}`, text, evidenceMsg: 0, status: 'active' }));
+    return { ...s, ...extra };
+}
+
+ok('clipText clips at a word boundary and never invents text', () => {
+    const src = 'the harbour chain was forged in one night by the guild smiths';
+    const clipped = clipText(src, 30);
+    assert.ok(clipped.endsWith('…'));
+    assert.ok(src.startsWith(clipped.slice(0, -1)));
+    assert.ok(clipped.length <= 31);
+    assert.equal(clipText('short fact', 30), 'short fact');
+});
+
+ok('cold tier under budget renders every fact verbatim (fast path unchanged)', () => {
+    const s = factState(['the bell rings at mist', 'the vault floods each spring']);
+    s.facts.push({ id: 'f0-9', text: 'an old settled matter', evidenceMsg: 0, status: 'resolved' });
+    const cold = renderColdTier(s, 1200);
+    assert.match(cold, /Fact: the bell rings at mist/);
+    assert.match(cold, /Fact: the vault floods each spring/);
+    assert.ok(cold.length <= 1200);
+});
+
+ok('cold tier compaction: budget holds, span survives, nothing invented', () => {
+    const facts = [];
+    for (let i = 0; i < 60; i++) facts.push(`ledger fact number ${i} about the harbour works and the guild stores`);
+    const s = factState(facts);
+    const cold = renderColdTier(s, 400);
+    assert.ok(cold.length <= 400, `over budget: ${cold.length}`);
+    // The earliest fact is never silently dropped: its clip opens the fold.
+    const foldAt = cold.indexOf('Earlier facts (folded): ');
+    assert.ok(foldAt !== -1, 'expected a fold line');
+    assert.ok(cold.slice(foldAt).includes('ledger fact number 0'), 'earliest fact missing from the fold');
+    // Every fragment shown is a verbatim fact or a prefix clip of one.
+    for (const line of cold.split('\n')) {
+        if (line.startsWith('Fact: ')) {
+            assert.ok(facts.includes(line.slice(6)), `invented verbatim line: ${line}`);
+        } else if (line.startsWith('Earlier facts (folded): ')) {
+            for (const part of line.slice(24).split('; ')) {
+                if (part.startsWith('… (')) continue; // the omission marker
+                const bare = part.replace(/…$/, '');
+                assert.ok(facts.some(f => f.startsWith(bare)), `fold fragment not a fact prefix: ${part}`);
+            }
+        }
+    }
+});
+
+ok('cold tier prefers scene-relevant facts for the verbatim slots', () => {
+    const facts = [];
+    for (let i = 0; i < 30; i++) facts.push(`unrelated old fact ${i} about distant places and other people`);
+    facts.push('Mara holds the tide chart now'); // newest + relevant
+    const s = factState(facts, { scene: { location: 'the harbour', time: '', present: ['Mara'] } });
+    s.characters = { Mara: { location: 'the harbour', condition: '', holding: [], relationships: {} } };
+    const cold = renderColdTier(s, 300);
+    assert.ok(cold.length <= 300);
+    assert.match(cold, /Fact: Mara holds the tide chart now/);
+    // An unrelated old fact only appears folded (clipped), not verbatim.
+    assert.ok(!cold.includes('Fact: unrelated old fact 0'));
+    assert.ok(cold.includes('Earlier facts (folded):'));
+});
+
+ok('resolved facts fold when there is room, count when there is not', () => {
+    const s = factState(['one active fact']);
+    for (let i = 0; i < 5; i++) s.facts.push({ id: `f1-${i}`, text: `resolved matter ${i} closed`, evidenceMsg: 1, status: 'resolved' });
+    const roomy = renderColdTier(s, 1200);
+    assert.match(roomy, /Resolved \(folded\): resolved matter 0 closed/);
+    const tight = renderColdTier(s, 60);
+    assert.ok(tight.length <= 60);
+    assert.ok(!tight.includes('Resolved (folded)'));
+});
+
+ok('snapshot label flags a batched (coalesced) snapshot', () => {
+    const label = snapshotLabel({ mesId: 2, swipeId: 0, coalesced: true }, 'x');
+    assert.equal(label, 'Msg 2 · swipe 0 · batched — x…');
 });
 
 console.log(`\n${passed} tests passed`);

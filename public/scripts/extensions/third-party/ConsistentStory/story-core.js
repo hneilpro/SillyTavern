@@ -4,7 +4,19 @@
 // Every op must carry a verbatim evidence quote from the source message;
 // ops that fail validation are dropped, never half-applied.
 
-export const SNAPSHOT_VERSION = 1;
+export const SNAPSHOT_VERSION = 2;
+
+// Checkpoint cadence for delta storage (audit B9, v1.4.0): a snapshot
+// stores the FULL ledger only when its chain depth (parent-pointer
+// distance from a genesis snapshot) is a multiple of this interval —
+// or when the owner edited it. Every other snapshot stores only its
+// validated delta ops; its state is reconstructed by replaying from
+// the nearest checkpoint ancestor. 25 bounds reconstruction to at
+// most 24 delta replays (each a few validated ops over a KB-scale
+// state — sub-millisecond to low milliseconds) while cutting stored
+// state copies ~25x. It also matches the cadence the v1 design used
+// for its (never-wired) periodic full refresh.
+export const CHECKPOINT_INTERVAL = 25;
 
 export function hashText(text) {
     // FNV-1a 32-bit — content keying for snapshots, not a security hash.
@@ -109,6 +121,92 @@ export function validateOp(op, state, messageText) {
     return null;
 }
 
+// Apply ONE already-validated op to state, mutating it. Shared by
+// applyDelta (live extraction) and replayDelta (checkpoint
+// reconstruction) so the two paths can never drift apart: replaying
+// the ops applyDelta accepted, in order, over the same base state
+// reproduces the state applyDelta produced — the equivalence the
+// delta-storage tests pin.
+function applyOpUnchecked(state, op, mesId) {
+    switch (op.op) {
+        case 'set_scene':
+            if (typeof op.location === 'string') state.scene.location = op.location;
+            if (typeof op.time === 'string') state.scene.time = op.time;
+            if (Array.isArray(op.present)) state.scene.present = op.present.filter(x => typeof x === 'string');
+            break;
+        case 'move': {
+            const c = ensureCharacter(state, op.entity);
+            c.location = String(op.to ?? '');
+            break;
+        }
+        case 'set_condition':
+            ensureCharacter(state, op.entity).condition = String(op.condition ?? '');
+            break;
+        case 'set_relationship':
+            ensureCharacter(state, op.entity).relationships[String(op.with ?? '')] = String(op.text ?? '');
+            break;
+        case 'give_item': {
+            const id = itemIdFromName(op.item);
+            const holder = String(op.holder ?? '');
+            // Single-holder invariant: strip from any previous holder.
+            for (const c of Object.values(state.characters)) {
+                c.holding = c.holding.filter(x => x !== id);
+            }
+            if (!state.items[id]) state.items[id] = { name: String(op.item), holder: null, location: null, status: 'held' };
+            state.items[id].holder = holder || null;
+            state.items[id].location = null;
+            if (state.items[id].status === 'gone') state.items[id].status = 'held';
+            if (holder) ensureCharacter(state, holder).holding.push(id);
+            break;
+        }
+        case 'drop_item': {
+            const id = itemIdFromName(op.item);
+            for (const c of Object.values(state.characters)) {
+                c.holding = c.holding.filter(x => x !== id);
+            }
+            if (!state.items[id]) state.items[id] = { name: String(op.item), holder: null, location: null, status: 'dropped' };
+            state.items[id].holder = null;
+            state.items[id].location = String(op.location ?? state.scene.location ?? '');
+            state.items[id].status = 'dropped';
+            break;
+        }
+        case 'set_item_status': {
+            const id = itemIdFromName(op.item);
+            if (state.items[id]) {
+                state.items[id].status = String(op.status ?? state.items[id].status);
+                if (op.status === 'gone') {
+                    state.items[id].holder = null;
+                    for (const c of Object.values(state.characters)) {
+                        c.holding = c.holding.filter(x => x !== id);
+                    }
+                }
+            }
+            break;
+        }
+        case 'add_fact': {
+            // mesId in the ID (audit B14): two swipe branches
+            // re-extracting from the same base used to mint the
+            // same ID for different facts.
+            const id = `f${mesId}-${state.facts.length + 1}`;
+            state.facts.push({ id, text: String(op.text ?? ''), evidenceMsg: mesId, status: 'active' });
+            break;
+        }
+        case 'resolve_fact': {
+            const fact = state.facts.find(f => f.id === op.id) || state.facts.find(f => f.text === op.text);
+            if (fact) fact.status = 'resolved';
+            break;
+        }
+        case 'add_thread':
+            state.threads.push({ id: `t${mesId}-${state.threads.length + 1}`, text: String(op.text ?? ''), status: 'open' });
+            break;
+        case 'resolve_thread': {
+            const thread = state.threads.find(t => t.id === op.id) || state.threads.find(t => t.text === op.text);
+            if (thread) thread.status = 'resolved';
+            break;
+        }
+    }
+}
+
 // Apply validated ops to a deep copy of state. Returns { state, applied, rejected }.
 export function applyDelta(baseState, ops, messageText, mesId) {
     const state = JSON.parse(JSON.stringify(baseState ?? emptyState()));
@@ -117,86 +215,34 @@ export function applyDelta(baseState, ops, messageText, mesId) {
     for (const op of Array.isArray(ops) ? ops : []) {
         const error = validateOp(op, state, messageText);
         if (error) { rejected.push({ op, error }); continue; }
-        switch (op.op) {
-            case 'set_scene':
-                if (typeof op.location === 'string') state.scene.location = op.location;
-                if (typeof op.time === 'string') state.scene.time = op.time;
-                if (Array.isArray(op.present)) state.scene.present = op.present.filter(x => typeof x === 'string');
-                break;
-            case 'move': {
-                const c = ensureCharacter(state, op.entity);
-                c.location = String(op.to ?? '');
-                break;
-            }
-            case 'set_condition':
-                ensureCharacter(state, op.entity).condition = String(op.condition ?? '');
-                break;
-            case 'set_relationship':
-                ensureCharacter(state, op.entity).relationships[String(op.with ?? '')] = String(op.text ?? '');
-                break;
-            case 'give_item': {
-                const id = itemIdFromName(op.item);
-                const holder = String(op.holder ?? '');
-                // Single-holder invariant: strip from any previous holder.
-                for (const c of Object.values(state.characters)) {
-                    c.holding = c.holding.filter(x => x !== id);
-                }
-                if (!state.items[id]) state.items[id] = { name: String(op.item), holder: null, location: null, status: 'held' };
-                state.items[id].holder = holder || null;
-                state.items[id].location = null;
-                if (state.items[id].status === 'gone') state.items[id].status = 'held';
-                if (holder) ensureCharacter(state, holder).holding.push(id);
-                break;
-            }
-            case 'drop_item': {
-                const id = itemIdFromName(op.item);
-                for (const c of Object.values(state.characters)) {
-                    c.holding = c.holding.filter(x => x !== id);
-                }
-                if (!state.items[id]) state.items[id] = { name: String(op.item), holder: null, location: null, status: 'dropped' };
-                state.items[id].holder = null;
-                state.items[id].location = String(op.location ?? state.scene.location ?? '');
-                state.items[id].status = 'dropped';
-                break;
-            }
-            case 'set_item_status': {
-                const id = itemIdFromName(op.item);
-                if (state.items[id]) {
-                    state.items[id].status = String(op.status ?? state.items[id].status);
-                    if (op.status === 'gone') {
-                        state.items[id].holder = null;
-                        for (const c of Object.values(state.characters)) {
-                            c.holding = c.holding.filter(x => x !== id);
-                        }
-                    }
-                }
-                break;
-            }
-            case 'add_fact': {
-                // mesId in the ID (audit B14): two swipe branches
-                // re-extracting from the same base used to mint the
-                // same ID for different facts.
-                const id = `f${mesId}-${state.facts.length + 1}`;
-                state.facts.push({ id, text: String(op.text ?? ''), evidenceMsg: mesId, status: 'active' });
-                break;
-            }
-            case 'resolve_fact': {
-                const fact = state.facts.find(f => f.id === op.id) || state.facts.find(f => f.text === op.text);
-                if (fact) fact.status = 'resolved';
-                break;
-            }
-            case 'add_thread':
-                state.threads.push({ id: `t${mesId}-${state.threads.length + 1}`, text: String(op.text ?? ''), status: 'open' });
-                break;
-            case 'resolve_thread': {
-                const thread = state.threads.find(t => t.id === op.id) || state.threads.find(t => t.text === op.text);
-                if (thread) thread.status = 'resolved';
-                break;
-            }
-        }
+        applyOpUnchecked(state, op, mesId);
         applied.push(op);
     }
     return { state, applied, rejected };
+}
+
+// Replay previously-validated ops over a base state WITHOUT
+// re-validating (no message text exists at reconstruction time, and
+// none is needed: the ops were evidence-gated when extracted, and
+// op application is deterministic — same base + same ops + same
+// order = same state, which the reconstruction-equivalence tests
+// prove against full-copy chains). Unknown ops are skipped, never
+// half-applied. Returns a new state object.
+export function replayDelta(baseState, ops, mesId) {
+    const state = JSON.parse(JSON.stringify(baseState ?? emptyState()));
+    applyOpsInPlace(state, ops, mesId);
+    return state;
+}
+
+// Mutating variant for reconstruction chains: the caller owns the
+// working copy, so each delta must not pay another full deep copy
+// (at 24 replays over a large ledger that copy dominated the cost).
+function applyOpsInPlace(state, ops, mesId) {
+    for (const op of Array.isArray(ops) ? ops : []) {
+        if (op && typeof op === 'object' && KNOWN_OPS.has(op.op)) {
+            applyOpUnchecked(state, op, mesId);
+        }
+    }
 }
 
 // Join lines up to a character cap, WHOLE lines only (audit B10):
@@ -225,11 +271,164 @@ export function truncateLines(lines, cap, moreLabel) {
     return kept.join('\n');
 }
 
+// ---------- cold tier: relevance order + deterministic compaction ----------
+// Long-story survival (v1.4.0, owner addendum): once a story outgrows
+// the model's context window, this render is the model's ONLY memory
+// of early events, so the cold tier may not silently drop the oldest
+// facts the way plain line truncation did (at 264 active facts the
+// old render showed 19). The rules below are deterministic and can
+// only ever MERGE, CLIP or COUNT fact texts — never rewrite or
+// invent wording:
+//  1. Priority order: facts mentioning the current scene (location,
+//     present characters, character names, live item names — all read
+//     from the ledger itself) come first, in story order; the rest
+//     follow newest-first, so recent facts outrank old ones for the
+//     verbatim slots.
+//  2. Verbatim lines fill the budget in priority order, always
+//     reserving room for the fold when facts remain over.
+//  3. The facts that did not fit verbatim are FOLDED: one line of
+//     word-boundary-clipped prefixes in story order (oldest first),
+//     so the folded span still starts at the story's earliest folded
+//     fact. If even the clips overflow, middle clips are omitted
+//     (first and last always stay) behind an exact count marker.
+//  4. Resolved facts fold the same way when room remains after the
+//     active facts; when it does not, they stay an honest count.
+// Semantic summarisation (an extra model call) is deliberately NOT
+// done here — it is the v1.5 archival-tier spec in DESIGN.md.
+
+export const FACT_CLIP_CHARS = 72; // per-fact clip length inside a fold line
+// Chars held back for the fold while any fact remains over — sized to
+// the fold's minimum footprint (header + one short clip + the omission
+// marker), so a fold line can always be built when facts overflow.
+const FOLD_RESERVE = 72;
+
+export function clipText(text, max = FACT_CLIP_CHARS) {
+    const s = String(text ?? '');
+    if (s.length <= max) return s;
+    const cut = s.slice(0, max);
+    const sp = cut.lastIndexOf(' ');
+    return `${(sp > max * 0.5 ? cut.slice(0, sp) : cut)}…`;
+}
+
+// Terms the current scene makes relevant, from the ledger itself:
+// scene location, who is present, every character name, every live
+// item name. Short strings (< 3 chars) are ignored — too noisy.
+export function sceneTerms(state) {
+    const terms = new Set();
+    const add = (v) => { const t = String(v ?? '').trim().toLowerCase(); if (t.length >= 3) terms.add(t); };
+    add(state?.scene?.location);
+    for (const name of state?.scene?.present ?? []) add(name);
+    for (const name of Object.keys(state?.characters ?? {})) add(name);
+    for (const item of Object.values(state?.items ?? {})) {
+        if (item && item.status !== 'gone') add(item.name);
+    }
+    return [...terms];
+}
+
+export function factMatchesTerms(fact, terms) {
+    const text = String(fact?.text ?? '').toLowerCase();
+    return terms.some(t => text.includes(t));
+}
+
+// Active facts in injection priority order: scene-relevant first
+// (story order preserved), then the rest newest-first. Pure
+// reordering — the same facts, never edited.
+export function prioritizedFacts(state) {
+    const active = (state?.facts ?? []).filter(f => f.status === 'active');
+    const terms = sceneTerms(state);
+    const relevant = active.filter(f => factMatchesTerms(f, terms));
+    const rest = active.filter(f => !factMatchesTerms(f, terms)).reverse();
+    return [...relevant, ...rest];
+}
+
+// One fold line for facts (given in story order): clipped prefixes
+// joined with '; '. If the line exceeds budget, middle clips are
+// omitted — first and last always stay — behind a count marker; if
+// it still exceeds, the clip length itself shrinks (72 → 48 → 32 →
+// 21 → 16) and the fit is retried, so a fold exists whenever the
+// budget can hold the header, one short clip and the marker.
+// Returns null when not even that minimal fold fits the budget.
+export function foldLine(facts, budget, header) {
+    if (!facts.length || budget < 24) return null;
+    for (let clipMax = FACT_CLIP_CHARS; clipMax >= 16; clipMax = Math.floor(clipMax * 2 / 3)) {
+        const clips = facts.map(f => clipText(f.text, clipMax));
+        const line = fitClips(clips, budget, header);
+        if (line) return line;
+        if (clipMax <= 16) break;
+    }
+    return null;
+}
+
+function fitClips(clips, budget, header) {
+    const full = header + clips.join('; ');
+    if (full.length <= budget) return full;
+    if (clips.length <= 2) return null;
+    const marker = (omitted) => `… (${omitted} folded facts omitted)`;
+    const partsLength = (parts) => header.length + parts.reduce((n, p) => n + p.length, 0) + 2 * (parts.length - 1);
+    // Keep first + last + a story-order prefix of the middle clips,
+    // sized arithmetically (no repeated string building): the marker
+    // count is exact at every step, so the projection is exact.
+    const middle = clips.slice(1, -1);
+    const keptMiddle = [];
+    let parts = [clips[0], marker(middle.length), clips[clips.length - 1]];
+    for (const clip of middle) {
+        const trial = [clips[0], marker(middle.length - keptMiddle.length - 1), ...keptMiddle, clip, clips[clips.length - 1]];
+        if (partsLength(trial) > budget) break;
+        keptMiddle.push(clip);
+        parts = trial;
+    }
+    if (partsLength(parts) <= budget) return header + parts.join('; ');
+    // Last resort at this clip length: first clip + marker only.
+    parts = [clips[0], marker(clips.length - 1)];
+    return partsLength(parts) <= budget ? header + parts.join('; ') : null;
+}
+
+// Render the cold tier (established facts) within coldCap chars:
+// verbatim priority lines + a fold of the remainder + the resolved
+// fold/count. Always within budget; see the rules above.
+export function renderColdTier(state, coldCap = 1200) {
+    const facts = state?.facts ?? [];
+    const active = facts.filter(f => f.status === 'active');
+    const ordered = prioritizedFacts(state);
+    const resolved = facts.filter(f => f.status === 'resolved');
+    const lines = [];
+    const keptFacts = new Set();
+    let used = 0;
+    const push = (line) => { used += line.length + (lines.length ? 1 : 0); lines.push(line); };
+    // When every active fact fits verbatim, no fold room is reserved;
+    // otherwise the verbatim phase works to cap-minus-reserve so the
+    // fold of the remainder always has its minimum space.
+    const verbatimTotal = ordered.reduce((n, f) => n + `Fact: ${f.text}`.length, 0) + Math.max(0, ordered.length - 1);
+    const verbatimBudget = verbatimTotal <= coldCap ? coldCap : Math.max(0, coldCap - FOLD_RESERVE);
+    for (const fact of ordered) {
+        const line = `Fact: ${fact.text}`;
+        const cost = line.length + (lines.length ? 1 : 0);
+        if (used + cost <= verbatimBudget) { push(line); keptFacts.add(fact); }
+    }
+    const restChrono = active.filter(f => !keptFacts.has(f));
+    if (restChrono.length) {
+        const budget = coldCap - used - (lines.length ? 1 : 0);
+        const fold = foldLine(restChrono, budget, 'Earlier facts (folded): ');
+        if (fold) push(fold);
+        else push(`… (${restChrono.length} more facts)`);
+    }
+    if (resolved.length) {
+        const remaining = coldCap - used - (lines.length ? 1 : 0);
+        const fold = remaining > 0 ? foldLine(resolved, remaining, 'Resolved (folded): ') : null;
+        if (fold) push(fold);
+        else {
+            const countLine = `Resolved facts: ${resolved.length}`;
+            if (remaining >= countLine.length) push(countLine);
+        }
+    }
+    return lines.join('\n');
+}
+
 // Render the ledger as compact prompt text in two tiers.
 // Hot tier (scene + characters + held items + open threads) is capped at
-// hotCap chars; cold tier (active facts, then a resolved count) at
-// coldCap. Truncation is line-wise in priority order (scene line first,
-// facts last); cold content is dropped before hot ever is.
+// hotCap chars with line-wise truncation in priority order (scene line
+// first); cold tier (established facts) is relevance-ordered and
+// deterministically compacted into coldCap chars (see renderColdTier).
 export function renderState(state, { hotCap = 2000, coldCap = 1200 } = {}) {
     if (!state) return { hot: '', cold: '' };
     const hotLines = [];
@@ -254,18 +453,9 @@ export function renderState(state, { hotCap = 2000, coldCap = 1200 } = {}) {
     for (const t of openThreads) hotLines.push(`Open thread: ${t.text}`);
     const hot = truncateLines(hotLines, hotCap, 'more lines');
 
-    const coldLines = [];
-    for (const f of (state.facts || []).filter(f => f.status === 'active')) {
-        coldLines.push(`Fact: ${f.text}`);
-    }
-    let cold = truncateLines(coldLines, coldCap, 'more facts');
-    const resolvedCount = (state.facts || []).filter(f => f.status === 'resolved').length;
-    if (resolvedCount > 0) {
-        const line = `Resolved facts: ${resolvedCount}`;
-        if (!cold || cold.length + 1 + line.length <= coldCap) {
-            cold = cold ? `${cold}\n${line}` : line;
-        }
-    }
+    // Cold tier: relevance-ordered facts with deterministic
+    // compaction (see renderColdTier) — never a silent mid-list drop.
+    const cold = renderColdTier(state, coldCap);
     return { hot, cold };
 }
 
@@ -414,10 +604,168 @@ export function canStepSnapshot(keys, currentKey, dir) {
 // Picker label for one snapshot. The base snapshot (the one that will
 // be injected into the next generation) is named in plain words.
 export function snapshotLabel(snap, preview, { isBase = false } = {}) {
-    const flags = `${snap.editedByUser ? ' · edited by owner' : ''}${snap.failed ? ' · FAILED' : ''}${snap.stale ? ' · stale' : ''}`;
+    const flags = `${snap.editedByUser ? ' · edited by owner' : ''}${snap.failed ? ' · FAILED' : ''}${snap.stale ? ' · stale' : ''}${snap.coalesced ? ' · batched' : ''}`;
     const base = isBase ? ' — used for next reply' : '';
     const text = String(preview ?? '').replace(/\s+/g, ' ').slice(0, 40);
     return `Msg ${snap.mesId} · swipe ${snap.swipeId}${flags}${base} — ${text}…`;
+}
+
+// ---------- delta storage: checkpoints + reconstruction (v1.4.0, audit B9) ----------
+// A snapshot stores its full ledger ONLY at a checkpoint (chain depth
+// a multiple of CHECKPOINT_INTERVAL, a genesis snapshot, or an
+// owner-edited snapshot); every other snapshot stores just its
+// validated delta ops. Any snapshot's state is recovered by walking
+// parent pointers to the nearest state-carrying ancestor and
+// replaying the deltas forward. Because applyDelta's application is
+// deterministic and shared with replayDelta, the reconstructed state
+// is exactly the state the full-copy format stored — the tests prove
+// this on generated chains including swipe branches.
+
+export function isCheckpointDepth(depth) {
+    return Number.isInteger(depth) && depth % CHECKPOINT_INTERVAL === 0;
+}
+
+// Reconstruct the ledger state for one snapshot key. Returns a fresh
+// state object, or null when the chain is broken (missing link or a
+// parent cycle) — callers must treat null as "no trustworthy state"
+// and fall back, never inject a partial reconstruction.
+export function reconstructState(snapshots, key) {
+    if (!snapshots || typeof key !== 'string') return null;
+    const chain = [];
+    const seen = new Set();
+    let cur = key;
+    while (cur != null) {
+        if (seen.has(cur)) return null; // parent cycle — corrupt index
+        seen.add(cur);
+        const snap = snapshots[cur];
+        if (!snap) return null; // missing link
+        chain.push(snap);
+        if (snap.state) break; // checkpoint / edited anchor
+        cur = snap.parent ?? null;
+    }
+    const anchor = chain[chain.length - 1];
+    let state = anchor.state
+        ? JSON.parse(JSON.stringify(anchor.state))
+        : emptyState(); // genesis delta snapshot: its base is the empty ledger
+    if (!anchor.state && anchor.delta?.ops?.length) {
+        // A state-less root carries its own delta over the empty ledger.
+        applyOpsInPlace(state, anchor.delta.ops, anchor.mesId);
+    }
+    for (let i = chain.length - 2; i >= 0; i--) {
+        const snap = chain[i];
+        if (snap.state) { // an edited/checkpoint snapshot mid-chain: its stored state IS its state
+            state = JSON.parse(JSON.stringify(snap.state));
+            continue;
+        }
+        const ops = snap.delta?.ops;
+        if (Array.isArray(ops) && ops.length) {
+            applyOpsInPlace(state, ops, snap.mesId);
+        }
+        // delta null (failed / pass-through / coalesced) — the state
+        // passes through unchanged, exactly as the full-copy format
+        // stored it (failed and pass-through snapshots stored the
+        // parent's state; coalesced intermediates likewise).
+    }
+    return state;
+}
+
+// All keys whose reconstruction chain passes through `key` (its
+// descendants in the parent-pointer tree). Used before an owner edit
+// rewrites a snapshot's state: descendants are materialised to full
+// checkpoints first, so their states stay exactly what they were —
+// the v1.3.0 full-copy semantics, where an edit never retroactively
+// changed a descendant's stored state.
+export function descendantKeys(snapshots, key) {
+    const children = new Map();
+    for (const [k, snap] of Object.entries(snapshots ?? {})) {
+        if (snap?.parent) {
+            if (!children.has(snap.parent)) children.set(snap.parent, []);
+            children.get(snap.parent).push(k);
+        }
+    }
+    const out = [];
+    const seen = new Set([key]);
+    const queue = [...(children.get(key) ?? [])];
+    while (queue.length) {
+        const k = queue.shift();
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push(k);
+        for (const c of children.get(k) ?? []) queue.push(c);
+    }
+    return out;
+}
+
+// Migrate a v1 snapshot index (full state in every snapshot) to the
+// v2 delta format: assign chain depths, keep the full state only on
+// checkpoints and owner-edited snapshots, strip it elsewhere. Every
+// key and every other field is preserved, and no snapshot is dropped.
+// Lossless on any chain the v1 writer produced (each state there is
+// its parent's state plus its recorded delta — replay reproduces it);
+// a snapshot whose state cannot be derived (no delta, not failed,
+// not pass-through — nothing the v1 writer emits) conservatively
+// keeps its state. Idempotent: a v2 index passes through unchanged
+// apart from depth backfill.
+export function migrateSnapshotIndex(snapshots) {
+    const src = snapshots ?? {};
+    const depths = new Map();
+    const depthOf = (key, guard = new Set()) => {
+        if (depths.has(key)) return depths.get(key);
+        const snap = src[key];
+        if (!snap) return 0;
+        let depth = 0;
+        if (snap.parent != null && src[snap.parent] && !guard.has(snap.parent)) {
+            guard.add(key);
+            depth = depthOf(snap.parent, guard) + 1;
+        }
+        depths.set(key, depth);
+        return depth;
+    };
+    const out = {};
+    for (const [key, snap] of Object.entries(src)) {
+        const depth = depthOf(key);
+        const next = { ...snap, v: SNAPSHOT_VERSION, depth };
+        const underivable = !snap.delta && !snap.failed && !snap.passthrough;
+        const keepState = snap.state && (snap.editedByUser || isCheckpointDepth(depth) || underivable);
+        if (snap.state && !keepState) delete next.state;
+        out[key] = next;
+    }
+    return out;
+}
+
+// ---------- extraction scheduling: burst coalescing plan (v1.4.0, audit B16) ----------
+// Pure grouping for the extraction queue. Given the pending message
+// indices, the live messages, and the snapshot index, produce the
+// work plan: maximal runs of consecutive, extractable messages become
+// ONE batch (one model call, state committed at the run's end,
+// intermediates recorded as coalesced pass-throughs); anything that
+// must keep per-message handling — system messages (pass-through),
+// empty texts (no-op), owner-edited snapshots (sticky, never
+// overwritten) — and any non-contiguous index becomes a 'single'
+// step that the caller runs through the classic per-message path.
+export function planExtractionBatches(pendingMesIds, messages, snapshots) {
+    const sorted = [...new Set(pendingMesIds ?? [])].sort((a, b) => a - b);
+    const groups = [];
+    let run = [];
+    const flush = () => {
+        if (run.length === 1) groups.push({ type: 'single', mesId: run[0] });
+        else if (run.length > 1) groups.push({ type: 'batch', mesIds: [...run] });
+        run = [];
+    };
+    for (const mesId of sorted) {
+        const message = messages?.[mesId];
+        const existing = snapshots?.[snapshotKey(mesId, message?.swipe_id ?? 0)];
+        const barrier = !message || message.is_system || !(message.mes ?? '').trim() || !!existing?.editedByUser;
+        if (barrier) {
+            flush();
+            groups.push({ type: 'single', mesId });
+            continue;
+        }
+        if (run.length && mesId !== run[run.length - 1] + 1) flush();
+        run.push(mesId);
+    }
+    flush();
+    return groups;
 }
 
 // ---------- settings help (v1.3.0) ----------
