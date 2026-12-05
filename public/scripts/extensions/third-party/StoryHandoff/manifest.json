@@ -1,15 +1,15 @@
 {
     "author": "the owner",
-    "css": "style.css",
-    "description": "Hands the current roleplay to a hosted chat AI to draft the user's next reply as his persona, in first person \u2014 or to polish his own draft. Copies the instruction prompt to the clipboard and downloads a Markdown context file (card, scenario, persona, author's note, triggered lorebook entries, system/post-history instructions, example dialogues, Consistent Story ledger, summary, transcript) under a stable per-character filename so repeat downloads replace the same file. The include list is a collapsible group with a live size estimate, and its panel is its block inside the extensions drawer (Author's Note style), opened from the wand menu. Read-only: never edits chats, cards, or story data.",
+    "css": "style.css?v=1.7.2",
+    "description": "Hands the current roleplay to a hosted chat AI to draft the user's next reply as his persona, in first person \u2014 or to polish his own draft. Copies the instruction prompt to the clipboard and downloads a Markdown context file (card, scenario, persona, author's note, triggered lorebook entries, system/post-history instructions, example dialogues, Consistent Story ledger, summary, transcript) under a stable per-character filename so repeat downloads replace the same file. The include list is a collapsible group with a live size estimate, and its panel is a native left-side drawer (fillLeft), opened from the wand menu. Read-only: never edits chats, cards, or story data.",
     "display_name": "Story Handoff",
     "homePage": "",
     "hooks": {
         "activate": "init"
     },
-    "js": "index.js",
+    "js": "index.js?v=1.7.2",
     "loading_order": 100,
     "optional": [],
     "requires": [],
-    "version": "1.5.1"
+    "version": "1.7.2"
 }

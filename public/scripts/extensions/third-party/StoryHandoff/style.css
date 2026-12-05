@@ -61,11 +61,22 @@
 }
 
 .sh_settings .sh_inc_head .sh_inc_title {
-    flex: 0 0 auto;
+    /* Responsive fix (2026-12-05 width sweep): the title used to
+       be flex: 0 0 auto and the count flexed around it — in the
+       narrow gutter-width drawer band just above 1000px the pair
+       overflowed and the count ("8 of 12 on") was clipped by the
+       panel edge. The title now shrinks with an ellipsis and the
+       count always stays whole: the count is the state the
+       heading exists to show. */
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .sh_settings .sh_inc_count {
-    flex: 1 1 auto;
+    flex: 0 0 auto;
     font-weight: normal;
     font-size: 0.85em;
     opacity: 0.75;
@@ -151,14 +162,27 @@
 
 .sh_settings .sh_btnrow {
     display: flex;
+    flex-wrap: wrap;
     gap: 10px;
 }
 
 .sh_settings .sh_btnrow .menu_button {
-    flex: 1 1 0;
+    flex: 1 1 120px;
     width: auto;
     margin: 0;
-    white-space: nowrap;
+    /* Responsive fix (2026-12-05 width sweep): the nowrap label
+       used to be safe because the panel was always wide enough —
+       but above the 1000px breakpoint the native drawer width is
+       the screen gutter (249px at a 1001px window), where the
+       two-button row overflowed the panel and "Download context
+       file" was clipped mid-word by the panel's overflow:hidden,
+       and the single Reset button (min-content wider than the
+       gutter panel) was cut off the same way. Wrapping the row
+       and letting labels wrap means narrow panels stack the
+       buttons full-width instead of clipping them; at every
+       width where the labels fit on one line (mobile full-width
+       and normal desktop) the rendering is unchanged. */
+    white-space: normal;
 }
 
 /* ---------- native left drawer (v1.4.0) ---------- */
@@ -230,6 +254,20 @@
     cursor: pointer;
 }
 
+/* Close X (v1.7.0): the native floating-panel close — the same
+   fa-circle-xmark glyph with upstream's own .floating_panel_close
+   styling (20px, 50% opacity, full on hover) that the Author's
+   Note panel uses, so the head row reads as built-in. It is
+   NEVER hidden: on mobile the pin and popout hide (core's
+   treatment), the X stays — it is the explicit-close path the
+   owner's pinned click-away preference relies on. */
+.sh_panel .sh_panel_close {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+}
+
 /* Pin: core's pin visuals are ID-locked to the native pins
    (#lm_button_panel_pin_div etc.), so the same pattern is
    restated here for this drawer's own checkbox — 24px glyph,
@@ -265,6 +303,64 @@
 
 .sh_panel .sh_panel_pin:not(:checked) + .sh_pin_label .unchecked {
     display: inline;
+}
+
+/* ---------- per-item Preview (v1.7.0) ---------- */
+/* Each include row is now a flex wrapper: the checkbox label
+   flexes, the Preview button keeps its natural size at the right
+   edge. The button lives outside the <label> so clicking it can
+   never toggle the checkbox. At the narrow gutter widths the
+   label text wraps/ellipsizes inside its flex span (the core
+   .sh_settings rules above) and the button stays whole. */
+.sh_settings .sh_inc_row {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+}
+
+.sh_settings .sh_inc_row .checkbox_label {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.sh_settings .sh_preview_btn {
+    flex: 0 0 auto;
+    width: auto;
+    margin: 0;
+    padding: 2px 10px;
+    font-size: 0.88em;
+    white-space: nowrap;
+}
+
+/* The preview pop-up itself is core's dialog (rendered at the
+   top layer, outside .sh_settings), so these rules are keyed to
+   the wrapper class alone. Content scrolls INSIDE the pop-up;
+   the text preserves the file's line breaks and wraps long
+   lines, so nothing overflows sideways at any width — core
+   already renders the wide dialog near-full-width on mobile. */
+.sh_preview {
+    text-align: left;
+}
+
+.sh_preview .sh_preview_title {
+    margin: 0 0 6px;
+}
+
+.sh_preview .sh_preview_note {
+    opacity: 0.85;
+    font-size: 0.92em;
+    margin-bottom: 8px;
+}
+
+.sh_preview .sh_preview_text {
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-y: auto;
+    max-height: 60vh;
+    font-size: 0.92em;
+    line-height: 1.4;
+    text-align: left;
 }
 
 /* Dependency note (v1.4.0): shown under an include whose owning
@@ -310,4 +406,77 @@
     .sh_panel.maximized .sh_inc.open .sh_inc_body {
         grid-template-columns: 1fr;
     }
+}
+
+/* v1.6.0: the restored native left drawer's toggle stays in the DOM
+   (core's doNavbarIconClick operates on it) but renders nothing —
+   no book icon in the top bar. The wand entry drives the toggle. */
+#sh_drawer .drawer-toggle.sh_drawer_toggle_hidden {
+    display: none;
+}
+
+/* ---------- mobile (v1.6.1) ---------- */
+/* Core's mobile stylesheet (public/css/mobile-styles.css,
+   max-width: 1000px) grants its OWN side panels their mobile
+   geometry BY ID (#left-nav-panel, #right-nav-panel,
+   #floatingPrompt, #cfgConfig, #logprobsViewer): full viewport
+   width, height calc(100dvh - 45px) under the top bar,
+   bottom-rounded corners, doubled blur. Extension drawers are
+   not in that list, and the desktop .fillLeft height:100%
+   does not resolve to a usable height in the mobile layout —
+   the open panel collapsed to the 100px min-height sliver
+   under the top bar (measured at 390x844: 100px tall vs the
+   native panels' 799px; the "Include in the context file"
+   heading was sliced mid-glyph). This block restates core's
+   own mobile rule for this drawer's ID — same numbers, same
+   breakpoint — nothing more. It also covers a panel left in
+   .maximized (center) mode from desktop: the ID rule wins
+   over the maximized width, and core already hides the
+   maximize control itself on mobile. Desktop docking is
+   untouched. Core also hides the native pin controls on
+   mobile (#rm_button_panel_pin_div, #lm_button_panel_pin_div),
+   so the pin hides here too: pinning a full-screen overlay
+   is meaningless. The body still scrolls itself (.sh_scroll);
+   the panel box hides overflow exactly like the native ones. */
+@media screen and (max-width: 1000px) {
+    #sh_panel {
+        height: calc(100vh - 45px);
+        height: calc(100dvh - 45px);
+        min-width: 100dvw !important;
+        width: 100dvw !important;
+        max-width: 100dvw !important;
+        overflow-y: hidden;
+        border-left: 1px solid var(--SmartThemeBorderColor);
+        border-right: 1px solid var(--SmartThemeBorderColor);
+        border-bottom: 1px solid var(--SmartThemeBorderColor);
+        border-radius: 0 0 20px 20px;
+        top: var(--topBarBlockSize) !important;
+        left: 0 !important;
+        backdrop-filter: blur(calc(var(--SmartThemeBlurStrength) * 2));
+        -webkit-backdrop-filter: blur(calc(var(--SmartThemeBlurStrength) * 2));
+
+        @starting-style {
+            height: 0;
+        }
+    }
+
+    .sh_panel .sh_pin_div {
+        display: none;
+    }
+
+    /* Core hides .inline-drawer-maximize on mobile, but this
+       extension's own .sh_panel_popout display:flex outranks it
+       (equal specificity, later stylesheet) and would leave an
+       invisible-but-tappable maximize toggle in the head row —
+       the glyph itself is core-hidden, the wrapper was not.
+       Hide the wrapper too, as core intends. */
+    .sh_panel .sh_panel_popout {
+        display: none;
+    }
+}
+
+/* v1.7.2: wand entry open-state highlight (label stays static). */
+#sh_wand_toggle.sh_wand_open {
+    background: color-mix(in srgb, var(--SmartThemeQuoteColor, #d9a441) 12%, transparent);
+    border-radius: 6px;
 }

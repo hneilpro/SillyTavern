@@ -19,7 +19,7 @@ import {
     contextFileName,
     estimateTokens,
     buildContextFile,
-    panelToggleLabel,
+    panelToggleLabel, panelOpenIndicatorClass,
     wandEntryVisible,
     panelVisible,
     normalizePanelMode,
@@ -456,12 +456,22 @@ const fullInput = {
 }
 
 // ---------- panel / wand-menu state ----------
-// One wand entry ('Show/Hide Story Handoff') toggles the panel.
+// One wand entry toggles the panel. Breakage classification (a)
+// INTENTIONAL (the owner's explicit direction, 2026-12-05): the
+// Show/Hide label wording is superseded by a STATIC label —
+// 'AI Story Helper' in both states — with the open state carried
+// by an eye / eye-slash indicator class instead. These assertions
+// protect the NEW behaviour: label identical in both states, and
+// the indicator differing by state.
 // The entry exists only while the extension is enabled; the panel
 // shows only while enabled AND left open (persisted panelOpen).
 {
-    assert.strictEqual(panelToggleLabel(false), 'Show Story Handoff');
-    assert.strictEqual(panelToggleLabel(true), 'Hide Story Handoff');
+    assert.strictEqual(panelToggleLabel(false), 'AI Story Helper');
+    assert.strictEqual(panelToggleLabel(true), 'AI Story Helper');
+    assert.strictEqual(panelToggleLabel(false), panelToggleLabel(true));
+    assert.strictEqual(panelOpenIndicatorClass(true), 'fa-eye');
+    assert.strictEqual(panelOpenIndicatorClass(false), 'fa-eye-slash');
+    assert.notStrictEqual(panelOpenIndicatorClass(true), panelOpenIndicatorClass(false));
     assert.strictEqual(wandEntryVisible({ enabled: true }), true);
     assert.strictEqual(wandEntryVisible({ enabled: false }), false);
     assert.strictEqual(wandEntryVisible({}), false);
@@ -473,6 +483,69 @@ const fullInput = {
     assert.strictEqual(panelVisible({ enabled: false, panelOpen: false }), false);
     assert.strictEqual(panelVisible(), false);
     assert.strictEqual(panelVisible(null), false);
+}
+
+// ---------- per-section preview texts (v1.7.0) ----------
+// Protects: "per-item Preview shows exactly what export includes
+// — owner's explicit request 2026-12-05". The panel's Preview
+// button must show, for each include, the EXACT text that section
+// contributes to the context file — so buildContextFile exposes
+// the per-section parts it assembled (sectionTexts), keyed by the
+// include key, instead of the preview re-rendering anything.
+// A section text is present only when the section is actually
+// emitted (toggle on AND content present); a requested-but-empty
+// section has NO section text and appears in `missing` instead,
+// which is how the preview knows to say "no content" plainly.
+{
+    const rich = {
+        ...fullInput,
+        authorsNote: 'Keep the ferry bell motif in every scene.',
+        examples: '<START>\n{{user}}: Mind the lantern.\n{{char}}: Always do, ferryman.',
+        systemPrompt: 'You are Mara Venn, keeper of Gull Rock.',
+        postHistory: 'Answer in Mara\'s voice only.',
+        include: { card: true, persona: true, lorebook: true, ledger: true, summary: true, transcript: true, authorsNote: true, scenario: true, examples: true, systemPrompt: true, postHistory: true },
+    };
+    const built = buildContextFile(rich);
+    const st = built.sectionTexts;
+    assert.ok(st && typeof st === 'object', 'sectionTexts missing from build result');
+    assert.deepEqual(Object.keys(st).sort(), ['authorsNote', 'card', 'examples', 'ledger', 'lorebook', 'persona', 'postHistory', 'scenario', 'summary', 'systemPrompt', 'transcript']);
+    // Exact literals — the preview shows these strings verbatim.
+    assert.strictEqual(st.card, '# Character — Mara Venn\n\n## Description\n\nMara Venn keeps the Gull Rock lighthouse.\n\n## Personality\n\nDry, patient, stubborn.');
+    assert.strictEqual(st.scenario, '# Scenario\n\nA night ferry crossing.');
+    assert.strictEqual(st.persona, '# My persona — Tobin\n\nTobin is the new ferryman. He carries a brass key.');
+    assert.strictEqual(st.authorsNote, '# Author\'s Note\n\nKeep the ferry bell motif in every scene.');
+    assert.strictEqual(st.systemPrompt, '# System prompt in effect\n\nYou are Mara Venn, keeper of Gull Rock.');
+    assert.strictEqual(st.postHistory, '# Post-history instructions\n\nAnswer in Mara\'s voice only.');
+    assert.strictEqual(st.lorebook, '# World info\n\n### Ferry\n\nThe ferry runs until October.\n\nThe lantern is brass.');
+    assert.strictEqual(st.ledger, '# Story ledger\n\n## Current state\n\nTobin holds: brass key.\n\n## Established facts\n\nThe ferry ends in October.');
+    assert.strictEqual(st.summary, '# Story summary so far\n\nTobin arrived at Gull Rock and met Mara.');
+    assert.ok(st.transcript.startsWith('# Conversation so far\n\n'));
+    assert.ok(st.transcript.includes('**Mara Venn:** Mind the lantern, Tobin.'));
+    // Every section text appears verbatim in the exported file.
+    for (const [key, text] of Object.entries(st)) {
+        assert.ok(built.markdown.includes(text), `section text not verbatim in markdown: ${key}`);
+    }
+    // The prompt-at-top section is previewable too.
+    const prompt = buildPrompt(DEFAULT_PROMPT_TEMPLATE, { char: 'Mara Venn', user: 'Tobin', persona: 'x' });
+    const combined = buildContextFile({ ...rich, promptInFile: true, promptText: prompt });
+    assert.strictEqual(combined.sectionTexts.prompt, prompt.trim());
+    assert.ok(combined.markdown.includes(combined.sectionTexts.prompt));
+    const separate = buildContextFile({ ...rich, promptInFile: false, promptText: prompt });
+    assert.ok(!('prompt' in separate.sectionTexts));
+    // Toggle OFF: no section text for that include.
+    const off = buildContextFile({ ...rich, include: { ...rich.include, card: false, transcript: false } });
+    assert.ok(!('card' in off.sectionTexts));
+    assert.ok(!('transcript' in off.sectionTexts));
+    // Requested but EMPTY: no section text, named in missing —
+    // the preview's "no content" state keys off exactly this.
+    const empty = buildContextFile({ ...rich, summary: '  ', authorsNote: '' });
+    assert.ok(!('summary' in empty.sectionTexts));
+    assert.ok(!('authorsNote' in empty.sectionTexts));
+    assert.ok(empty.missing.some(m => m.key === 'summary'));
+    assert.ok(empty.missing.some(m => m.key === 'authorsNote'));
+    // Hot-only ledger: the section text carries only the hot tier.
+    const hotOnly = buildContextFile({ ...fullInput, ledger: { hot: 'Only hot.', cold: '' } });
+    assert.strictEqual(hotOnly.sectionTexts.ledger, '# Story ledger\n\n## Current state\n\nOnly hot.');
 }
 
 console.log('test-handoff-core: all assertions passed');

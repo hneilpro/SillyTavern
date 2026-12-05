@@ -261,8 +261,11 @@ export function estimateTokens(text) {
 // A section is emitted only when its toggle is on AND it has content
 // (the transcript emits whenever its toggle is on, even when empty,
 // so the file never silently lacks the conversation section).
-// Returns { markdown, sections, messageCount, approxTokens } where
-// sections lists the human names of the sections actually included.
+// Returns { markdown, sections, sectionTexts, missing,
+// messageCount, approxTokens } where sections lists the human
+// names of the sections actually included and sectionTexts maps
+// each emitted section's include key to its exact part text (the
+// per-item Preview source, v1.7.0).
 export function buildContextFile(input) {
     const {
         charName = 'Character',
@@ -286,6 +289,19 @@ export function buildContextFile(input) {
     const on = (key) => include[key] !== false;
     const sections = [];
     const parts = [];
+    // Per-section preview texts (v1.7.0): the exact part each
+    // emitted section contributed, keyed by include key. The
+    // panel's Preview button renders THESE strings — the same
+    // parts, from the same build, that join into the exported
+    // markdown — so a preview can never drift from what the file
+    // will contain. A section that is off or has no content emits
+    // nothing and gets no entry here (it lands in `missing` when
+    // requested), which is the preview's "no content" signal.
+    const sectionTexts = {};
+    const emit = (key, text) => {
+        parts.push(text);
+        if (key) sectionTexts[key] = text;
+    };
     // Requested-but-missing (v1.4.0): an include that is ON but has
     // no data used to vanish from the file without a trace, so the
     // hosted AI (and the owner) could not tell "not requested" from
@@ -299,7 +315,7 @@ export function buildContextFile(input) {
     };
 
     if (promptInFile && promptText && String(promptText).trim()) {
-        parts.push(String(promptText).trim());
+        emit('prompt', String(promptText).trim());
         parts.push('---');
         sections.push('Prompt');
     }
@@ -311,7 +327,7 @@ export function buildContextFile(input) {
         if (card.description && String(card.description).trim()) lines.push(`## Description\n\n${String(card.description).trim()}`);
         if (card.personality && String(card.personality).trim()) lines.push(`## Personality\n\n${String(card.personality).trim()}`);
         if (lines.length) {
-            parts.push(`# Character — ${charName}\n\n${lines.join('\n\n')}`);
+            emit('card', `# Character — ${charName}\n\n${lines.join('\n\n')}`);
             sections.push('Character card');
         } else {
             noteMissing('card', 'Character card');
@@ -325,14 +341,14 @@ export function buildContextFile(input) {
     // scenario — SillyTavern's resolver already substitutes a
     // per-chat override for the card text; the heading says which.
     if (on('scenario') && card.scenario && String(card.scenario).trim()) {
-        parts.push(`# Scenario${scenarioFromOverride ? ' (chat override)' : ''}\n\n${String(card.scenario).trim()}`);
+        emit('scenario', `# Scenario${scenarioFromOverride ? ' (chat override)' : ''}\n\n${String(card.scenario).trim()}`);
         sections.push('Scenario');
     } else if (on('scenario')) {
         noteMissing('scenario', 'Scenario');
     }
 
     if (on('examples') && examples && String(examples).trim()) {
-        parts.push(`# Example dialogues — ${charName}\n\n${String(examples).trim()}`);
+        emit('examples', `# Example dialogues — ${charName}\n\n${String(examples).trim()}`);
         sections.push('Example dialogues');
     } else if (on('examples')) {
         noteMissing('examples', 'Example dialogues');
@@ -341,28 +357,28 @@ export function buildContextFile(input) {
     if (on('persona') && persona && (String(persona.name ?? '').trim() || String(persona.description ?? '').trim())) {
         const name = String(persona.name ?? '').trim() || 'User';
         const desc = String(persona.description ?? '').trim();
-        parts.push(`# My persona — ${name}${desc ? `\n\n${desc}` : ''}`);
+        emit('persona', `# My persona — ${name}${desc ? `\n\n${desc}` : ''}`);
         sections.push('Persona');
     } else if (on('persona')) {
         noteMissing('persona', 'Persona');
     }
 
     if (on('authorsNote') && authorsNote && String(authorsNote).trim()) {
-        parts.push(`# Author's Note\n\n${String(authorsNote).trim()}`);
+        emit('authorsNote', `# Author's Note\n\n${String(authorsNote).trim()}`);
         sections.push("Author's Note");
     } else if (on('authorsNote')) {
         noteMissing('authorsNote', "Author's Note");
     }
 
     if (on('systemPrompt') && systemPrompt && String(systemPrompt).trim()) {
-        parts.push(`# System prompt in effect\n\n${String(systemPrompt).trim()}`);
+        emit('systemPrompt', `# System prompt in effect\n\n${String(systemPrompt).trim()}`);
         sections.push('System prompt');
     } else if (on('systemPrompt')) {
         noteMissing('systemPrompt', 'System prompt');
     }
 
     if (on('postHistory') && postHistory && String(postHistory).trim()) {
-        parts.push(`# Post-history instructions\n\n${String(postHistory).trim()}`);
+        emit('postHistory', `# Post-history instructions\n\n${String(postHistory).trim()}`);
         sections.push('Post-history instructions');
     } else if (on('postHistory')) {
         noteMissing('postHistory', 'Post-history instructions');
@@ -376,7 +392,7 @@ export function buildContextFile(input) {
             const title = typeof entry.comment === 'string' && entry.comment.trim() ? entry.comment.trim() : null;
             return title ? `### ${title}\n\n${String(entry.content).trim()}` : String(entry.content).trim();
         });
-        parts.push(`# World info\n\n${lines.join('\n\n')}`);
+        emit('lorebook', `# World info\n\n${lines.join('\n\n')}`);
         sections.push('Lorebook');
     }
 
@@ -387,12 +403,12 @@ export function buildContextFile(input) {
         const lines = [];
         if (String(ledger.hot ?? '').trim()) lines.push(`## Current state\n\n${String(ledger.hot).trim()}`);
         if (String(ledger.cold ?? '').trim()) lines.push(`## Established facts\n\n${String(ledger.cold).trim()}`);
-        parts.push(`# Story ledger\n\n${lines.join('\n\n')}`);
+        emit('ledger', `# Story ledger\n\n${lines.join('\n\n')}`);
         sections.push('Ledger');
     }
 
     if (on('summary') && summary && String(summary).trim()) {
-        parts.push(`# Story summary so far\n\n${String(summary).trim()}`);
+        emit('summary', `# Story summary so far\n\n${String(summary).trim()}`);
         sections.push('Summary');
     } else if (on('summary')) {
         noteMissing('summary', 'Story summary');
@@ -403,7 +419,7 @@ export function buildContextFile(input) {
         const list = Array.isArray(transcript) ? transcript : [];
         messageCount = list.length;
         const lines = list.map(m => `**${m.name}:** ${m.text}`);
-        parts.push(`# Conversation so far\n\n${lines.length ? lines.join('\n\n') : '(No messages yet.)'}`);
+        emit('transcript', `# Conversation so far\n\n${lines.length ? lines.join('\n\n') : '(No messages yet.)'}`);
         sections.push('Transcript');
     }
 
@@ -413,18 +429,26 @@ export function buildContextFile(input) {
     }
 
     const markdown = parts.join('\n\n') + '\n';
-    return { markdown, sections, missing, messageCount, approxTokens: estimateTokens(markdown) };
+    return { markdown, sections, sectionTexts, missing, messageCount, approxTokens: estimateTokens(markdown) };
 }
 
 // ---------- panel / wand-menu state (pure) ----------
-// One wand entry toggles the left panel; its label names the
-// action it will take, so the state reads at a glance. The entry
-// exists only while the extension is enabled, and the panel is
-// visible only while enabled AND left open. Disabling closes the
-// panel. These rules are pure so the node tests can pin them; the
-// DOM wiring in index.js must go through them.
+// One wand entry toggles the left panel. Its label is STATIC
+// (v1.7.2, the owner's direction, superseding the Show/Hide
+// wording): always 'AI Story Helper', identical in both states.
+// The open state rides a separate indicator icon class — eye
+// when open, eye-slash when closed — so state still reads at a
+// glance without the label ever changing. The entry exists only
+// while the extension is enabled, and the panel is visible only
+// while enabled AND left open. Disabling closes the panel. These
+// rules are pure so the node tests can pin them; the DOM wiring
+// in index.js must go through them.
 export function panelToggleLabel(panelOpen) {
-    return panelOpen ? 'Hide Story Handoff' : 'Show Story Handoff';
+    return 'AI Story Helper';
+}
+
+export function panelOpenIndicatorClass(panelOpen) {
+    return panelOpen ? 'fa-eye' : 'fa-eye-slash';
 }
 
 export function wandEntryVisible(settings) {
