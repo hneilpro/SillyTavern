@@ -1,7 +1,20 @@
-// Consistent Story v1.8.0 — auto-generated continuity ledger for the
+// Consistent Story v1.12.0 — auto-generated continuity ledger for the
 // current chat: who is where, who holds what, conditions, relationships,
 // facts and open threads. See DESIGN.md for the full design and the
 // research behind it. Short version:
+//  - Structured outfits + Locked Details + critic (v1.12.0): outfits
+//    may be structured items with state attributes (backward
+//    compatible with the free-text string); Locked Details are
+//    owner-authored hard facts stored per chat beside the snapshot
+//    index — never extracted, never evidence-gated, injected ahead
+//    of the ledger with first claim on the hot budget. The existing
+//    extraction call also returns critic violations (no extra call
+//    per message): a character message contradicting a locked
+//    detail or tracked state is NOT committed and is surfaced in
+//    the panel and on the message with a regenerate-as-new-swipe
+//    fix path; a USER message contradiction becomes a pending
+//    question (change or slip?) and commits nothing until the
+//    owner answers — intentional in-story actions never flag.
 //  - The ledger is a fixed-schema JSON object. The model only proposes
 //    DELTA ops with verbatim evidence quotes; story-core.js validates
 //    and applies them. No recursive prose summaries (they drift).
@@ -50,8 +63,12 @@ import {
     canStepSnapshot, snapshotLabel, stripUnsupportedSamplers,
     parseDeltaResponse, pruneBeyondLength, pruneDeadSwipes, helpIconHtml,
     reconstructState, migrateSnapshotIndex, descendantKeys,
-    planExtractionBatches, panelSceneView, locationPhrase, CHECKPOINT_INTERVAL, isCheckpointDepth,
-} from './story-core.js';
+    planExtractionBatches, panelSceneView, locationPhrase, CHECKPOINT_INTERVAL, isCheckpointDepth, normalizeState,
+    compactLedgerForPrompt, EXTRACT_LEDGER_TOKEN_BUDGET,
+    outfitText, normalizeLockedDetails, renderLockedBlock,
+    validateViolations, blockingViolations, userFlagFromViolation,
+    pendingFlagFor, resolveUserFlag, escapeHtml,
+} from './story-core.js?v=1.12.0';
 
 const MODULE = 'consistent_story';
 const LOG = '[ConsistentStory]';
@@ -87,7 +104,12 @@ const defaultSettings = {
     sceneEnabled: true,    // track outfits + scene objects; show the panel
     sceneInject: true,     // add the compact "Right now" line to the hot tier
     scenePanelOpen: false, // panel visibility, persisted across reloads
-    scenePanelPinned: false, // native drawer pin (v1.8.0): exempt from core's drawer close-all
+    scenePanelPinned: true, // native drawer pin (v1.8.0): exempt from core's drawer close-all.
+    // Default ON since 2026-12-05, the owner's explicit preference:
+    // core autocloses any unpinned drawer on an outside click, and
+    // the owner wants the panel to stay active until HE closes it.
+    // Unpinning in the panel restores core's autoclose by his own
+    // explicit act — nothing else may take the panel down.
 };
 
 function settings() {
@@ -111,6 +133,12 @@ function store() {
         chat_metadata[MODULE] = { version: SNAPSHOT_VERSION, snapshots: {} };
     }
     const st = chat_metadata[MODULE];
+    // v1.12.0 per-chat owner/critic data, stored beside the snapshot
+    // index (never inside snapshots: locked details are not derived
+    // from messages, so chain rebuilds must never touch them).
+    if (!Array.isArray(st.lockedDetails)) st.lockedDetails = [];
+    if (!Array.isArray(st.violations)) st.violations = [];
+    if (!Array.isArray(st.userFlags)) st.userFlags = [];
     if (st.version !== SNAPSHOT_VERSION && st.snapshots && Object.keys(st.snapshots).length) {
         // v1 -> v2 storage migration (audit B9): assign chain depths,
         // strip full states from non-checkpoint snapshots. Lossless —
@@ -170,7 +198,10 @@ function clearStateCache() {
 function snapshotState(storeRef, key) {
     const snap = storeRef?.snapshots?.[key];
     if (!snap) return null;
-    if (snap.state) return snap.state;
+    // v1.10.0 audit (defect L4): a checkpoint's stored state used to
+    // be returned by reference — any caller mutating it corrupted
+    // the stored ledger without a persist boundary. Hand out a copy.
+    if (snap.state) return structuredClone(snap.state);
     if (stateCacheStore !== storeRef) { stateCache.clear(); stateCacheStore = storeRef; }
     if (stateCache.has(key)) return stateCache.get(key);
     const state = reconstructState(storeRef.snapshots, key);
@@ -186,29 +217,53 @@ function snapshotState(storeRef, key) {
 // regenerated, MESSAGE_SWIPED switches injection to the parent.
 function committedSnapshot() {
     const st = store();
-    const key = baseSnapshotKey(st.snapshots, chat(), { excludeTail: excludeTailForGeneration });
-    if (!key) return null;
-    const state = snapshotState(st, key);
-    return state ? { key, snap: st.snapshots[key], state } : null;
+    // v1.10.0 audit (defect C3b): if the selected snapshot's chain
+    // cannot be reconstructed, injection used to turn OFF entirely.
+    // Fall back to the next older eligible snapshot instead —
+    // slightly older truth beats silence.
+    const excluded = {};
+    for (let attempt = 0; attempt < 50; attempt++) {
+        const pool = attempt === 0 ? st.snapshots : { ...st.snapshots, ...excluded };
+        const key = baseSnapshotKey(pool, chat(), { excludeTail: excludeTailForGeneration });
+        if (!key) return null;
+        const state = snapshotState(st, key);
+        if (state) return { key, snap: st.snapshots[key], state };
+        console.warn(LOG, `snapshot ${key}: state reconstruction failed — falling back to an older snapshot for injection`);
+        excluded[key] = { ...st.snapshots[key], failed: true };
+    }
+    return null;
 }
 
 function refreshInjection() {
     const s = settings();
     const found = s.enabled ? committedSnapshot() : null;
+    // Locked Details (v1.12.0): owner-authored hard facts take the
+    // FIRST claim on the shared hot-tier budget (capped inside
+    // renderLockedBlock) and render ahead of the ledger — they
+    // outrank model-derived state. They inject even before the
+    // first snapshot exists: the owner's facts do not wait for the
+    // tracker to catch up.
+    const locked = s.enabled
+        ? renderLockedBlock(store().lockedDetails, Math.max(0, s.hotMaxChars))
+        : { text: '', included: 0, dropped: 0 };
+    const lockedBlock = locked.text
+        ? `[Locked details — stated by the owner as current fact. These outrank the story state: never contradict them, never restate them as if they could change.]\n${locked.text}`
+        : '';
     if (!found) {
-        setExtensionPrompt(INJECT_HOT, '', s.hotPosition, s.hotDepth, s.hotScan, s.hotRole);
+        setExtensionPrompt(INJECT_HOT, lockedBlock, s.hotPosition, s.hotDepth, s.hotScan, s.hotRole);
         setExtensionPrompt(INJECT_COLD, '', s.coldPosition, s.coldDepth, s.coldScan, s.coldRole);
-        lastInjection = { key: null, chars: 0 };
+        lastInjection = { key: null, chars: lockedBlock.length };
         updateStatusLine();
         refreshScenePanel();
         return;
     }
+    const remainingHot = Math.max(0, s.hotMaxChars - (lockedBlock ? lockedBlock.length + 1 : 0));
     const { hot, cold } = renderState(found.state, {
-        hotCap: s.hotMaxChars, coldCap: s.coldMaxChars,
+        hotCap: remainingHot, coldCap: s.coldMaxChars,
         sceneLine: s.sceneEnabled && s.sceneInject,
     });
     const header = '[Story state — authoritative continuity ledger. If the reply would contradict it, follow the ledger. This is where everyone is NOW: never move characters back to earlier locations, and never replay an event the ledger marks completed.]';
-    const hotText = hot ? `${header}\n${hot}` : '';
+    const hotText = [lockedBlock, hot ? `${header}\n${hot}` : ''].filter(Boolean).join('\n');
     const coldText = cold ? `[Established facts]\n${cold}` : '';
     setExtensionPrompt(INJECT_HOT, hotText, s.hotPosition, s.hotDepth, s.hotScan, s.hotRole);
     setExtensionPrompt(INJECT_COLD, coldText, s.coldPosition, s.coldDepth, s.coldScan, s.coldRole);
@@ -238,22 +293,68 @@ const EXTRACTION_RULES = [
 const SCENE_RULES = [
     'Scene state: when the message states what a character is wearing (or that their clothing changed), emit set_outfit {entity, outfit} — outfit is a short description of what the character is wearing now, in the message\'s own terms. When the notable physical objects in the scene change (furniture, props, things visibly present in the room — NOT items someone holds), emit set_scene with "objects": the FULL current list of notable objects in the scene, replacing the old list.',
     'If the message does not say what a character is wearing, emit NO set_outfit for them — never fill the field with a placeholder or hedge (no "not specified", no describing that they are merely visible or present); leaving their recorded outfit unchanged is correct.',
+    'Structured outfits (v1.12.0): when you emit set_outfit, prefer the structured form — "items": [{"name": "charcoal blazer", "states": ["damp", "unbuttoned"]}, ...] — one entry per garment or accessory, with each item\'s CURRENT state words (worn/open/closed/damp/removed-style states the message supports). The free-text "outfit" string is still accepted for simple cases. Carry forward the states of items the message does not change: the items list is the character\'s FULL current outfit, replacing the old one.',
     'A character location (move) is a place — a room, a building, an area, a town. A position inside the scene ("by the table", "near the window", "at the chart table") is NOT a location: do not emit a move for it; the scene location already says where they are.',
 ];
 const EXTRACTION_REPAIR_LINE = 'IMPORTANT: your previous reply was not valid JSON ops. Reply with ONLY the JSON object — no prose, no code fences — and keep evidence quotes short.';
 
-function buildExtractionPrompt(baseState, speaker, text, { repair = false, scene = true } = {}) {
-    const lines = [...EXTRACTION_RULES, ...(scene ? SCENE_RULES : [])];
+// Critic rules (v1.12.0): the SAME extraction response also judges
+// the message — no extra model call per message. The critic checks
+// against the LOCKED DETAILS block (when present) and the CURRENT
+// LEDGER in the prompt; validateViolations in story-core re-checks
+// every claimed violation against the real sources before
+// anything acts on it, so an invented violation dies in validation.
+const CRITIC_RULES = [
+    'Critic check (same reply): also return "violations": a list of statements in the message that CONTRADICT a locked detail or the tracked state in the CURRENT LEDGER (a character\'s recorded outfit items and their states, who is present, locations, conditions, held items), or that CHANGE such a tracked state with no evidence in the message itself. Each violation is {"kind": "locked" | "state" | "unevidenced-change", "detail": a verbatim quote from the message, "conflictsWith": the locked detail text or the ledger claim it contradicts, copied from LOCKED DETAILS / CURRENT LEDGER, "category": "contradiction" | "action", "rewrite": one corrected sentence (optional — only when a single sentence can be fixed cleanly)}. When the message contradicts nothing, "violations" is []. Never invent a violation to fill the list.',
+    'Outfits in the ledger may be structured items with states (e.g. charcoal blazer (damp, unbuttoned)). A message that shows such an item in a different state (buttoned, removed, dry) without the message itself showing the change happen contradicts the ledger: kind "state", or "locked" when a locked detail covers it.',
+    'For a message from the USER\'s own character: their ACTIONS legitimately change the story (picking something up, going somewhere, deciding something) — mark those "action" and still record their ops normally. Only mark "contradiction" when the message ASSERTS an established fact differently (a clothing state, a place, who is present). Never flag dialogue, opinions, intentions, questions or new choices.',
+];
+
+// Bound the ledger embedded in an extraction prompt (v1.10.0
+// audit, defect H10): injection is capped, the extractor's input
+// was not — a long story's ledger grows until the side call itself
+// overflows the local model's context and every extraction starts
+// failing. The compaction itself lives in story-core.js
+// (compactLedgerForPrompt): staged, and denominated in ESTIMATED
+// TOKENS since gap fix G2 (2026-12-05) — the old cap here counted
+// 12000 characters of JSON against a token context, and never
+// re-checked its own result. This wrapper only adds the logging:
+// every compaction is visible, and a prompt copy that still
+// exceeds the budget after the final stage warns loudly instead
+// of passing silently.
+function ledgerForPrompt(state) {
+    const r = compactLedgerForPrompt(state);
+    if (r.stage > 0) {
+        console.log(LOG, `extraction prompt ledger compacted (stage ${r.stage}, ~${r.tokensBefore} -> ~${r.tokensAfter} est. tokens)`);
+    }
+    if (r.tokensAfter > EXTRACT_LEDGER_TOKEN_BUDGET) {
+        console.warn(LOG, `extraction prompt ledger still ~${r.tokensAfter} est. tokens after compaction (budget ${EXTRACT_LEDGER_TOKEN_BUDGET}) — the live scene alone exceeds it`);
+    }
+    return r.state;
+}
+
+function lockedBlockForPrompt(lockedDetails) {
+    const locked = normalizeLockedDetails(lockedDetails);
+    if (!locked.length) return null;
+    return `LOCKED DETAILS (owner-stated current facts — they outrank the ledger; a message statement contradicting one is a "locked" violation):\n${locked.map(d => `- ${d.text}`).join('\n')}`;
+}
+
+function buildExtractionPrompt(baseState, speaker, text, { repair = false, scene = true, lockedDetails = [] } = {}) {
+    const lines = [...EXTRACTION_RULES, ...(scene ? SCENE_RULES : []), ...CRITIC_RULES];
     if (repair) lines.push(EXTRACTION_REPAIR_LINE);
+    const lockedBlock = lockedBlockForPrompt(lockedDetails);
+    if (lockedBlock) lines.push(lockedBlock);
     lines.push(`CURRENT LEDGER:\n${JSON.stringify(baseState)}`, `NEW MESSAGE (${speaker}):\n${text}`);
     return lines.join('\n\n');
 }
 
 // Batch form (B16 coalescing): several settled messages, ONE call.
 // Same rules; the evidence pool is the union of the batch's texts.
-function buildBatchExtractionPrompt(baseState, entries, { repair = false, scene = true } = {}) {
-    const lines = [...EXTRACTION_RULES, ...(scene ? SCENE_RULES : [])];
+function buildBatchExtractionPrompt(baseState, entries, { repair = false, scene = true, lockedDetails = [] } = {}) {
+    const lines = [...EXTRACTION_RULES, ...(scene ? SCENE_RULES : []), ...CRITIC_RULES];
     if (repair) lines.push(EXTRACTION_REPAIR_LINE);
+    const lockedBlock = lockedBlockForPrompt(lockedDetails);
+    if (lockedBlock) lines.push(lockedBlock);
     lines.push(`CURRENT LEDGER:\n${JSON.stringify(baseState)}`);
     lines.push(`NEW MESSAGES (in order — evidence quotes may come from any of them):\n${entries.map(e => `(${e.speaker}):\n${e.text}`).join('\n\n')}`);
     return lines.join('\n\n');
@@ -293,6 +394,8 @@ let extractionInFlight = false;
 // does not emit these events — the extension's own calls never trip
 // the gate.)
 let generationInProgress = false;
+// When the current generation started (defect M8 watchdog).
+let generationStartedAt = 0;
 
 // Cross-chat race guard (audit B2): extraction awaits a model call
 // for seconds while chat()/store()/persist() re-resolve against the
@@ -312,10 +415,20 @@ function isAbortError(err) {
 // { status: 'aborted' } — aborted means "a generation took the GPU
 // or the owner stopped one": the caller re-queues, and NO failed
 // snapshot is written (audit B16: an abort is not a failure).
+// One extraction call gets at most this long before it counts as
+// abandoned (v1.10.0 audit, defect C5): a generateRaw call that never
+// settles used to wedge the queue processor with `processing` stuck
+// true — extractions silently stopped landing for the rest of the
+// session (the owner's snapshots once fell 40+ minutes behind with
+// no error anywhere). A timeout takes the 'aborted' path: re-queue,
+// never mark failed, and the queue lives to drain another day.
+const EXTRACT_TIMEOUT_MS = 240000;
+
 async function runExtractionAttempts(promptFor) {
     const s = settings();
     const attempts = Math.max(1, s.extractAttempts || 2);
     extractionInFlight = true;
+    let lastRaw = '';
     try {
         for (let attempt = 0; attempt < attempts; attempt++) {
             try {
@@ -327,21 +440,39 @@ async function runExtractionAttempts(promptFor) {
                 // until 2026-12-03. The prompt carries the format,
                 // parseDeltaResponse tolerates the shapes the model
                 // actually returns, and applyDelta validates every op.
-                const raw = await generateRaw({
-                    prompt: promptFor(attempt > 0),
-                    systemPrompt: 'You are a precise continuity tracker. Output only the requested JSON.',
-                    responseLength: s.extractResponseLength,
-                });
+                let timeoutId = null;
+                const raw = await Promise.race([
+                    generateRaw({
+                        prompt: promptFor(attempt > 0),
+                        systemPrompt: 'You are a precise continuity tracker. Output only the requested JSON.',
+                        responseLength: s.extractResponseLength,
+                    }),
+                    new Promise((_, reject) => {
+                        timeoutId = setTimeout(() => reject(new Error('extraction timed out')), EXTRACT_TIMEOUT_MS);
+                    }),
+                ]).finally(() => clearTimeout(timeoutId));
+                lastRaw = String(raw ?? '').slice(0, 300);
                 const parsed = parseDeltaResponse(raw);
-                if (parsed) return { status: 'ok', ops: parsed.ops };
+                if (parsed) return { status: 'ok', ops: parsed.ops, violations: parsed.violations ?? [] };
                 console.warn(LOG, 'extraction response was not a JSON ops object:', String(raw).slice(0, 200));
             } catch (err) {
                 if (isAbortError(err)) return { status: 'aborted' };
+                if (String(err?.message ?? '') === 'extraction timed out') {
+                    console.warn(LOG, 'extraction attempt timed out — treating as aborted (re-queue, not failed)');
+                    return { status: 'aborted' };
+                }
+                lastRaw = String(err?.message ?? err).slice(0, 300);
                 console.warn(LOG, `extraction attempt ${attempt + 1} failed`, err);
             }
             if (generationInProgress) return { status: 'aborted' };
         }
-        return { status: 'failed' };
+        // The failed snapshot keeps the last raw response (defect
+        // C6): until now a failed extraction left NO trace of what
+        // the model actually returned, so the failure mode (empty
+        // '{}', truncated JSON, prose) was unrecoverable after the
+        // fact — the owner's msg-12 extraction failed exactly this
+        // way and nobody could say why.
+        return { status: 'failed', lastRaw };
     } finally {
         extractionInFlight = false;
     }
@@ -353,16 +484,61 @@ async function runExtractionAttempts(promptFor) {
 // delta. A snapshot whose parent is missing restarts at depth 0,
 // which is always a checkpoint, so its state is stored and the chain
 // behind it can never dangle.
-function makeSnapshot({ mesId, swipeId, text, parentKey, parentSnap, delta, state, failed = false, passthrough = false, coalesced = false }) {
+function makeSnapshot({ mesId, swipeId, text, parentKey, parentSnap, delta, state, failed = false, passthrough = false, coalesced = false, error = null, violations = null, userHeld = false }) {
     const depth = parentSnap && Number.isInteger(parentSnap.depth) ? parentSnap.depth + 1 : 0;
     const snap = {
         v: SNAPSHOT_VERSION, mesId, swipeId, hash: hashText(text), parent: parentKey,
         delta, failed, editedByUser: false, depth,
     };
+    if (error) snap.error = String(error).slice(0, 300);
     if (passthrough) snap.passthrough = true;
     if (coalesced) snap.coalesced = true;
+    // Critic (v1.12.0): a snapshot committed as a pass-through
+    // because the critic blocked it (character message) or held it
+    // (user message awaiting the owner's answer) says so on its
+    // face, with the validated violations attached.
+    if (Array.isArray(violations) && violations.length) snap.violations = violations;
+    if (userHeld) snap.userHeld = true;
     if (isCheckpointDepth(depth)) snap.state = state;
     return snap;
+}
+
+// Record validated violations in the per-chat log the panel and
+// the message banners read (capped; newest last). Returns the
+// entries added.
+function recordViolations(storeRef, mesId, swipeId, violations, { advisory = false } = {}) {
+    const entries = (Array.isArray(violations) ? violations : []).map(v => ({
+        mesId, swipeId, kind: v.kind, detail: v.detail, conflictsWith: v.conflictsWith,
+        ...(v.rewrite ? { rewrite: v.rewrite } : {}),
+        ...(advisory ? { advisory: true } : {}),
+        at: Date.now(),
+    }));
+    if (!entries.length) return entries;
+    storeRef.violations = [...(Array.isArray(storeRef.violations) ? storeRef.violations : []), ...entries].slice(-20);
+    return entries;
+}
+
+// Bounded automatic retry for FAILED extractions (v1.10.0 audit,
+// defect C7): a failed snapshot used to stay failed until the owner
+// noticed and pressed "Update notes now" — nothing ever re-queued
+// it, so one bad model response froze the ledger at that message
+// for the rest of the session (the owner's msg-12 state never
+// landed). A failure now re-queues itself a few times with a delay;
+// the cap keeps a persistently unparseable message from looping
+// forever, and the failed flag + status line stay honest meanwhile.
+const failedRetryCounts = new Map();
+
+function scheduleFailedRetry(mesId, textHash) {
+    const epoch = chatEpoch;
+    const k = `${epoch}:${mesId}:${textHash}`;
+    const n = failedRetryCounts.get(k) ?? 0;
+    if (n >= 2) return;
+    failedRetryCounts.set(k, n + 1);
+    // Gap fix G6 (2026-12-05): the timer used to enqueue blindly —
+    // switch chats inside the 20s window and it queued that message
+    // INDEX in the new chat, a different message entirely. The
+    // retry belongs to the chat that scheduled it or to none.
+    setTimeout(() => { if (epoch === chatEpoch) enqueue(mesId); }, 20000);
 }
 
 function enqueue(mesId, { manual = false, sequential = false } = {}) {
@@ -398,6 +574,20 @@ function requeueUnfinished(mesIds, { epoch, storeRef }) {
 
 async function processQueue() {
     if (processing) return;
+    // v1.10.0 audit (defect M8): if a generation died without either
+    // ENDED or STOPPED firing (backend disconnect, tab failure), the
+    // B16 gate used to stay up forever and extraction silently
+    // stopped for the session. A generation older than the watchdog
+    // window is treated as dead and the gates are reset.
+    if (generationInProgress && generationStartedAt && Date.now() - generationStartedAt > 600000) {
+        console.warn(LOG, 'generation gate watchdog: no ENDED/STOPPED for 10 minutes — resetting the gate');
+        generationInProgress = false;
+        if (excludeTailForGeneration) { excludeTailForGeneration = false; refreshInjection(); }
+    }
+    // v1.10.0 audit (defect M7): disabling the extension mid-drain
+    // now actually stops it — queued items are dropped, not
+    // committed behind a disabled toggle.
+    if (!settings().enabled) { queue.length = 0; updateStatusLine(); return; }
     // Audit B16: while the owner's reply is generating, extraction
     // waits — GENERATION_ENDED/STOPPED re-kicks the queue.
     if (generationInProgress) { updateStatusLine(); return; }
@@ -482,12 +672,15 @@ async function extractForMessage(mesId, { force = false, epoch = chatEpoch, stor
     const key = snapshotKey(mesId, swipeId);
     const parentKey = mesId === 0 ? null : snapshotKey(mesId - 1, messages[mesId - 1].swipe_id ?? 0);
 
-    if (message.is_system) {
+    if (message.is_system || !text.trim()) {
         // Pass-through snapshot (audit B4): a system message used to
         // be skipped entirely, so the NEXT real message found no
         // parent and the ledger silently reset to empty. A system
         // message changes no story state — carry the parent's state
         // forward under its own snapshot so the chain stays unbroken.
+        // v1.10.0 audit (defect H7): EMPTY messages (blank swipe
+        // variants, empty imports) hit the same trap through a bare
+        // early return and are pass-throughs for the same reason.
         const existingSys = storeRef.snapshots[key];
         if (existingSys && existingSys.hash === hashText(text) && !existingSys.failed) return 'ok';
         if (mesId > 0 && !parentSnapshotFor(mesId, storeRef)) {
@@ -501,11 +694,11 @@ async function extractForMessage(mesId, { force = false, epoch = chatEpoch, stor
             parentSnap: mesId === 0 ? null : parentSnapshotFor(mesId, storeRef),
             delta: null, state: baseSys, passthrough: true,
         });
+        mirrorSnapshot(message, swipeId, storeRef.snapshots[key]);
         persist();
         refreshInjection();
         return 'ok';
     }
-    if (!text.trim()) return 'ok';
     const existing = storeRef.snapshots[key];
     if (existing && existing.hash === hashText(text)) {
         if (existing.editedByUser) return 'ok'; // sticky: never overwrite the owner's corrections
@@ -519,11 +712,51 @@ async function extractForMessage(mesId, { force = false, epoch = chatEpoch, stor
         if (r === 'aborted') return 'aborted';
         if (!stillCurrent()) return 'discarded';
     }
-    const base = (mesId === 0 ? null : parentStateFor(mesId, storeRef)) ?? emptyState();
     const parentSnap = mesId === 0 ? null : parentSnapshotFor(mesId, storeRef);
+    let base;
+    if (mesId === 0) {
+        base = emptyState();
+    } else {
+        base = parentStateFor(mesId, storeRef);
+        if (base === null) {
+            // v1.10.0 audit (defect C3): the parent snapshot EXISTS
+            // but its state cannot be reconstructed (broken chain).
+            // The old code silently fell back to an EMPTY ledger and
+            // committed the result as this message's snapshot —
+            // wiping the whole story history forward from here with
+            // no error anywhere. Fail closed instead: write nothing,
+            // surface it, and let the chain repair path rebuild.
+            if (parentSnap) {
+                console.error(LOG, `message ${mesId}: parent snapshot ${parentKey} exists but its state cannot be reconstructed (broken chain) — refusing to extract against an empty ledger`);
+                updateStatusLine('notes chain is broken — rebuild from the notes editor');
+                return 'error';
+            }
+            base = emptyState();
+        }
+    }
+
+    // Pending user flag (v1.12.0): a question about THIS message is
+    // waiting for the owner's answer — extraction must not commit
+    // a state change based on it. Commit/keep a held pass-through
+    // (prior state governs the next generation) and make NO model
+    // call while the question stands.
+    const pendingFlag = message.is_user ? pendingFlagFor(storeRef.userFlags, mesId, hashText(text)) : null;
+    if (pendingFlag) {
+        const held = storeRef.snapshots[key];
+        if (!held || held.hash !== hashText(text) || !held.userHeld) {
+            const snap = makeSnapshot({
+                mesId, swipeId, text, parentKey, parentSnap, delta: null, state: base, passthrough: true, userHeld: true,
+            });
+            storeRef.snapshots[key] = snap;
+            mirrorSnapshot(message, swipeId, snap);
+            persist();
+            refreshInjection();
+        }
+        return 'ok';
+    }
 
     const result = await runExtractionAttempts(
-        (repair) => buildExtractionPrompt(base, message.name || (message.is_user ? 'User' : 'Character'), text, { repair, scene: settings().sceneEnabled }),
+        (repair) => buildExtractionPrompt(ledgerForPrompt(base), message.name || (message.is_user ? 'User' : 'Character'), text, { repair, scene: settings().sceneEnabled, lockedDetails: storeRef.lockedDetails }),
     );
     if (!stillCurrent()) {
         // The owner switched chats while the model was answering.
@@ -533,16 +766,96 @@ async function extractForMessage(mesId, { force = false, epoch = chatEpoch, stor
         return 'discarded';
     }
     if (result.status === 'aborted' || generationInProgress) return 'aborted';
+    // v1.10.0 audit (defect H3): the owner may have edited THIS
+    // snapshot in the editor while the model call was in flight.
+    // The sticky check at the top ran before the call; re-check at
+    // commit time or the in-flight result overwrites the owner's
+    // correction seconds after the "tracker will build on your
+    // version" toast.
+    const atKeyNow = storeRef.snapshots[key];
+    if (atKeyNow?.editedByUser && atKeyNow.hash === hashText(text)) return 'ok';
     if (result.status === 'failed') {
         storeRef.snapshots[key] = makeSnapshot({
-            mesId, swipeId, text, parentKey, parentSnap, delta: null, state: base, failed: true,
+            mesId, swipeId, text, parentKey, parentSnap, delta: null, state: base, failed: true, error: result.lastRaw ?? null,
         });
+        mirrorSnapshot(message, swipeId, storeRef.snapshots[key]);
         persist();
         updateStatusLine('extraction failed — keeping previous state');
+        scheduleFailedRetry(mesId, hashText(text));
         return 'ok';
+    }
+    // Critic gating (v1.12.0): validated violations decide whether
+    // this message's delta may commit at all.
+    const violations = validateViolations(result.violations, {
+        messageText: text, lockedDetails: storeRef.lockedDetails, state: base,
+    });
+    if (violations.length && message.is_user) {
+        // User message: contradictions become pending QUESTIONS —
+        // never a block, never a silent change. Actions and
+        // advisory notes never flag (userFlagFromViolation
+        // filters). While a flag stands, the message is held
+        // (see the pending check above) and the prior committed
+        // state governs the next generation.
+        const flags = violations
+            .map(v => userFlagFromViolation(v, { mesId, swipeId, textHash: hashText(text) }))
+            .filter(Boolean);
+        if (flags.length) {
+            storeRef.userFlags = [
+                ...(Array.isArray(storeRef.userFlags) ? storeRef.userFlags : []).filter(f => !flags.some(n => n.id === f.id)),
+                ...flags,
+            ];
+            const snap = makeSnapshot({
+                mesId, swipeId, text, parentKey, parentSnap, delta: null, state: base, passthrough: true, userHeld: true, violations,
+            });
+            storeRef.snapshots[key] = snap;
+            mirrorSnapshot(message, swipeId, snap);
+            persist();
+            refreshInjection();
+            updateStatusLine('a question about your message is waiting in the Consistent Story panel');
+            return 'ok';
+        }
+    }
+    if (violations.length && !message.is_user) {
+        const blocking = blockingViolations(violations);
+        recordViolations(storeRef, mesId, swipeId, violations, { advisory: !blocking.length });
+        if (blocking.length) {
+            // Character message contradicting a locked detail or
+            // tracked state: the snapshot does NOT commit — the
+            // pre-message state stays current, and the violation
+            // is surfaced in the panel and on the message with a
+            // regenerate-as-new-swipe fix path.
+            const snap = makeSnapshot({
+                mesId, swipeId, text, parentKey, parentSnap, delta: null, state: base, passthrough: true, violations: blocking,
+            });
+            storeRef.snapshots[key] = snap;
+            mirrorSnapshot(message, swipeId, snap);
+            persist();
+            refreshInjection();
+            updateStatusLine('the last reply contradicted the story state — not recorded (see the panel)');
+            return 'ok';
+        }
+        persist();
     }
     const { state, applied, rejected } = applyDelta(base, filterSceneOps(result.ops), text, mesId);
     if (rejected.length) console.warn(LOG, `message ${mesId}: ${rejected.length} op(s) rejected`, rejected);
+    if (applied.length === 0 && rejected.length > 0) {
+        // v1.10.0 audit (defect C2): a reply whose ops were ALL
+        // rejected used to commit as a SUCCESSFUL empty delta — the
+        // message was marked tracked forever, injection kept serving
+        // the pre-message state, and the UI reported it as learned.
+        // That is a failed extraction: record it as one (with the
+        // rejection reasons) so the bounded retry can heal it.
+        const why = rejected.map(r => r.error).filter(Boolean).slice(0, 3).join('; ');
+        storeRef.snapshots[key] = makeSnapshot({
+            mesId, swipeId, text, parentKey, parentSnap, delta: null, state: base, failed: true,
+            error: `all ${rejected.length} op(s) rejected: ${why}`,
+        });
+        mirrorSnapshot(message, swipeId, storeRef.snapshots[key]);
+        persist();
+        updateStatusLine('extraction failed — keeping previous state');
+        scheduleFailedRetry(mesId, hashText(text));
+        return 'ok';
+    }
     const snapshot = makeSnapshot({
         mesId, swipeId, text, parentKey, parentSnap, delta: { ops: applied }, state,
     });
@@ -576,7 +889,22 @@ async function extractBatch(mesIds, { epoch = chatEpoch, storeRef = store() } = 
     }
     const parentSnap = first === 0 ? null : parentSnapshotFor(first, storeRef);
     const parentKey = first === 0 ? null : snapshotKey(first - 1, messages[first - 1].swipe_id ?? 0);
-    const base = (first === 0 ? null : parentStateFor(first, storeRef)) ?? emptyState();
+    let base;
+    if (first === 0) {
+        base = emptyState();
+    } else {
+        base = parentStateFor(first, storeRef);
+        if (base === null) {
+            // Defect C3, batch path: never extract a run against a
+            // silently-emptied ledger (see extractForMessage).
+            if (parentSnap) {
+                console.error(LOG, `batch ${first}-${last}: parent snapshot ${parentKey} exists but its state cannot be reconstructed (broken chain) — refusing to extract against an empty ledger`);
+                updateStatusLine('notes chain is broken — rebuild from the notes editor');
+                return 'error';
+            }
+            base = emptyState();
+        }
+    }
     const entries = mesIds.map(id => {
         const m = messages[id];
         return { mesId: id, swipeId: m.swipe_id ?? 0, speaker: m.name || (m.is_user ? 'User' : 'Character'), text: m.mes ?? '' };
@@ -584,16 +912,47 @@ async function extractBatch(mesIds, { epoch = chatEpoch, storeRef = store() } = 
     const combinedText = entries.map(e => e.text).join('\n');
     console.log(LOG, `batch extraction: ${entries.length} messages (${first}-${last}) in one call`);
     const result = await runExtractionAttempts(
-        (repair) => buildBatchExtractionPrompt(base, entries, { repair, scene: settings().sceneEnabled }),
+        (repair) => buildBatchExtractionPrompt(ledgerForPrompt(base), entries, { repair, scene: settings().sceneEnabled, lockedDetails: storeRef.lockedDetails }),
     );
     if (!stillCurrent()) {
         console.log(LOG, `discarding batch ${first}-${last}: the chat changed during the call`);
         return 'discarded';
     }
     if (result.status === 'aborted' || generationInProgress) return 'aborted';
+    // Critic in a batch (v1.12.0): a combined call cannot attribute
+    // a violation to one message reliably, and the gating rules
+    // differ for user vs character messages — so a batch carrying
+    // any validated violation falls back to the per-message path,
+    // which gates each message precisely. This costs extra calls
+    // only on the rare violation path; the common burst stays one
+    // call. Pending-held user messages likewise leave the batch:
+    // their hold is per-message state, checked in the single path.
+    if (result.status === 'ok') {
+        const batchViolations = validateViolations(result.violations, {
+            messageText: combinedText, lockedDetails: storeRef.lockedDetails, state: base,
+        });
+        const anyHeld = entries.some(e => messages[e.mesId]?.is_user
+            && pendingFlagFor(storeRef.userFlags, e.mesId, hashText(e.text)));
+        if (batchViolations.length || anyHeld) {
+            console.log(LOG, `batch ${first}-${last}: ${batchViolations.length} violation(s)${anyHeld ? ' / a held user message' : ''} — falling back to per-message extraction for precise gating`);
+            for (const id of mesIds) {
+                const r = await extractForMessage(id, { epoch, storeRef });
+                if (r !== 'ok') return r;
+            }
+            return 'ok';
+        }
+    }
     let prevKey = parentKey;
     let prevSnap = parentSnap;
     const commit = (entry, delta, state, flags = {}) => {
+        // Defect H3, batch path: never overwrite an owner-edited
+        // snapshot for the same text, even mid-batch.
+        const atKey = storeRef.snapshots[snapshotKey(entry.mesId, entry.swipeId)];
+        if (atKey?.editedByUser && atKey.hash === hashText(entry.text)) {
+            prevKey = snapshotKey(entry.mesId, entry.swipeId);
+            prevSnap = atKey;
+            return;
+        }
         const snap = makeSnapshot({
             mesId: entry.mesId, swipeId: entry.swipeId, text: entry.text,
             parentKey: prevKey, parentSnap: prevSnap, delta, state, ...flags,
@@ -604,15 +963,33 @@ async function extractBatch(mesIds, { epoch = chatEpoch, storeRef = store() } = 
         prevSnap = snap;
     };
     if (result.status === 'failed') {
-        for (const entry of entries.slice(0, -1)) commit(entry, null, base, { coalesced: true });
-        commit(entries[entries.length - 1], null, base, { failed: true });
+        const failedBatchTail = snapshotKey(last, entries[entries.length - 1].swipeId);
+        for (const entry of entries.slice(0, -1)) commit(entry, null, base, { coalesced: true, batchTail: failedBatchTail });
+        commit(entries[entries.length - 1], null, base, { failed: true, error: result.lastRaw ?? null });
         persist();
         updateStatusLine('extraction failed — keeping previous state');
+        scheduleFailedRetry(last, hashText(entries[entries.length - 1].text));
         return 'ok';
     }
     const { state, applied, rejected } = applyDelta(base, filterSceneOps(result.ops), combinedText, last);
     if (rejected.length) console.warn(LOG, `batch ${first}-${last}: ${rejected.length} op(s) rejected`, rejected);
-    for (const entry of entries.slice(0, -1)) commit(entry, null, base, { coalesced: true });
+    // Intermediates carry batchTail (defect H9): their recorded state
+    // is the batch base, which is only honest while the tail snapshot
+    // carrying the combined delta exists. firstMismatchIndex treats
+    // a coalesced snapshot whose batchTail vanished as a divergence.
+    const batchTail = snapshotKey(last, entries[entries.length - 1].swipeId);
+    if (applied.length === 0 && rejected.length > 0) {
+        // Defect C2, batch path: all ops rejected = failed, not a
+        // successful empty batch.
+        const why = rejected.map(r => r.error).filter(Boolean).slice(0, 3).join('; ');
+        for (const entry of entries.slice(0, -1)) commit(entry, null, base, { coalesced: true, batchTail });
+        commit(entries[entries.length - 1], null, base, { failed: true, error: `all ${rejected.length} op(s) rejected: ${why}` });
+        persist();
+        updateStatusLine('extraction failed — keeping previous state');
+        scheduleFailedRetry(last, hashText(entries[entries.length - 1].text));
+        return 'ok';
+    }
+    for (const entry of entries.slice(0, -1)) commit(entry, null, base, { coalesced: true, batchTail });
     commit(entries[entries.length - 1], { ops: applied }, state);
     persist();
     refreshInjection();
@@ -641,11 +1018,44 @@ function clearStaleMirror(message) {
     } catch { /* ignore */ }
 }
 
+// Mirror hygiene (gap fix G3, 2026-12-05): the commit paths all
+// mirror now, but snapshots also LEAVE the index — chain repair
+// prunes and truncates, the editor rebuilds — and their mirrors
+// used to linger in message.extra / swipe_info indefinitely, a
+// deleted snapshot still travelling with the chat as if current.
+// After any repair pass, drop every mirror whose snapshot key is
+// no longer in the index of record. Mirrors whose key still exists
+// are the commit paths' own fresh copies and are left alone.
+function purgeStaleMirrors() {
+    try {
+        const st = store();
+        const messages = chat();
+        for (let i = 0; i < (messages?.length ?? 0); i++) {
+            const message = messages[i];
+            if (message.extra?.[MODULE] && !st.snapshots[snapshotKey(i, message.swipe_id ?? 0)]) {
+                delete message.extra[MODULE];
+            }
+            if (Array.isArray(message.swipe_info)) {
+                message.swipe_info.forEach((info, j) => {
+                    if (info?.extra?.[MODULE] && !st.snapshots[snapshotKey(i, j)]) {
+                        delete info.extra[MODULE];
+                    }
+                });
+            }
+        }
+    } catch { /* mirror hygiene is best-effort; chat_metadata is the index of record */ }
+}
+
 // ---------- invalidation ----------
 
 function validateChainAndRepair() {
     const messages = chat();
     if (!messages?.length) { refreshInjection(); return; }
+    // v1.10.0 audit (defect M6a): a DISABLED extension must not
+    // mutate story data. Repairs (prune/truncate/rebuild) only run
+    // while enabled; the injection slots are cleared by
+    // refreshInjection either way.
+    if (!settings().enabled) { refreshInjection(); return; }
     const st = store();
     // Prune snapshots of messages that no longer exist (audit B11).
     const pruned = pruneBeyondLength(st.snapshots, messages.length);
@@ -653,27 +1063,33 @@ function validateChainAndRepair() {
         st.snapshots = pruned;
         persist();
     }
+    // Swipe isolation (v1.5.0): snapshots keyed by swipe slots that
+    // no longer exist (a deleted swipe shrinks the array) are pruned
+    // — the mismatch scan only visits selected swipes, and a
+    // lingering snapshot at a recycled slot id would otherwise be
+    // read as a future variant's base. v1.10.0 audit (defect H6):
+    // this prune used to run ONLY when the chain was otherwise
+    // clean, so the recycled-slot leak survived exactly when the
+    // chain was already dirty. It now runs unconditionally, first.
+    const deadPruned = pruneDeadSwipes(st.snapshots, messages);
+    const deadChanged = Object.keys(deadPruned).length !== Object.keys(st.snapshots).length
+        || Object.entries(deadPruned).some(([k, v]) => v.stale && !st.snapshots[k]?.stale);
+    if (deadChanged) {
+        st.snapshots = deadPruned;
+        persist();
+    }
     const mismatch = firstMismatchIndex(st.snapshots, messages);
     if (mismatch === -1) {
-        // Swipe isolation (v1.5.0): snapshots keyed by swipe slots
-        // that no longer exist (a deleted swipe shrinks the array)
-        // are pruned even when the selected path is consistent —
-        // the mismatch scan only visits selected swipes, and a
-        // lingering snapshot at a recycled slot id would otherwise
-        // be read as a future variant's base.
-        const deadPruned = pruneDeadSwipes(st.snapshots, messages);
-        const deadChanged = Object.keys(deadPruned).length !== Object.keys(st.snapshots).length
-            || Object.entries(deadPruned).some(([k, v]) => v.stale && !st.snapshots[k]?.stale);
-        if (deadChanged) {
-            st.snapshots = deadPruned;
-            persist();
-        }
+        // The prunes above may have removed snapshots; their
+        // mirrors must not outlive them (gap fix G3).
+        purgeStaleMirrors();
         refreshInjection();
         return;
     }
     console.log(LOG, `chain diverges at message ${mismatch}; truncating and rebuilding forward`);
     st.snapshots = truncateFrom(st.snapshots, mismatch);
     persist();
+    purgeStaleMirrors();
     refreshInjection();
     for (let i = mismatch; i < messages.length; i++) enqueue(i);
 }
@@ -685,6 +1101,23 @@ function onMessageSettled(mesId) {
     enqueue(mesId);
 }
 
+// Backfill (v1.10.0 audit, defect M6b): messages that simply have
+// NO snapshot (lost to a conditional-save race, a chat imported
+// from elsewhere, extraction off when they settled) were never
+// queued again — the chat sat indefinitely on an older snapshot
+// with no "catching up" signal. On chat open, queue every message
+// whose selected swipe lacks a snapshot; the queue coalesces them.
+function backfillMissingSnapshots() {
+    if (!settings().enabled || !settings().autoUpdate) return;
+    const messages = chat();
+    const st = store();
+    let queued = 0;
+    for (let i = 0; i < messages.length; i++) {
+        if (!st.snapshots[snapshotKey(i, messages[i].swipe_id ?? 0)]) { enqueue(i); queued++; }
+    }
+    if (queued) console.log(LOG, `backfilling ${queued} message(s) with no snapshot`);
+}
+
 function bindEvents() {
     // The local Ollama backend rejects the preset's typical_p sampler
     // ("typical_p is no longer supported"), which failed EVERY
@@ -694,7 +1127,21 @@ function bindEvents() {
     // extension's extraction calls only, via the settings-ready hook.
     if (event_types?.TEXT_COMPLETION_SETTINGS_READY) {
         eventSource.on(event_types.TEXT_COMPLETION_SETTINGS_READY, (params) => {
-            if (extractionInFlight) stripUnsupportedSamplers(params);
+            // Gap fix G4 (2026-12-05): the flag alone cannot tell
+            // WHOSE settings these are — core emits this event from
+            // getTextGenGenerationData for the owner's main
+            // generations too, with no caller identity in the
+            // payload. An extraction already in flight when the
+            // owner hits send used to strip the OWNER's params as
+            // they were prepared mid-overlap, silently changing his
+            // sampler settings for that reply. While a real
+            // generation is in progress the settings being prepared
+            // are treated as the owner's and never touched: the
+            // overlapped extraction may go out unstripped and fail
+            // against the backend, which is the safe direction — a
+            // failed extraction retries on its own; an altered
+            // owner generation is invisible and unrecoverable.
+            if (extractionInFlight && !generationInProgress) stripUnsupportedSamplers(params);
         });
     }
     eventSource.on(event_types.MESSAGE_RECEIVED, (mesId) => onMessageSettled(mesId));
@@ -702,9 +1149,24 @@ function bindEvents() {
     eventSource.on(event_types.MESSAGE_EDITED, () => validateChainAndRepair());
     eventSource.on(event_types.MESSAGE_DELETED, () => validateChainAndRepair());
     eventSource.on(event_types.MESSAGE_SWIPE_DELETED, () => validateChainAndRepair());
+    // Message decorations (v1.12.0): banners + the lock-a-detail
+    // action ride the message DOM, which core rebuilds on swipes,
+    // edits and chat loads without always firing an event this
+    // extension hears. A debounced observer keeps them attached.
+    {
+        let decoTimer = null;
+        const chatEl = document.getElementById('chat');
+        if (chatEl) {
+            new MutationObserver(() => {
+                clearTimeout(decoTimer);
+                decoTimer = setTimeout(() => decorateMessages(), 600);
+            }).observe(chatEl, { childList: true, subtree: false });
+        }
+    }
     eventSource.on(event_types.CHAT_CHANGED, () => {
         chatEpoch++; // invalidate every in-flight/queued extraction (B2)
         validateChainAndRepair();
+        backfillMissingSnapshots();
     });
     // Re-assert the injection at generation start (audit B5): the
     // last refresh before prompt assembly is the one that ships, and
@@ -718,6 +1180,7 @@ function bindEvents() {
         eventSource.on(event_types.GENERATION_STARTED, (type, _options, dryRun) => {
             if (dryRun) return;
             generationInProgress = true;
+            generationStartedAt = Date.now();
             // Swipe joins continue/regenerate here (v1.5.0): all
             // three (re)write the tail message, so the tail's own
             // snapshot — state extracted FROM the variant being
@@ -745,9 +1208,28 @@ function bindEvents() {
             validateChainAndRepair();
         });
     }
+    // Gap fix G5 (2026-12-05): the GENERATION_STARTED re-assert
+    // above rests on core's event order, verified against this
+    // fork's script.js — Generate() awaits the GENERATION_STARTED
+    // emit at its entry (before slash commands, before any prompt
+    // assembly), so the handler's refresh is the one that ships.
+    // This second hook is defence in depth for that assumption:
+    // it fires later in the same Generate() call, still before
+    // prompt assembly, and re-runs the same cheap hash-only scan —
+    // so if a future core update ever moves prompt assembly ahead
+    // of the first hook, the injection is still re-asserted from
+    // validated state before the prompt is built. Idempotent: when
+    // nothing diverged it costs one scan and one refresh.
+    if (event_types?.GENERATION_AFTER_COMMANDS) {
+        eventSource.on(event_types.GENERATION_AFTER_COMMANDS, (_type, _options, dryRun) => {
+            if (dryRun) return;
+            validateChainAndRepair();
+        });
+    }
     if (event_types?.GENERATION_ENDED) {
         eventSource.on(event_types.GENERATION_ENDED, () => {
             generationInProgress = false;
+            generationStartedAt = 0;
             if (excludeTailForGeneration) {
                 excludeTailForGeneration = false;
                 refreshInjection();
@@ -761,10 +1243,32 @@ function bindEvents() {
         // aborted is re-queued, never marked failed — audit B16).
         eventSource.on(event_types.GENERATION_STOPPED, () => {
             generationInProgress = false;
+            generationStartedAt = 0;
+            // v1.10.0 audit (defect C4): GENERATION_ENDED clears the
+            // tail exclusion, this handler never did — after the
+            // owner stopped a continue/regenerate/swipe, the flag
+            // stayed set and every later refresh injected one message
+            // BEHIND the last committed snapshot, silently dropping
+            // the newest settled state until some unrelated
+            // generation happened to end normally.
+            if (excludeTailForGeneration) {
+                excludeTailForGeneration = false;
+                refreshInjection();
+            }
             kickExtractionQueue();
         });
     }
     eventSource.on(event_types.MESSAGE_SWIPED, (mesId) => {
+        // v1.10.0 audit (defect C3): a swipe can orphan LATER
+        // messages' snapshots (their parent pointer names the swipe
+        // that was just abandoned). This handler used to refresh the
+        // injection directly, shipping the orphaned snapshot's facts
+        // — the previous swipe's details — into the panel and the
+        // next prompt. Validate/repair first: on divergence the
+        // chain truncates and rebuilds, and the injection falls back
+        // to the last snapshot that is genuinely on the selected
+        // path. validateChainAndRepair ends by refreshing injection.
+        validateChainAndRepair();
         const message = chat()[mesId];
         if (!message) return;
         const swipeId = message.swipe_id ?? 0;
@@ -904,6 +1408,17 @@ async function openNotesEditor() {
         if (!snap) return;
         try {
             const parsed = JSON.parse(area.value);
+            // v1.10.0 audit (defect C8): any valid JSON used to be
+            // accepted as a ledger — an array, a string, or a partial
+            // object would be stored as the snapshot's state and fed
+            // to the renderers, which assume the fixed schema. Only
+            // a plain object is a ledger; normalizeState fills any
+            // missing schema fields before it is stored.
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                toastr.error('That is not a ledger object — nothing was saved.');
+                return;
+            }
+            normalizeState(parsed);
             // Delta storage: descendants' states are DERIVED from this
             // snapshot, so before the edit lands, freeze every
             // descendant at its current (pre-edit) state by
@@ -914,12 +1429,23 @@ async function openNotesEditor() {
                 const d = st.snapshots[k];
                 if (d && !d.state) {
                     const frozen = snapshotState(st, k);
-                    if (frozen) d.state = frozen;
+                    if (frozen) {
+                        d.state = frozen;
+                        // Gap fix G3: a materialised descendant is a
+                        // state write like any other — mirror it.
+                        const dm = chat()[d.mesId];
+                        if (dm) mirrorSnapshot(dm, d.swipeId, d);
+                    }
                 }
             }
             snap.state = parsed;
             snap.editedByUser = true;
             snap.stale = false;
+            // Gap fix G3: the edit is a state write — the message
+            // mirror must carry the owner's version, not the
+            // pre-edit snapshot it was left holding.
+            const editedMessage = chat()[snap.mesId];
+            if (editedMessage) mirrorSnapshot(editedMessage, snap.swipeId, snap);
             persist();
             refreshInjection();
             toastr.success('Snapshot saved. The tracker will build on your version.');
@@ -935,6 +1461,7 @@ async function openNotesEditor() {
         if (!snap) return;
         store().snapshots = truncateFrom(store().snapshots, snap.mesId);
         persist();
+        purgeStaleMirrors();
         // An explicit rebuild keeps per-message granularity (the
         // owner asked for THIS chain rebuilt, not a batched pass).
         for (let i = snap.mesId; i < chat().length; i++) enqueue(i, { sequential: true });
@@ -947,6 +1474,388 @@ async function openNotesEditor() {
     // popup sizes to the editor, and the textarea flexes to fill any
     // extra height (see style.css).
     await callGenericPopup(wrap, POPUP_TYPE.TEXT, '', { okButton: 'Close', wide: true });
+}
+
+// ---------- locked details + critic UI (v1.12.0) ----------
+// All dynamic text below is written with textContent / createElement
+// — owner- and model-authored strings are never parsed as HTML.
+
+let lockedDraft = '';
+
+function panelSection(body, label) {
+    const sec = document.createElement('div');
+    sec.classList.add('cs_panel_section');
+    const lab = document.createElement('div');
+    lab.classList.add('cs_panel_label');
+    lab.textContent = label;
+    sec.appendChild(lab);
+    body.appendChild(sec);
+    return sec;
+}
+
+function panelButton(parent, text, onClick, cls = '') {
+    const b = document.createElement('button');
+    b.classList.add('menu_button');
+    if (cls) b.classList.add(cls);
+    b.textContent = text;
+    b.addEventListener('click', onClick);
+    parent.appendChild(b);
+    return b;
+}
+
+function addLockedDetail(text, createdFrom = null) {
+    const st = store();
+    const clean = String(text ?? '').trim();
+    if (!clean) { toastr.error('Write the detail first — one present-tense fact.'); return false; }
+    const next = normalizeLockedDetails([
+        ...normalizeLockedDetails(st.lockedDetails),
+        { id: `ld${Date.now()}`, text: clean, ...(Number.isInteger(createdFrom) ? { createdFrom } : {}) },
+    ]);
+    const landed = next.some(d => d.text === clean);
+    if (!landed) {
+        toastr.error(`That detail was not saved — the limit is 12 details of 200 characters each, with no duplicates.`);
+        return false;
+    }
+    st.lockedDetails = next;
+    persist();
+    refreshInjection();
+    return true;
+}
+
+function deleteLockedDetail(id) {
+    const st = store();
+    st.lockedDetails = normalizeLockedDetails(st.lockedDetails).filter(d => d.id !== id);
+    persist();
+    refreshInjection();
+}
+
+// Flag action (on/near a message): turn a plain-words correction
+// into a locked detail without opening the panel.
+async function openLockDetailPopup(mesId = null) {
+    const wrap = document.createElement('div');
+    wrap.classList.add('cs_editor');
+    const intro = document.createElement('p');
+    intro.classList.add('cs_intro');
+    intro.textContent = 'Lock a detail: a fact the story must never contradict. State it as a present fact — the way things ARE now ("Her coat is already unbuttoned and stays open"), not an instruction ("do not let her button it"). It is sent with every reply, ahead of the tracked state, and outranks it.';
+    wrap.appendChild(intro);
+    const area = document.createElement('textarea');
+    area.classList.add('text_pole', 'wide100p');
+    area.rows = 3;
+    area.maxLength = 200;
+    area.placeholder = 'One present-tense fact, up to 200 characters';
+    wrap.appendChild(area);
+    const row = document.createElement('div');
+    row.classList.add('flex-container', 'gap10px', 'cs_actionrow');
+    const saveBtn = document.createElement('button');
+    saveBtn.classList.add('menu_button');
+    saveBtn.textContent = 'Lock this detail';
+    saveBtn.addEventListener('click', () => {
+        if (addLockedDetail(area.value, mesId)) {
+            toastr.success('Detail locked — it now outranks the tracked state.');
+        }
+    });
+    row.appendChild(saveBtn);
+    wrap.appendChild(row);
+    await callGenericPopup(wrap, POPUP_TYPE.TEXT, '', { okButton: 'Close', wide: true });
+    area.focus();
+}
+
+// Resolve a pending user flag (see resolveUserFlag in the core).
+function applyUserFlagResolution(flag, resolution, { edit = false } = {}) {
+    const st = store();
+    const rec = resolveUserFlag(flag, resolution);
+    if (!rec) return;
+    st.userFlags = (Array.isArray(st.userFlags) ? st.userFlags : []).map(f => (f.id === flag.id ? rec : f));
+    if (rec.retireLockedText) {
+        // The owner overrode a locked detail with their message:
+        // retire the detail it contradicted (containment match,
+        // the same rule the critic validated against).
+        const wanted = rec.retireLockedText.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        st.lockedDetails = normalizeLockedDetails(st.lockedDetails).filter(d => {
+            const have = d.text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+            return !(have === wanted || have.includes(wanted) || wanted.includes(have));
+        });
+    }
+    persist();
+    if (rec.reextract) {
+        // Drop the held pass-through so the message's own state
+        // can commit now that the owner has confirmed the change.
+        const key = snapshotKey(flag.mesId, flag.swipeId ?? 0);
+        if (st.snapshots[key]?.userHeld) {
+            delete st.snapshots[key];
+            persist();
+        }
+        enqueue(flag.mesId, { manual: true });
+        toastr.success('Confirmed as a change — the tracker will record it, and the locked detail it replaced is retired.');
+    } else if (edit) {
+        openNativeMessageEdit(flag.mesId, flag.governing);
+    } else {
+        toastr.success('Marked as a slip — the recorded state governs the next reply.');
+    }
+    refreshInjection();
+    decorateMessages();
+}
+
+function openNativeMessageEdit(mesId, governing = '') {
+    const el = document.querySelector(`#chat .mes[mesid="${mesId}"]`);
+    if (!el) { toastr.error('That message is not on screen right now.'); return; }
+    el.scrollIntoView({ block: 'center' });
+    const editBtn = el.querySelector('.mes_edit');
+    if (editBtn) {
+        editBtn.click();
+        if (governing) toastr.info(`Edit your message so it matches the recorded state: ${governing}`);
+    } else {
+        toastr.error('The message editor could not be opened for that message.');
+    }
+}
+
+// One-click fix path for a blocked character message: regenerate
+// that reply as a NEW swipe (the flagged swipe stays in the swipe
+// list; the new swipe generates from the pre-message state, which
+// is exactly the state the critic protected).
+function regenerateAsNewSwipe(mesId) {
+    const messages = chat();
+    if (mesId !== messages.length - 1) {
+        toastr.error('Only the latest reply can be regenerated as a new swipe.');
+        return;
+    }
+    const el = document.querySelector(`#chat .mes[mesid="${mesId}"]`);
+    const btn = el?.querySelector('.swipe_right');
+    if (!btn) { toastr.error('The swipe control for that message was not found.'); return; }
+    clearViolationsFor(mesId);
+    btn.click();
+    toastr.info('Regenerating as a new swipe — swipe back any time to see the flagged version.');
+}
+
+// Targeted sentence fix: only when the critic offered a rewrite
+// AND the offending sentence appears verbatim exactly once — the
+// fix then swaps that one sentence and lands as a new swipe.
+function applySentenceFix(entry) {
+    const messages = chat();
+    const m = messages[entry.mesId];
+    if (!m || !entry.rewrite) return;
+    const text = m.mes ?? '';
+    if (text.split(entry.detail).length - 1 !== 1) {
+        toastr.error('The flagged sentence no longer matches the message exactly — use regenerate instead.');
+        return;
+    }
+    const fixed = text.replace(entry.detail, entry.rewrite);
+    if (!Array.isArray(m.swipes) || !m.swipes.length) m.swipes = [text];
+    m.swipes = [...m.swipes, fixed];
+    m.swipe_id = m.swipes.length - 1;
+    m.mes = fixed;
+    clearViolationsFor(entry.mesId);
+    persist();
+    const ctx = getContext();
+    if (typeof ctx.reloadCurrentChat === 'function') ctx.reloadCurrentChat();
+    else toastr.success('Sentence fix saved as a new swipe — it appears when the chat reloads.');
+}
+
+function clearViolationsFor(mesId) {
+    const st = store();
+    st.violations = (Array.isArray(st.violations) ? st.violations : []).filter(v => v.mesId !== mesId);
+    persist();
+    refreshScenePanel();
+    decorateMessages();
+}
+
+// Manual audit: ONE critic call over the recent messages against
+// the locked details + current ledger (the owner's own trigger —
+// the per-message critic rides the extraction call instead).
+async function runAudit() {
+    if (generationInProgress || extractionInFlight || processing) {
+        toastr.error('Wait for the current reply / note update to finish, then audit.');
+        return;
+    }
+    const found = committedSnapshot();
+    if (!found) { toastr.error('No tracked state yet — there is nothing to audit against.'); return; }
+    const messages = chat();
+    const recent = messages.slice(-8);
+    if (!recent.length) return;
+    const st = store();
+    const firstIdx = messages.length - recent.length;
+    const prompt = [
+        'You are a story continuity critic. Given LOCKED DETAILS, the CURRENT LEDGER and the RECENT MESSAGES, list every statement in the messages that contradicts a locked detail or the ledger state (outfit items and their states, who is present, locations, conditions, held items), or that changes such a state with no evidence in the messages.',
+        'Output ONLY a JSON object {"violations": [{"kind": "locked" | "state" | "unevidenced-change", "detail": a verbatim quote from the messages, "conflictsWith": the locked detail text or ledger claim it contradicts, "category": "contradiction" | "action", "rewrite": one corrected sentence (optional)}]}. Actions a character (including the user\'s) deliberately takes are category "action" and are NOT contradictions. If nothing contradicts, return {"violations": []}.',
+        lockedBlockForPrompt(st.lockedDetails) ?? 'LOCKED DETAILS: none',
+        `CURRENT LEDGER:\n${JSON.stringify(ledgerForPrompt(found.state))}`,
+        `RECENT MESSAGES:\n${recent.map((m, i) => `(${m.name || (m.is_user ? 'User' : 'Character')}):\n${m.mes ?? ''}`).join('\n\n')}`,
+    ].join('\n\n');
+    toastr.info('Auditing the recent story…');
+    const result = await runExtractionAttempts(() => prompt);
+    if (result.status !== 'ok') { toastr.error('The audit call did not complete — nothing was changed.'); return; }
+    const combined = recent.map(m => m.mes ?? '').join('\n');
+    const violations = validateViolations(result.violations, {
+        messageText: combined, lockedDetails: st.lockedDetails, state: found.state,
+    });
+    const attributed = violations.map(v => {
+        const idx = recent.findIndex(m => String(m.mes ?? '').replace(/\s+/g, ' ').includes(String(v.detail).replace(/\s+/g, ' ')));
+        return { ...v, mesId: idx >= 0 ? firstIdx + idx : messages.length - 1 };
+    });
+    st.lastAudit = { at: Date.now(), violations: attributed };
+    persist();
+    refreshScenePanel();
+    toastr.success(attributed.length ? `Audit found ${attributed.length} contradiction(s) — listed in the panel.` : 'Audit clean — no contradictions found.');
+}
+
+// Panel: the Locked Details section (CRUD) — rendered on every
+// panel refresh; the add-input's draft survives refreshes via
+// lockedDraft so a background note update cannot eat typing.
+function renderLockedSection(body) {
+    const st = store();
+    const sec = panelSection(body, 'Locked details — your facts, they outrank the tracker');
+    const details = normalizeLockedDetails(st.lockedDetails);
+    if (!details.length) {
+        const none = document.createElement('div');
+        none.classList.add('cs_panel_items');
+        none.textContent = 'None yet. Lock a fact the story must never contradict.';
+        sec.appendChild(none);
+    }
+    for (const d of details) {
+        const row = document.createElement('div');
+        row.classList.add('cs_locked_row');
+        const txt = document.createElement('span');
+        txt.classList.add('cs_locked_text');
+        txt.textContent = d.text;
+        const del = document.createElement('button');
+        del.classList.add('menu_button', 'cs_locked_del');
+        del.textContent = 'Remove';
+        del.addEventListener('click', () => deleteLockedDetail(d.id));
+        row.append(txt, del);
+        sec.appendChild(row);
+    }
+    const hint = document.createElement('div');
+    hint.classList.add('cs_panel_hint');
+    hint.textContent = 'State each as a present fact — the way things ARE now. Up to 12 details, 200 characters each; they are sent first with every reply.';
+    sec.appendChild(hint);
+    const addRow = document.createElement('div');
+    addRow.classList.add('cs_locked_addrow');
+    const input = document.createElement('input');
+    input.classList.add('text_pole', 'cs_locked_input');
+    input.type = 'text';
+    input.maxLength = 200;
+    input.placeholder = 'New locked detail, stated as a present fact';
+    input.value = lockedDraft;
+    input.addEventListener('input', () => { lockedDraft = input.value; });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') addBtn.click(); });
+    const addBtn = document.createElement('button');
+    addBtn.classList.add('menu_button');
+    addBtn.textContent = 'Lock it';
+    addBtn.addEventListener('click', () => {
+        if (addLockedDetail(input.value)) { lockedDraft = ''; input.value = ''; }
+    });
+    addRow.append(input, addBtn);
+    sec.appendChild(addRow);
+}
+
+// Panel: the Checks section — pending questions about the owner's
+// own messages first (they gate state), then critic violations on
+// character messages with their fix paths, then the manual audit.
+function renderChecksSection(body) {
+    const st = store();
+    const sec = panelSection(body, 'Checks — contradictions the tracker caught');
+    const pending = (Array.isArray(st.userFlags) ? st.userFlags : []).filter(f => f.status === 'pending');
+    for (const flag of pending) {
+        const box = document.createElement('div');
+        box.classList.add('cs_check_box', 'cs_check_pending');
+        const q = document.createElement('div');
+        q.classList.add('cs_check_text');
+        q.textContent = `Your message ${flag.mesId}: you said "${flag.said}" — but the recorded state says "${flag.governing}". Intentional change, or a slip? Nothing from that message is recorded until you answer.`;
+        box.appendChild(q);
+        const row = document.createElement('div');
+        row.classList.add('cs_check_btns');
+        panelButton(row, "It's a change", () => applyUserFlagResolution(flag, 'change'));
+        panelButton(row, "It's a slip — edit my message", () => applyUserFlagResolution(flag, 'slip', { edit: true }));
+        panelButton(row, "It's a slip — state governs", () => applyUserFlagResolution(flag, 'slip'));
+        box.appendChild(row);
+        sec.appendChild(box);
+    }
+    const viols = (Array.isArray(st.violations) ? st.violations : []).slice(-5).reverse();
+    for (const v of viols) {
+        const box = document.createElement('div');
+        box.classList.add('cs_check_box');
+        const t = document.createElement('div');
+        t.classList.add('cs_check_text');
+        t.textContent = `Message ${v.mesId}: "${v.detail}" contradicts "${v.conflictsWith}"${v.advisory ? ' (noted — the state change was recorded)' : ' — that reply was NOT recorded'}.`;
+        box.appendChild(t);
+        const row = document.createElement('div');
+        row.classList.add('cs_check_btns');
+        if (!v.advisory && v.mesId === chat().length - 1) {
+            panelButton(row, 'Regenerate as new swipe', () => regenerateAsNewSwipe(v.mesId));
+        }
+        if (v.rewrite) panelButton(row, 'Apply sentence fix as new swipe', () => applySentenceFix(v));
+        panelButton(row, 'Dismiss', () => clearViolationsFor(v.mesId));
+        box.appendChild(row);
+        sec.appendChild(box);
+    }
+    const audit = st.lastAudit;
+    if (audit?.violations?.length) {
+        const head = document.createElement('div');
+        head.classList.add('cs_check_text');
+        head.textContent = `Last audit (${new Date(audit.at).toLocaleTimeString()}): ${audit.violations.length} contradiction(s):`;
+        sec.appendChild(head);
+        for (const v of audit.violations) {
+            const t = document.createElement('div');
+            t.classList.add('cs_check_text');
+            t.textContent = `Message ${v.mesId}: "${v.detail}" contradicts "${v.conflictsWith}".`;
+            sec.appendChild(t);
+        }
+    }
+    if (!pending.length && !viols.length && !audit?.violations?.length) {
+        const none = document.createElement('div');
+        none.classList.add('cs_panel_items');
+        none.textContent = 'No contradictions caught. The tracker checks every new message as it reads it.';
+        sec.appendChild(none);
+    }
+    const row = document.createElement('div');
+    row.classList.add('cs_check_btns');
+    panelButton(row, 'Audit now', () => runAudit());
+    sec.appendChild(row);
+}
+
+// Message-surface decorations: a banner inside a message carrying
+// a pending question or a critic violation, and a "Lock a detail"
+// action in every message's button row. Rebuilt from the store on
+// each call; safe to call often.
+function decorateMessages() {
+    if (!settings().enabled) return;
+    const st = store();
+    document.querySelectorAll('#chat .mes').forEach(el => {
+        const mesId = Number(el.getAttribute('mesid'));
+        if (Number.isNaN(mesId)) return;
+        el.querySelectorAll('.cs_msg_banner').forEach(b => b.remove());
+        const banners = [];
+        for (const flag of (Array.isArray(st.userFlags) ? st.userFlags : [])) {
+            if (flag.mesId === mesId && flag.status === 'pending') {
+                banners.push({
+                    text: `Question: you said "${flag.said}" — but the recorded state says "${flag.governing}". Nothing from this message is recorded until you answer in the Consistent Story panel.`,
+                    cls: 'cs_banner_pending',
+                });
+            }
+        }
+        for (const v of (Array.isArray(st.violations) ? st.violations : [])) {
+            if (v.mesId === mesId && !v.advisory) {
+                banners.push({
+                    text: `Not recorded: "${v.detail}" contradicts "${v.conflictsWith}". Fix it from the Consistent Story panel (Checks).`,
+                    cls: 'cs_banner_blocked',
+                });
+            }
+        }
+        for (const b of banners) {
+            const div = document.createElement('div');
+            div.classList.add('cs_msg_banner', b.cls);
+            div.textContent = b.text;
+            el.appendChild(div);
+        }
+        const btns = el.querySelector('.mes_buttons');
+        if (btns && !btns.querySelector('.cs_lock_btn')) {
+            const btn = document.createElement('div');
+            btn.classList.add('mes_button', 'cs_lock_btn', 'fa-solid', 'fa-lock');
+            btn.title = 'Consistent Story: lock a detail from this message';
+            btn.addEventListener('click', () => openLockDetailPopup(mesId));
+            btns.appendChild(btn);
+        }
+    });
 }
 
 // ---------- scene panel (v1.5.0) ----------
@@ -996,6 +1905,10 @@ function refreshScenePanel() {
     if (!found) {
         meta.textContent = '';
         line('No scene notes yet — they appear after the first tracked message.');
+        // Locked details are the owner's, not the tracker's: their
+        // CRUD works before the first snapshot exists.
+        renderLockedSection(body);
+        decorateMessages();
         return;
     }
     const [mesId, swipeId] = found.key.split(':');
@@ -1088,9 +2001,12 @@ function refreshScenePanel() {
     if (!view.characters.length && !sceneBits.length && !view.location && !view.notes?.length) {
         line('Nothing recorded for the current scene yet.');
     }
+    renderLockedSection(body);
+    renderChecksSection(body);
+    decorateMessages();
 }
 
-// ---------- native right drawer (v1.8.0) ----------
+// ---------- native right drawer (v1.8.0, restored v1.10.0) ----------
 // The scene panel is a REAL SillyTavern drawer now, for the same
 // reason Story Handoff's panel is (see its v1.4.0 note): core's
 // drawer system is a reusable pattern — a .drawer in
@@ -1147,12 +2063,20 @@ function syncScenePanelStateFromDrawer() {
 function syncPanelToggleLabels() {
     const open = !!settings().scenePanelOpen;
     const wandLabel = document.querySelector('#cs_wand_scene .cs_wand_label');
-    if (wandLabel) wandLabel.textContent = open ? 'Hide scene panel' : 'Show scene panel';
+    if (wandLabel) wandLabel.textContent = open ? 'Hide Consistent Story' : 'Show Consistent Story';
     const btn = document.getElementById('cs_open_panel');
-    if (btn) btn.textContent = open ? 'Hide scene panel' : 'Show scene panel';
+    if (btn) btn.textContent = open ? 'Hide Consistent Story' : 'Show Consistent Story';
 }
 
 function buildScenePanel(attempt = 0) {
+    // v1.10.0: the drawer keeps its .drawer-toggle element — core's
+    // doNavbarIconClick operates on it — but the toggle carries
+    // .cs_drawer_toggle_hidden (display:none), so NO icon appears in
+    // the top bar. That was the one legitimate complaint behind the
+    // v1.9.0 move; the fix is hiding the toggle, not relocating the
+    // panel. The wand entry and the settings button call
+    // setScenePanelOpen(), which drives the hidden toggle through
+    // core's own handler, so exclusivity/geometry stay core's.
     if (document.getElementById('cs_drawer')) return;
     if (!sceneFeatureOn()) return; // syncWandMenuItem builds it when the feature turns on
     const holder = document.getElementById('top-settings-holder');
@@ -1165,22 +2089,22 @@ function buildScenePanel(attempt = 0) {
     drawer.id = 'cs_drawer';
     // Static chrome only — no story text ever enters via innerHTML.
     drawer.innerHTML = `
-        <div class="drawer-toggle drawer-header">
-            <div id="csDrawerIcon" class="drawer-icon fa-solid fa-clapperboard fa-fw closedIcon" title="Scene right now (Consistent Story)"></div>
+        <div class="drawer-toggle drawer-header cs_drawer_toggle_hidden">
+            <div id="csDrawerIcon" class="drawer-icon fa-solid fa-clapperboard fa-fw closedIcon" title="Consistent Story"></div>
         </div>
         <div id="cs_scene_panel" class="drawer-content fillRight closedDrawer cs_scene_panel">
             <div class="cs_panel_head">
-                <b>Scene right now</b>
+                <b>Consistent Story</b>
                 <span class="cs_panel_btns">
                     <button class="menu_button cs_panel_edit">Edit notes</button>
-                    <span class="cs_pin_div" title="Locked = Scene panel will stay open">
+                    <span class="cs_pin_div" title="Locked = Consistent Story panel will stay open">
                         <input type="checkbox" class="cs_panel_pin" ${settings().scenePanelPinned ? 'checked' : ''}>
                         <label class="cs_pin_label">
                             <span class="unchecked fa-solid fa-unlock right_menu_button"></span>
                             <span class="checked fa-solid fa-lock right_menu_button"></span>
                         </label>
                     </span>
-                    <span class="fa-fw fa-solid fa-circle-xmark floating_panel_close cs_panel_close" title="Close scene panel"></span>
+                    <span class="fa-fw fa-solid fa-circle-xmark floating_panel_close cs_panel_close" title="Close Consistent Story panel"></span>
                 </span>
             </div>
             <div class="cs_scroll">
@@ -1240,7 +2164,7 @@ function buildWandMenuItem() {
     icon.classList.add('fa-solid', 'fa-clapperboard', 'extensionsMenuExtensionButton');
     const label = document.createElement('span');
     label.classList.add('cs_wand_label');
-    label.textContent = 'Show scene panel';
+    label.textContent = 'Show Consistent Story';
     item.append(icon, label);
     item.addEventListener('click', () => setScenePanelOpen(!settings().scenePanelOpen));
     menu.appendChild(item);
@@ -1327,7 +2251,7 @@ function renderSettings() {
                     <label class="checkbox_label"><input type="checkbox" id="cs_scene_enabled" ${s.sceneEnabled ? 'checked' : ''}><span>Track scene state (outfits + objects in the scene)</span>${helpIconHtml('sceneTracking')}</label>
                     <label class="checkbox_label"><input type="checkbox" id="cs_scene_inject" ${s.sceneInject ? 'checked' : ''}><span>Add the "Right now" scene line to Current state injection</span>${helpIconHtml('sceneInject')}</label>
                     <div class="cs_btnrow" id="cs_panel_btn_row">
-                        <button id="cs_open_panel" class="menu_button">Show scene panel</button>
+                        <button id="cs_open_panel" class="menu_button">Show Consistent Story</button>
                         ${helpIconHtml('scenePanelBtn')}
                     </div>
                     <div class="cs_section"><span>Injection size</span>${helpIconHtml('sizeSection')}</div>
@@ -1340,6 +2264,8 @@ function renderSettings() {
                         <label><span>Response length</span>${helpIconHtml('extractLength')}<input id="cs_extract_len" class="text_pole widthUnset" type="number" min="50" max="10000" value="${s.extractResponseLength}"></label>
                         <label><span>Attempts</span>${helpIconHtml('extractAttempts')}<input id="cs_extract_attempts" class="text_pole widthUnset" type="number" min="1" max="5" value="${s.extractAttempts}"></label>
                     </div>
+                    <div class="cs_section"><span>Locked details &amp; checks</span>${helpIconHtml('lockedDetails')}</div>
+                    <div class="cs_hintline">Locked details and contradiction checks live in the Consistent Story panel (right side) — add, remove and audit them there, or use the lock icon on any message.${helpIconHtml('critic')}${helpIconHtml('auditNow')}</div>
                     <div class="cs_statusrow">${helpIconHtml('status')}<div id="cs_status" class="cs_status"></div></div>
                     <div class="cs_btnrow">
                         <button id="cs_open_editor" class="menu_button">View / edit notes</button>
@@ -1397,6 +2323,7 @@ function renderSettings() {
     block.querySelector('#cs_auto').addEventListener('change', (e) => { settings().autoUpdate = e.target.checked; save(); });
     block.querySelector('#cs_scene_enabled').addEventListener('change', (e) => { settings().sceneEnabled = e.target.checked; save(); refreshInjection(); syncWandMenuItem(); });
     block.querySelector('#cs_open_panel').addEventListener('click', () => setScenePanelOpen(!settings().scenePanelOpen));
+    buildScenePanel();
     block.querySelector('#cs_scene_inject').addEventListener('change', (e) => { settings().sceneInject = e.target.checked; save(); refreshInjection(); });
     block.querySelector('#cs_open_editor').addEventListener('click', openNotesEditor);
     block.querySelector('#cs_extract_last').addEventListener('click', () => {
@@ -1416,5 +2343,6 @@ export function init() {
     syncWandMenuItem();
     bindEvents();
     validateChainAndRepair();
-    console.log(LOG, 'active: per-swipe continuity ledger, one-behind injection, scene state + panel');
+    backfillMissingSnapshots();
+    console.log(LOG, 'active: per-swipe continuity ledger, one-behind injection, scene state + native right drawer scene panel (hidden toggle), structured outfits, locked details + critic');
 }

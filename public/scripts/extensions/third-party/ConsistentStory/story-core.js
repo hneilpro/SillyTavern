@@ -44,10 +44,122 @@ export function snapshotKey(mesId, swipeId) {
 export const NOTE_MAX_COUNT = 20;
 export const NOTE_MAX_CHARS = 240;
 
+// ---------- structured outfits (v1.12.0) ----------
+// A character's outfit used to be one free-text string. It is now
+// EITHER that same string (legacy snapshots, untouched) OR a list
+// of structured items: [{ name, states: [..] }] — one entry per
+// garment/accessory, each carrying its current state attributes
+// ("worn", "open", "damp", "unbuttoned", ...). The structured form
+// is what the critic checks state changes against: "the coat
+// became buttoned" is only visible as a contradiction when the
+// coat's states are data, not prose. Both forms render to the
+// same prose via outfitText(), so injection and the panel are
+// unchanged for legacy states; normalizeState validates the
+// structured form wherever it appears, and migrateOutfit()
+// upgrades a free-text outfit in place (splitting on commas —
+// the shape every set_outfit the extractor has ever emitted
+// uses) without inventing states the text never stated.
+export function normalizeOutfitItems(items) {
+    if (!Array.isArray(items)) return [];
+    const out = [];
+    for (const item of items) {
+        if (!item || typeof item !== 'object') continue;
+        // The name must be an actual string — a numeric or object
+        // "name" is model noise, and stringifying it would mint a
+        // garment literally called "42" into the ledger.
+        if (typeof item.name !== 'string') continue;
+        const name = item.name.trim();
+        if (!name) continue;
+        const states = [...new Set((Array.isArray(item.states) ? item.states : [])
+            .map(s => String(s ?? '').trim()).filter(Boolean))];
+        out.push({ name, states });
+    }
+    return out;
+}
+
+// Free-text outfit -> structured items. Splits on commas and
+// semicolons; a trailing parenthetical becomes state words
+// ("blazer (damp, open)" -> name "blazer", states damp + open).
+// Deliberately conservative: no state is invented that the text
+// does not contain, and a text with no separators becomes ONE
+// item with no states rather than a guess at its parts.
+export function parseOutfitItems(text) {
+    const s = String(text ?? '').trim().replace(/^wearing\s+/i, '');
+    if (!s) return [];
+    // Split on commas/semicolons that are NOT inside parentheses —
+    // a state list "(damp, open)" contains commas of its own.
+    const parts = [];
+    {
+        let depth = 0;
+        let cur = '';
+        for (const ch of s) {
+            if (ch === '(') depth++;
+            if (ch === ')') depth = Math.max(0, depth - 1);
+            if ((ch === ',' || ch === ';') && depth === 0) { parts.push(cur); cur = ''; continue; }
+            cur += ch;
+        }
+        parts.push(cur);
+    }
+    const items = [];
+    for (const part of parts) {
+        const p = part.trim();
+        if (!p) continue;
+        const m = /^(.+?)\s*\(([^)]*)\)\s*$/.exec(p);
+        if (m) {
+            items.push({ name: m[1].trim(), states: m[2].split(/[,\/]+/).map(x => x.trim()).filter(Boolean) });
+        } else {
+            items.push({ name: p, states: [] });
+        }
+    }
+    return normalizeOutfitItems(items);
+}
+
+// Either outfit form -> structured items (legacy string parsed,
+// structured form validated and copied).
+export function outfitToItems(outfit) {
+    if (Array.isArray(outfit)) return normalizeOutfitItems(outfit);
+    return parseOutfitItems(outfit);
+}
+
+// Either outfit form -> the prose every renderer has always
+// shown: "charcoal blazer (damp, unbuttoned), glasses, heels".
+// A legacy string renders as itself, byte for byte.
+export function outfitText(outfit) {
+    if (typeof outfit === 'string') return outfit;
+    if (!Array.isArray(outfit)) return '';
+    return normalizeOutfitItems(outfit)
+        .map(i => i.states.length ? `${i.name} (${i.states.join(', ')})` : i.name)
+        .join(', ');
+}
+
+// Upgrade every character's free-text outfit in a state to the
+// structured form, in place. Idempotent; structured outfits and
+// empty outfits pass through untouched. Returns the state.
+export function migrateOutfit(state) {
+    if (!state || typeof state !== 'object') return state;
+    for (const c of Object.values(state.characters ?? {})) {
+        if (c && typeof c.outfit === 'string' && c.outfit.trim()) {
+            c.outfit = parseOutfitItems(c.outfit);
+        }
+    }
+    return state;
+}
+
+// The states recorded for one named item of a structured outfit
+// (case-insensitive name match), or null when the outfit is
+// legacy prose / the item is absent — the critic treats null as
+// "no structured claim", never as a contradiction.
+export function outfitItemStates(outfit, itemName) {
+    if (!Array.isArray(outfit)) return null;
+    const wanted = String(itemName ?? '').trim().toLowerCase();
+    const item = normalizeOutfitItems(outfit).find(i => i.name.toLowerCase() === wanted);
+    return item ? [...item.states] : null;
+}
+
 export function emptyState() {
     return {
         scene: { location: '', time: '', present: [], objects: [] },
-        characters: {}, // name -> { location, outfit, condition, holding: [itemId], relationships: {name: text} }
+        characters: {}, // name -> { location, outfit (string | [{name, states[]}]), condition, holding: [itemId], relationships: {name: text} }
         items: {},      // itemId -> { name, holder: name|null, location: string|null, status }
         facts: [],      // { id, text, evidenceMsg, status: 'active'|'resolved' }
         threads: [],    // { id, text, status: 'open'|'resolved' }
@@ -62,11 +174,37 @@ export function emptyState() {
 export function normalizeState(state) {
     if (!state || typeof state !== 'object') return emptyState();
     if (!Array.isArray(state.notes)) state.notes = [];
+    // Note-id repair (gap fix G1, 2026-12-05): states stored before
+    // the minting fix can hold duplicate note ids (two notes minted
+    // at the cap in one message). Re-mint each later duplicate with
+    // a fresh suffix above the live maximum; texts and order are
+    // untouched, and a state without duplicates passes through
+    // unchanged.
+    {
+        const seenIds = new Set();
+        let maxSuffix = 0;
+        for (const n of state.notes) {
+            const m = /-(\d+)$/.exec(String(n?.id ?? ''));
+            if (m) maxSuffix = Math.max(maxSuffix, Number(m[1]));
+        }
+        for (const n of state.notes) {
+            if (!n || typeof n !== 'object') continue;
+            if (seenIds.has(n.id)) n.id = `n${n.evidenceMsg ?? 0}-${++maxSuffix}`;
+            seenIds.add(n.id);
+        }
+    }
     if (!Array.isArray(state.facts)) state.facts = [];
     if (!Array.isArray(state.threads)) state.threads = [];
     if (!state.scene || typeof state.scene !== 'object') state.scene = { location: '', time: '', present: [], objects: [] };
     if (!state.characters || typeof state.characters !== 'object') state.characters = {};
     if (!state.items || typeof state.items !== 'object') state.items = {};
+    // Structured outfits (v1.12.0): an outfit ARRAY is validated
+    // item by item; a legacy string is left exactly as stored —
+    // migration to the structured form is explicit (migrateOutfit)
+    // so stored history is never silently rewritten by a read.
+    for (const c of Object.values(state.characters)) {
+        if (c && Array.isArray(c.outfit)) c.outfit = normalizeOutfitItems(c.outfit);
+    }
     return state;
 }
 
@@ -97,22 +235,84 @@ function normalizeForEvidence(text) {
 
 const needText = (v) => typeof v === 'string' && v.trim().length > 0;
 
+// Resolve-op target matching (v1.10.0 audit, defect C2): the
+// extractor is told to resolve a fact/thread by matching its text,
+// but models paraphrase — punctuation, casing, a dropped article.
+// The old lookup demanded the id or the EXACT text, so a paraphrased
+// resolve silently did nothing while still counting as "applied":
+// the ledger kept the thread open forever (the owner's entry-denied
+// thread stayed open for a whole session after the guard had let
+// them through). Matching now falls back through normalized
+// equality and containment, in both directions. Returns the entry
+// or null; validateOp rejects a resolve that matches nothing, so a
+// no-op resolve is visible instead of silent.
+function normalizeForMatch(text) {
+    return String(text ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+// Payload grounding (v1.10.0 audit, defect C1 — critical): the
+// evidence check alone only proved SOME quote existed in the
+// message; the op's own payload could be invented wholesale behind
+// a 3-character quote ("the"). Free-text payloads (fact / thread /
+// note text) must now be grounded in the message: at least 40% of
+// their significant words (4+ letters) must actually appear in the
+// message text. Facts are paraphrases, so the bar is overlap, not
+// identity — but a wholly invented fact scores ~0 and is rejected.
+export function payloadGrounded(text, messageText) {
+    const words = [...new Set(normalizeForMatch(text).split(' ').filter(w => w.length >= 4))];
+    if (!words.length) return true;
+    const msg = normalizeForMatch(messageText);
+    const present = words.filter(w => msg.includes(w)).length;
+    return present / words.length >= 0.4;
+}
+
+export function findResolveTarget(list, op) {
+    if (!Array.isArray(list)) return null;
+    if (needText(op?.id)) {
+        const byId = list.find(e => e.id === op.id);
+        if (byId) return byId;
+    }
+    if (!needText(op?.text)) return null;
+    const exact = list.find(e => e.text === op.text);
+    if (exact) return exact;
+    const wanted = normalizeForMatch(op.text);
+    if (!wanted) return null;
+    const byNorm = list.find(e => normalizeForMatch(e.text) === wanted);
+    if (byNorm) return byNorm;
+    // Containment: the model's text is often the stored text with a
+    // clause added or dropped. Require a substantial overlap so a
+    // short generic phrase cannot resolve the wrong entry.
+    return list.find(e => {
+        const have = normalizeForMatch(e.text);
+        if (!have) return false;
+        if (have.includes(wanted) && wanted.length >= 12) return true;
+        if (wanted.includes(have) && have.length >= 12) return true;
+        return false;
+    }) ?? null;
+}
+
 // Per-op required fields (audit B8): an op missing the fields its
 // handler dereferences is rejected on its own — never applied, where
 // it used to mint characters/items keyed "undefined" or "".
 function missingField(op) {
     switch (op.op) {
         case 'move':
-            return needText(op.entity) ? null : 'move requires entity';
+            if (!needText(op.entity)) return 'move requires entity';
+            return needText(op.to) ? null : 'move requires to';
         case 'set_outfit':
             if (!needText(op.entity)) return 'set_outfit requires entity';
-            return typeof op.outfit === 'string' ? null : 'set_outfit requires outfit';
+            // v1.12.0: outfit may be the legacy free-text string
+            // OR a structured items list [{name, states[]}].
+            if (typeof op.outfit === 'string') return null;
+            if (Array.isArray(op.items) && normalizeOutfitItems(op.items).length) return null;
+            return 'set_outfit requires outfit (string) or items (structured list)';
         case 'set_condition':
             if (!needText(op.entity)) return 'set_condition requires entity';
             return typeof op.condition === 'string' ? null : 'set_condition requires condition';
         case 'set_relationship':
             if (!needText(op.entity)) return 'set_relationship requires entity';
-            return needText(op.with) ? null : 'set_relationship requires with';
+            if (!needText(op.with)) return 'set_relationship requires with';
+            return needText(op.text) ? null : 'set_relationship requires text';
         case 'give_item':
             if (!needText(op.item)) return 'give_item requires item';
             return needText(op.holder) ? null : 'give_item requires holder';
@@ -120,6 +320,11 @@ function missingField(op) {
             return needText(op.item) ? null : 'drop_item requires item';
         case 'set_item_status':
             return needText(op.item) ? null : 'set_item_status requires item';
+        case 'set_scene':
+            return (needText(op.location) || needText(op.time)
+                || (Array.isArray(op.present) && op.present.length)
+                || (Array.isArray(op.objects) && op.objects.length))
+                ? null : 'set_scene changes nothing (no location/time/present/objects)';
         case 'add_fact':
             return needText(op.text) ? null : 'add_fact requires text';
         case 'add_thread':
@@ -156,7 +361,45 @@ export function validateOp(op, state, messageText) {
     }
     if (op.op === 'set_item_status' && op.item) {
         const item = state.items[itemIdFromName(op.item)];
-        if (item && item.status === 'gone' && op.status === 'gone') return 'item already tombstoned';
+        if (!item) return 'set_item_status names an item that is not in the ledger';
+        if (item.status === 'gone' && op.status === 'gone') return 'item already tombstoned';
+    }
+    // A resolve that matches nothing used to count as applied while
+    // changing nothing (defect C2) — reject it so the failure is
+    // visible in the rejection log and the extractor's next pass can
+    // see the entry is still open.
+    if (op.op === 'resolve_fact' && !findResolveTarget(state?.facts, op)) return 'resolve_fact matches no fact in the ledger';
+    if (op.op === 'resolve_thread' && !findResolveTarget(state?.threads, op)) return 'resolve_thread matches no open thread in the ledger';
+    // Free-text payloads must be grounded in the message (defect
+    // C1): a verbatim quote somewhere in the op does not prove the
+    // fact/note text came from the message at all. Threads are
+    // exempt: an open thread is an interpretation by design ("being
+    // denied access" for a message that shows an argument at a door
+    // — few of its words appear verbatim), and it renders as a
+    // question, not as authoritative state.
+    if ((op.op === 'add_fact' || op.op === 'add_note')
+        && !payloadGrounded(op.text, messageText)) {
+        return `${op.op} text is not grounded in the message (invented content)`;
+    }
+    // Duplicate facts/threads (audit M2): re-adding an identical
+    // active entry bloats the tiers and the fold; notes already had
+    // this guard.
+    if (op.op === 'add_fact') {
+        const dup = (state?.facts ?? []).some(f => f.status === 'active' && normalizeForMatch(f.text) === normalizeForMatch(op.text));
+        if (dup) return 'duplicate fact';
+    }
+    if (op.op === 'add_thread') {
+        const dup = (state?.threads ?? []).some(t => t.status === 'open' && normalizeForMatch(t.text) === normalizeForMatch(op.text));
+        if (dup) return 'duplicate thread';
+    }
+    // Tombstone permanence (audit H1): a 'gone' item stays gone.
+    // Only give_item may re-activate it (someone produces it again);
+    // drop_item and set_item_status used to resurrect it by accident.
+    if ((op.op === 'drop_item' || op.op === 'set_item_status') && op.item) {
+        const item = state?.items?.[itemIdFromName(op.item)];
+        if (item && item.status === 'gone' && !(op.op === 'set_item_status' && op.status === 'gone')) {
+            return 'item is gone (tombstoned) and cannot change state except via give_item';
+        }
     }
     return null;
 }
@@ -184,6 +427,14 @@ function applyOpUnchecked(state, op, mesId) {
             break;
         }
         case 'set_outfit': {
+            // Structured form (v1.12.0): a validated items list is
+            // stored as data. The hedge guard below cannot apply
+            // (there is no prose to hedge in), and an empty list
+            // was already rejected by validation.
+            if (Array.isArray(op.items)) {
+                ensureCharacter(state, op.entity).outfit = normalizeOutfitItems(op.items);
+                break;
+            }
             // Normalize first: models sometimes include the verb
             // ("wearing a silver ring") — renderers add their own
             // "wearing", so a stored verb doubles it.
@@ -250,7 +501,7 @@ function applyOpUnchecked(state, op, mesId) {
             break;
         }
         case 'resolve_fact': {
-            const fact = state.facts.find(f => f.id === op.id) || state.facts.find(f => f.text === op.text);
+            const fact = findResolveTarget(state.facts, op);
             if (fact) fact.status = 'resolved';
             break;
         }
@@ -258,13 +509,27 @@ function applyOpUnchecked(state, op, mesId) {
             state.threads.push({ id: `t${mesId}-${state.threads.length + 1}`, text: String(op.text ?? ''), status: 'open' });
             break;
         case 'resolve_thread': {
-            const thread = state.threads.find(t => t.id === op.id) || state.threads.find(t => t.text === op.text);
+            const thread = findResolveTarget(state.threads, op);
             if (thread) thread.status = 'resolved';
             break;
         }
         case 'add_note': {
             if (!Array.isArray(state.notes)) state.notes = [];
-            state.notes.push({ id: `n${mesId}-${state.notes.length + 1}`, text: String(op.text ?? '').trim(), evidenceMsg: mesId });
+            // ID minting (gap fix G1, 2026-12-05): the suffix used
+            // to be notes.length + 1, but cap eviction pins the
+            // length at NOTE_MAX_COUNT, so a second note landing in
+            // the SAME message at the cap re-minted the first note's
+            // id exactly (n<mes>-21 twice). Derive the suffix from
+            // the largest suffix live in the state instead: eviction
+            // drops the OLDEST notes (smallest suffixes), so the max
+            // survives and new ids stay unique. Deterministic in the
+            // state alone, so replay mints the same ids apply did.
+            let maxSuffix = 0;
+            for (const n of state.notes) {
+                const m = /-(\d+)$/.exec(String(n?.id ?? ''));
+                if (m) maxSuffix = Math.max(maxSuffix, Number(m[1]));
+            }
+            state.notes.push({ id: `n${mesId}-${maxSuffix + 1}`, text: String(op.text ?? '').trim(), evidenceMsg: mesId });
             // Cap: oldest drops first — deterministic, no rewriting.
             while (state.notes.length > NOTE_MAX_COUNT) state.notes.shift();
             break;
@@ -528,9 +793,10 @@ export function renderSceneLine(state) {
     const worn = [];
     for (const n of names) {
         const c = chars[n];
-        if (!c.outfit) continue;
+        const wornText = outfitText(c.outfit);
+        if (!wornText) continue;
         const elsewhere = c.location && s.location && c.location !== s.location;
-        worn.push(`${n} is wearing ${c.outfit}${elsewhere ? ` (${locationPhrase(c.location)})` : ''}`);
+        worn.push(`${n} is wearing ${wornText}${elsewhere ? ` (${locationPhrase(c.location)})` : ''}`);
     }
     const objects = [...(Array.isArray(s.objects) ? s.objects : [])];
     for (const item of Object.values(state.items || {})) {
@@ -559,7 +825,10 @@ export function panelSceneView(state) {
         const c = chars[name] || {};
         return {
             name,
-            outfit: c.outfit || '',
+            // Rendered prose for display; outfitItems carries the
+            // structured form (v1.12.0) for surfaces that edit it.
+            outfit: outfitText(c.outfit),
+            outfitItems: Array.isArray(c.outfit) ? normalizeOutfitItems(c.outfit) : null,
             location: c.location || '',
             elsewhere: !!(c.location && s.location && c.location !== s.location),
             holding: (c.holding || []).map(id => state.items?.[id]?.name || id),
@@ -597,7 +866,13 @@ export function renderState(state, { hotCap = 2000, coldCap = 1200, sceneLine = 
     // failure this fixes: a guard let the characters into a venue,
     // extraction never resolved the "being denied access" thread, and
     // the next reply replayed the entry as if it had not happened.
-    for (const t of (state.threads || []).filter(t => t.status === 'resolved')) {
+    // v1.10.0 audit (defect M5): EVERY resolved thread used to render
+    // here, uncapped — over a long story the Completed lines grew
+    // until they crowded the open threads (the live continuity) out
+    // of the hot cap entirely. Only the 3 most recent completions
+    // carry do-not-replay value; older ones are history.
+    const resolvedThreads = (state.threads || []).filter(t => t.status === 'resolved');
+    for (const t of resolvedThreads.slice(-3)) {
         hotLines.push(`Completed: ${t.text} — done; do not replay it, and do not return anyone to how things were before it`);
     }
     for (const [name, c] of Object.entries(state.characters || {})) {
@@ -654,12 +929,230 @@ export function firstMismatchIndex(snapshots, messages) {
         const snap = snapshots[snapshotKey(i, swipeId)];
         if (!snap) continue; // not extracted yet is not a mismatch
         if (snap.hash !== hashText(m.mes ?? '')) return i;
-        if (i > 0 && snap.parent != null) {
+        if (i > 0) {
+            // v1.10.0 audit (defect H5): a non-genesis snapshot whose
+            // parent pointer is null, or whose parent snapshot no
+            // longer exists, used to pass as "consistent" — then
+            // reconstruction failed or silently rebased. Both are
+            // divergences: the chain rebuilds from here.
+            if (snap.parent == null) return i;
             const prev = messages[i - 1];
             if (snap.parent !== snapshotKey(i - 1, prev.swipe_id ?? 0)) return i;
+            if (!snapshots[snap.parent]) return i;
         }
+        // v1.10.0 audit (defect H9): a coalesced (batch) snapshot's
+        // recorded state is only meaningful while the batch's tail
+        // snapshot — the one carrying the combined delta — exists.
+        // If the tail was deleted/truncated away, the intermediate
+        // is a fiction (pre-batch state wearing this message's
+        // hash); the chain rebuilds from here.
+        if (snap.coalesced && snap.batchTail && !snapshots[snap.batchTail]) return i;
     }
     return -1;
+}
+
+// ---------- locked details (v1.12.0) ----------
+// Per-chat, owner-authored hard facts. Unlike ledger state they
+// are NOT extracted, NOT evidence-gated and NOT snapshot-bound:
+// the owner states them, they are stored beside the snapshot
+// index in chat_metadata, and they are injected into EVERY
+// generation ahead of the ledger (they outrank model-derived
+// state — when the model and a locked detail disagree, the
+// locked detail is right). Caps keep the block short by design:
+// at most LOCKED_MAX_COUNT details of at most LOCKED_MAX_CHARS
+// each, and the rendered block never exceeds
+// LOCKED_INJECT_BUDGET chars of the shared hot-tier budget.
+export const LOCKED_MAX_COUNT = 12;
+export const LOCKED_MAX_CHARS = 200;
+export const LOCKED_INJECT_BUDGET = 600;
+
+// Validate/clean a locked-details list (from storage or the
+// panel editor): plain objects with non-empty text, trimmed,
+// length-capped by REJECTION of the over-long entry (never a
+// silent clip of the owner's words), de-duplicated by normalized
+// text, count-capped oldest-first. Ids are preserved when
+// present and minted deterministically when absent.
+export function normalizeLockedDetails(list) {
+    const out = [];
+    const seen = new Set();
+    for (const entry of Array.isArray(list) ? list : []) {
+        if (!entry || typeof entry !== 'object') continue;
+        const text = String(entry.text ?? '').trim();
+        if (!text || text.length > LOCKED_MAX_CHARS) continue;
+        const norm = normalizeForMatch(text);
+        if (seen.has(norm)) continue;
+        seen.add(norm);
+        out.push({
+            id: needText(entry.id) ? String(entry.id) : `ld${out.length + 1}`,
+            text,
+            ...(Number.isInteger(entry.createdFrom) ? { createdFrom: entry.createdFrom } : {}),
+        });
+        if (out.length >= LOCKED_MAX_COUNT) break;
+    }
+    return out;
+}
+
+// One locked detail as an injection line: the owner's text as a
+// present-fact statement, verbatim — the wording guidance in the
+// panel tells the owner to write them that way, and the renderer
+// never rewrites them.
+export function lockedDetailLine(detail) {
+    return `Locked: ${String(detail?.text ?? '').trim()}`;
+}
+
+// Render the locked block within the shared hot budget: details
+// in stored (priority) order, whole lines only, first claim on
+// the budget. Returns { text, included, dropped } so the caller
+// can surface an honest elision instead of a silent cut.
+export function renderLockedBlock(details, budget = LOCKED_INJECT_BUDGET) {
+    const lines = normalizeLockedDetails(details).map(lockedDetailLine);
+    const kept = [];
+    let used = 0;
+    let dropped = 0;
+    for (const line of lines) {
+        const cost = line.length + (kept.length ? 1 : 0);
+        if (used + cost <= budget) { kept.push(line); used += cost; }
+        else dropped++;
+    }
+    return { text: kept.join('\n'), included: kept.length, dropped };
+}
+
+// HTML-escape for any surface that must use innerHTML with
+// owner- or model-authored text (the panel renders with
+// textContent wherever it can; this is the belt for the braces).
+export function escapeHtml(text) {
+    return String(text ?? '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// ---------- critic (v1.12.0) ----------
+// The extraction call now ALSO judges the message it just read:
+// its response may carry "violations" — statements in the message
+// that contradict a locked detail or a structured ledger state,
+// or that change a tracked state with no evidence in the message.
+// No extra model call: same response, extended schema. A
+// violation that survives validation BLOCKS the snapshot commit
+// for a character message (the pre-message state stays current)
+// and becomes a PENDING QUESTION for a user message (see the
+// user-flag section below) — never a silent ledger change.
+export const VIOLATION_KINDS = new Set(['locked', 'state', 'unevidenced-change']);
+
+// Clean a model's raw violations array against the message text
+// and the authoritative sources. A violation survives only when:
+// its kind is known, its `detail` is a verbatim quote from the
+// message (same whitespace-normalised test as op evidence — the
+// critic may not invent the offending statement either), and its
+// `conflictsWith` names a real locked detail or a real piece of
+// structured state (matched by normalized containment against
+// locked texts / outfit item+states / scene fields). `rewrite`,
+// when present, must be a single short sentence — it is only
+// ever OFFERED as a fix, never applied silently.
+export function validateViolations(raw, { messageText = '', lockedDetails = [], state = null } = {}) {
+    const out = [];
+    if (!Array.isArray(raw)) return out;
+    const msgNorm = normalizeForEvidence(messageText);
+    const lockedTexts = normalizeLockedDetails(lockedDetails).map(d => d.text);
+    const stateClaims = [];
+    if (state) {
+        for (const [name, c] of Object.entries(state.characters ?? {})) {
+            for (const item of outfitToItems(c?.outfit)) {
+                stateClaims.push(`${name} — ${item.name}${item.states.length ? ` (${item.states.join(', ')})` : ''}`);
+            }
+            if (c?.location) stateClaims.push(`${name} is ${locationPhrase(c.location)}`);
+            if (c?.condition) stateClaims.push(`${name}: ${c.condition}`);
+        }
+        if (state.scene?.location) stateClaims.push(`Scene: ${state.scene.location}`);
+        for (const n of state.scene?.present ?? []) stateClaims.push(`${n} is present`);
+    }
+    const claimMatches = (claim) => {
+        const wanted = normalizeForMatch(claim);
+        if (!wanted) return false;
+        return [...lockedTexts, ...stateClaims].some(have => {
+            const h = normalizeForMatch(have);
+            return h === wanted || h.includes(wanted) || wanted.includes(h);
+        });
+    };
+    for (const v of raw) {
+        if (!v || typeof v !== 'object') continue;
+        const kind = String(v.kind ?? '');
+        if (!VIOLATION_KINDS.has(kind)) continue;
+        const detail = String(v.detail ?? '').trim();
+        if (detail.length < 3) continue;
+        if (!msgNorm.includes(normalizeForEvidence(detail))) continue;
+        const conflictsWith = String(v.conflictsWith ?? '').trim();
+        if (!conflictsWith || !claimMatches(conflictsWith)) continue;
+        const entry = { kind, detail, conflictsWith };
+        const rewrite = String(v.rewrite ?? '').trim();
+        if (rewrite && rewrite.length <= 300 && !/[\n]/.test(rewrite)) entry.rewrite = rewrite;
+        if (v.category === 'action' || v.category === 'contradiction') entry.category = v.category;
+        out.push(entry);
+        if (out.length >= 5) break;
+    }
+    return out;
+}
+
+// A violation blocks a commit only when it is about established
+// state (locked detail or tracked state) — an unevidenced-change
+// note is advisory and rides along without blocking, so a picky
+// critic cannot freeze the ledger over a judgment call.
+export function blockingViolations(violations) {
+    return (Array.isArray(violations) ? violations : []).filter(v => v?.kind === 'locked' || v?.kind === 'state');
+}
+
+// ---------- user-message flags (v1.12.0, owner addendum) ----------
+// The critic also reads the USER's messages. A slip in the user's
+// own reply (wrong clothing state, wrong place, someone present
+// who left) must never be silently absorbed as evidence — but the
+// user is the authority on their own character, so a user-message
+// contradiction is a QUESTION, never a block: the detail goes
+// PENDING, extraction commits nothing from that message while it
+// is pending, and the next generation keeps using the prior
+// committed state. Only FACTUAL contradictions flag: a violation
+// the critic itself categorised as an intentional in-story ACTION
+// (picking something up, choosing to go somewhere) is a
+// legitimate state change and never becomes a question.
+export function userFlagFromViolation(violation, { mesId, swipeId = 0, textHash = '' } = {}) {
+    if (!violation || typeof violation !== 'object') return null;
+    if (violation.category === 'action') return null; // legit change, not a slip
+    if (!blockingViolations([violation]).length) return null;
+    return {
+        id: `uf-${mesId}-${String(textHash || '').slice(0, 8) || 'x'}`,
+        mesId, swipeId,
+        said: String(violation.detail ?? ''),
+        governing: String(violation.conflictsWith ?? ''),
+        kind: violation.kind,
+        status: 'pending',
+    };
+}
+
+// While any flag for a message is pending, that message's state
+// changes are held: extraction must not commit a delta based on
+// it. Matched on message index AND content hash, so an edited
+// message (new hash) is a new question, not a stale hold.
+export function pendingFlagFor(flags, mesId, textHash) {
+    return (Array.isArray(flags) ? flags : [])
+        .find(f => f && f.status === 'pending' && f.mesId === mesId && (!textHash || f.id.endsWith(String(textHash).slice(0, 8)))) ?? null;
+}
+
+// Resolve a pending flag. 'change': the user is authority — a
+// locked detail the flag contradicts is RETIRED (the user's
+// message is a quote fragment, not a replacement statement, so
+// retiring is the honest update; the user can lock the new
+// wording from the panel) and the message is re-extracted so its
+// state commits. 'slip': the prior state governs — the caller
+// offers a message-text edit to the governing wording, or leaves
+// the text and simply carries on with the governing state. Pure:
+// returns the resolution record for the caller to apply.
+export function resolveUserFlag(flag, resolution) {
+    if (!flag || (resolution !== 'change' && resolution !== 'slip')) return null;
+    return {
+        ...flag,
+        status: resolution === 'change' ? 'accepted-change' : 'marked-slip',
+        resolution,
+        retireLockedText: resolution === 'change' ? flag.governing : null,
+        reextract: resolution === 'change',
+    };
 }
 
 // ---------- extraction-response parsing ----------
@@ -690,7 +1183,11 @@ export function parseDeltaResponse(raw) {
         try {
             const parsed = JSON.parse(candidate);
             const ops = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.ops) ? parsed.ops : null);
-            if (ops) return { ops: ops.map(normalizeOp) };
+            // Critic (v1.12.0): the same response may carry a
+            // violations array — surfaced raw here; the caller
+            // runs validateViolations against the message and the
+            // authoritative state before anything acts on it.
+            if (ops) return { ops: ops.map(normalizeOp), violations: Array.isArray(parsed?.violations) ? parsed.violations : [] };
         } catch { /* try the next candidate shape */ }
     }
     return null;
@@ -743,13 +1240,38 @@ export function sortedSnapshotKeys(snapshots) {
 // (audit B5: Continue / regenerate-in-place), the tail message's own
 // snapshot is also skipped — a message must not be injected into its
 // own continuation. Returns null when nothing eligible exists.
+//
+// Path validity (v1.10.0 audit, defect C1 — the cross-swipe leak):
+// eligibility is not enough on its own. A snapshot is only on the
+// selected path when (a) its stored hash still matches the selected
+// swipe's CURRENT text (an edit that no event surfaced yet must not
+// ship pre-edit facts), and (b) its parent pointer names the
+// SELECTED swipe of the previous message, and that parent is itself
+// path-valid. The old selection checked neither: after the owner
+// swiped an earlier message to a different variant, the snapshot of
+// a later message — extracted on top of the ABANDONED variant — was
+// still returned, injecting the thrown-away swipe's facts into every
+// new generation until some other path happened to run the chain
+// scan. Snapshots written before hashes/parents existed (missing
+// fields) keep the old behaviour for that link: absent evidence is
+// not treated as divergence.
 export function baseSnapshotKey(snapshots, messages, { excludeTail = false } = {}) {
     if (!snapshots || !messages?.length) return null;
     const start = messages.length - 1 - (excludeTail ? 1 : 0);
-    for (let i = start; i >= 0; i--) {
+    const pathValid = new Array(messages.length).fill(false);
+    for (let i = 0; i <= start; i++) {
         const key = snapshotKey(i, messages[i].swipe_id ?? 0);
         const snap = snapshots[key];
-        if (snap && !snap.failed && !snap.stale) return key;
+        if (!snap || snap.failed || snap.stale) continue;
+        if (typeof snap.hash === 'string' && snap.hash !== hashText(messages[i].mes ?? '')) continue;
+        if (i > 0 && snap.parent != null) {
+            if (snap.parent !== snapshotKey(i - 1, messages[i - 1].swipe_id ?? 0)) continue;
+            if (!pathValid[i - 1]) continue;
+        }
+        pathValid[i] = true;
+    }
+    for (let i = start; i >= 0; i--) {
+        if (pathValid[i]) return snapshotKey(i, messages[i].swipe_id ?? 0);
     }
     return null;
 }
@@ -939,6 +1461,76 @@ export function migrateSnapshotIndex(snapshots) {
     return out;
 }
 
+// ---------- extraction prompt ledger cap (token-denominated) ----------
+// Bound the ledger embedded in an extraction prompt (v1.10.0 audit,
+// defect H10): injection is capped, the extractor's input was not —
+// a long story's ledger grows until the side call itself overflows
+// the local model's context and every extraction starts failing.
+// Gap fix G2 (2026-12-05): the cap used to be 12000 CHARACTERS of
+// JSON, but the resource it protects is a TOKEN context. JSON is
+// punctuation-dense (braces, quotes, colons are often single
+// tokens), so it tokenizes at roughly 3 chars per token — a ledger
+// could sit under the char cap while running ~1/3 over the intended
+// token budget, and the old single-pass compaction never re-checked
+// its own result (active content alone over the cap passed through
+// unbounded, silently). The cap is now denominated in estimated
+// tokens and compaction runs in stages until the prompt copy fits
+// (or the last stage reports honestly how far over it remains —
+// the caller logs it). The stored ledger is never touched; this
+// compacts only the prompt copy, and applyDelta validates proposed
+// ops against the REAL state, so a fact trimmed from the prompt
+// copy can never be duplicated into the ledger by its absence.
+export const EXTRACT_LEDGER_TOKEN_BUDGET = 3000;
+
+// Conservative token estimate for JSON ledger text: ~3 chars per
+// token. Deliberately NOT the prose heuristic (4 chars/token) that
+// Story Handoff uses for its Markdown status line — JSON's
+// structural characters make the prose figure an underestimate,
+// and an underestimate is the failure this cap exists to prevent.
+export function estimateLedgerTokens(text) {
+    return Math.ceil(String(text ?? '').length / 3);
+}
+
+// Returns { state, stage, tokensBefore, tokensAfter }: the prompt
+// copy of the ledger, compacted in stages of decreasing fidelity
+// until its estimate fits the budget. Stage 0 = untouched (the
+// original state object, not a copy). Later stages work on a deep
+// copy; the input state is never mutated.
+export function compactLedgerForPrompt(state) {
+    if (!state) return { state, stage: 0, tokensBefore: 0, tokensAfter: 0 };
+    const tokensBefore = estimateLedgerTokens(JSON.stringify(state));
+    if (tokensBefore <= EXTRACT_LEDGER_TOKEN_BUDGET) {
+        return { state, stage: 0, tokensBefore, tokensAfter: tokensBefore };
+    }
+    const copy = JSON.parse(JSON.stringify(state));
+    const estimate = () => estimateLedgerTokens(JSON.stringify(copy));
+    const done = (stage) => ({ state: copy, stage, tokensBefore, tokensAfter: estimate() });
+    // Stage 1 (the v1.10.0 behaviour): resolved facts are history
+    // the extractor does not need to re-decide — out. Resolved
+    // threads trim to the most recent few; open threads, active
+    // facts, scene, characters, items and notes pass through whole.
+    copy.facts = (copy.facts || []).filter(f => f.status === 'active');
+    const openThreads = (copy.threads || []).filter(t => t.status === 'open');
+    const resolvedThreads = (copy.threads || []).filter(t => t.status === 'resolved').slice(-5);
+    copy.threads = [...openThreads, ...resolvedThreads];
+    if (estimate() <= EXTRACT_LEDGER_TOKEN_BUDGET) return done(1);
+    // Stage 2: resolved threads out entirely; notes to the 5 most
+    // recent (the extractor adds at most one per message and rarely
+    // needs old ones to judge a new message).
+    copy.threads = openThreads;
+    copy.notes = (copy.notes || []).slice(-5);
+    if (estimate() <= EXTRACT_LEDGER_TOKEN_BUDGET) return done(2);
+    // Stage 3: notes out; active facts to the 40 highest-priority
+    // (the same scene-relevance ordering the cold tier renders —
+    // prioritizedFacts). What remains is the live scene: scene,
+    // characters, items, open threads, recent facts. If even that
+    // exceeds the budget the copy goes out as-is and tokensAfter
+    // says by how much — visible in the caller's log, not silent.
+    copy.notes = [];
+    copy.facts = prioritizedFacts(copy).slice(0, 40);
+    return done(3);
+}
+
 // ---------- extraction scheduling: burst coalescing plan (v1.4.0, audit B16) ----------
 // Pure grouping for the extraction queue. Given the pending message
 // indices, the live messages, and the snapshot index, produce the
@@ -997,9 +1589,12 @@ export const HELP_TEXTS = {
     extractAttempts: 'How many times note-taking is tried for one message before giving up. Default: 2 — a failed try is retried once with a stricter format reminder. More attempts cost more time and more model calls.',
     status: 'Injecting Msg N, swipe S names the saved snapshot whose notes are added to the next reply — the story state up to that message, never the reply currently being written. The character count is how much prompt space the notes take.',
     sceneSection: 'Scene state is the current moment of the story: what each character is wearing, where everyone is, and the notable objects in the room. The tracker reads it from each message the same way as the rest of the notes.',
-    sceneTracking: 'Also track outfits and the objects in the scene, and show them in the scene panel. Default: on. Turn it off to keep only the older notes (positions, items, facts) — outfits and scene objects stop being recorded.',
+    sceneTracking: 'Also track outfits and the objects in the scene, and show them in the Consistent Story panel. Default: on. Turn it off to keep only the older notes (positions, items, facts) — outfits and scene objects stop being recorded.',
     sceneInject: 'Add one compact "Right now" line — current outfits, location and key objects — at the top of the Current state text sent to the model, so the model itself knows what everyone is wearing. Default: on. It counts against the Current state size cap.',
-    scenePanelBtn: 'The scene panel shows the current scene at a glance — location, time, outfits, items in the room — from the same snapshot the status line names, following swipes. It never opens by itself: toggle it here or in the wand (extensions) menu. It stays as you leave it across messages and reloads, and the data keeps updating while it is closed. The toggles appear only while Consistent Story and scene tracking are both on.',
+    scenePanelBtn: 'The Consistent Story panel shows the current scene at a glance — location, time, outfits, items in the room — from the same snapshot the status line names, following swipes. It never opens by itself: toggle it here or in the wand menu. It stays as you leave it across messages and reloads, and the data keeps updating while it is closed. The toggles appear only while Consistent Story and scene tracking are on.',
+    lockedDetails: 'Locked details are facts YOU state that the story must never contradict — they are not extracted, they are yours. They are sent with every reply ahead of the tracked state and outrank it. Write each one as a present fact, the way things ARE now: "Her coat is already unbuttoned and stays open", not "do not let her button her coat". At most 12 details, 200 characters each; they share the Current state size budget and are served first.',
+    critic: 'While the tracker reads each new message it also checks it against your locked details and the tracked state. A character message that contradicts them is not recorded — the conflict is shown in the panel and on the message, with a one-click way to regenerate that reply as a new swipe. Your OWN messages are never blocked: a contradiction there becomes a question (change or slip?) and nothing from that message is recorded until you answer.',
+    auditNow: 'Runs one check over the recent messages against the locked details and the tracked state, and lists anything that contradicts them. It changes nothing by itself.',
 };
 
 export function helpIconHtml(key) {

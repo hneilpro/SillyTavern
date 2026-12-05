@@ -126,14 +126,22 @@
 
 .cs_settings .cs_btnrow {
     display: flex;
+    flex-wrap: wrap;
     gap: 10px;
 }
 
 .cs_settings .cs_btnrow .menu_button {
-    flex: 1 1 0;
+    flex: 1 1 120px;
     width: auto;
     margin: 0;
-    white-space: nowrap;
+    /* Responsive fix (2026-12-05 width sweep): same narrow-band
+       clip as Story Handoff's button rows — just above the
+       1000px breakpoint the settings drawer is the 249px screen
+       gutter, where the nowrap two-button row overflowed and
+       clipped. Wrapping stacks the buttons full-width there;
+       rendering is unchanged wherever the labels fit on one
+       line. */
+    white-space: normal;
 }
 
 /* ---------- scene panel (v1.5.0) ---------- */
@@ -377,4 +385,135 @@
     width: auto;
     margin: 0;
     white-space: nowrap;
+}
+
+/* v1.10.0: the scene panel is a native right drawer again (v1.8.0
+   construction restored). Its .drawer-toggle stays in the DOM —
+   core's doNavbarIconClick operates on it — but renders nothing:
+   no icon in the top bar. The wand entry and the settings button
+   drive the toggle programmatically. */
+#cs_drawer .drawer-toggle.cs_drawer_toggle_hidden {
+    display: none;
+}
+
+/* ---------- mobile (v1.10.1) ---------- */
+/* Core's mobile stylesheet (public/css/mobile-styles.css,
+   max-width: 1000px) grants its OWN side panels their mobile
+   geometry BY ID (#left-nav-panel, #right-nav-panel,
+   #floatingPrompt, #cfgConfig, #logprobsViewer): full viewport
+   width, height calc(100dvh - 45px) under the top bar,
+   bottom-rounded corners, doubled blur. Extension drawers are
+   not in that list, and the desktop .fillRight height:100%
+   does not resolve to a usable height in the mobile layout —
+   the open panel collapsed to the 100px min-height sliver
+   under the top bar (measured at 390x844: 100px tall vs the
+   native panels' 799px; only the head row and one content
+   line visible). This block restates core's own mobile rule
+   for this drawer's ID — same numbers, same breakpoint —
+   nothing more. Desktop docking is untouched. Core also
+   hides the native pin controls on mobile
+   (#rm_button_panel_pin_div, #lm_button_panel_pin_div), so
+   the pin hides here too: pinning a full-screen overlay is
+   meaningless. The body still scrolls itself (.cs_scroll);
+   the panel box hides overflow exactly like the native ones. */
+@media screen and (max-width: 1000px) {
+    #cs_scene_panel {
+        height: calc(100vh - 45px);
+        height: calc(100dvh - 45px);
+        min-width: 100dvw !important;
+        width: 100dvw !important;
+        max-width: 100dvw !important;
+        overflow-y: hidden;
+        border-left: 1px solid var(--SmartThemeBorderColor);
+        border-right: 1px solid var(--SmartThemeBorderColor);
+        border-bottom: 1px solid var(--SmartThemeBorderColor);
+        border-radius: 0 0 20px 20px;
+        top: var(--topBarBlockSize) !important;
+        left: 0 !important;
+        backdrop-filter: blur(calc(var(--SmartThemeBlurStrength) * 2));
+        -webkit-backdrop-filter: blur(calc(var(--SmartThemeBlurStrength) * 2));
+
+        @starting-style {
+            height: 0;
+        }
+    }
+
+    .cs_scene_panel .cs_pin_div {
+        display: none;
+    }
+}
+
+/* ---------- v1.12.0: locked details, checks, message banners ----------
+   Same panel language as the sections above: quiet labels, one
+   labelled row per entry, core buttons. Banners inside messages
+   use the theme border/tint vars so they read as annotations on
+   the message, never as message content. */
+.cs_panel_hint {
+    font-size: 0.85em;
+    opacity: 0.75;
+    margin: 2px 0 6px;
+}
+.cs_hintline {
+    font-size: 0.9em;
+    opacity: 0.85;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+}
+.cs_locked_row {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 2px 0;
+}
+.cs_locked_text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.cs_locked_del {
+    flex: 0 0 auto;
+}
+.cs_locked_addrow {
+    display: flex;
+    gap: 6px;
+    margin-top: 4px;
+}
+.cs_locked_input {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.cs_check_box {
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 8px;
+    padding: 6px 8px;
+    margin: 4px 0;
+}
+.cs_check_pending {
+    border-style: dashed;
+}
+.cs_check_text {
+    overflow-wrap: anywhere;
+    margin-bottom: 4px;
+}
+.cs_check_btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 4px;
+}
+.cs_msg_banner {
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 8px;
+    padding: 6px 8px;
+    margin: 6px 0 2px;
+    font-size: 0.9em;
+    overflow-wrap: anywhere;
+}
+.cs_banner_pending {
+    border-style: dashed;
+}
+.cs_lock_btn {
+    cursor: pointer;
 }
