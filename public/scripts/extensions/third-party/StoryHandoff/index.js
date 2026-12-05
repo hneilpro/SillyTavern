@@ -1,8 +1,15 @@
-// Story Handoff v1.4.0 — hands the current roleplay to a hosted
+// Story Handoff v1.5.1 — hands the current roleplay to a hosted
 // chat AI so it can draft HIS next reply, as his persona, in first
 // person.
 //
-// v1.4.0: the left panel MIGRATED into SillyTavern's native drawer
+// v1.5.1: native browser spellcheck ON for the extra-request and
+// prompt-template textareas (both previously disabled it in markup,
+// so the extra request field never spell-checked). The single
+// controls template feeds every surface, so the fix applies
+// everywhere the controls render.
+// v1.5.0: NO top-bar drawer — the panel is the extensions-drawer
+// block; the wand entry opens the extensions drawer and expands it.
+// (was v1.4.0: the left panel MIGRATED into SillyTavern's native drawer
 // system (a .drawer in #top-settings-holder whose .drawer-content
 // .fillLeft is toggled by core's own doNavbarIconClick) — it now
 // inherits core geometry, theme, exclusivity and resize behaviour
@@ -38,7 +45,7 @@
 // drawer block. It never creates, edits, or deletes character cards,
 // chats, or any story data — it only reads.
 import { getContext, findExtension } from '../../../extensions.js';
-import { user_avatar, doNavbarIconClick } from '../../../../script.js';
+import { user_avatar } from '../../../../script.js';
 import {
     DEFAULT_PROMPT_TEMPLATE,
     DEFAULT_POLISH_TEMPLATE,
@@ -599,13 +606,13 @@ ${includeRows}
                 <option value="polish" ${s.mode === 'polish' ? 'selected' : ''}>Polish my draft</option>
             </select></label>
         </div>
-        <textarea class="sh_template text_pole" rows="8" spellcheck="false"></textarea>
+        <textarea class="sh_template text_pole" rows="8" spellcheck="true" lang="en"></textarea>
         <label class="checkbox_label"><input type="checkbox" class="sh_framing" ${s.includeFraming ? 'checked' : ''}><span>Include mature-theme framing</span>${helpIconHtml('framing')}</label>
         <div class="sh_btnrow">
             <button class="menu_button sh_reset_template">Reset this mode's prompt to default</button>
         </div>
         <div class="sh_section"><span>Extra request (optional)</span>${helpIconHtml('extraRequest')}</div>
-        <textarea class="sh_extra text_pole" rows="3" spellcheck="false" placeholder="One-off instruction added to the copied prompt, e.g. a tone or length ask."></textarea>
+        <textarea class="sh_extra text_pole" rows="3" spellcheck="true" lang="en" autocapitalize="sentences" placeholder="One-off instruction added to the copied prompt, e.g. a tone or length ask."></textarea>
         <div class="sh_statusrow">${helpIconHtml('status')}<div class="sh_status"></div></div>
         <div class="sh_btnrow">
             <button class="menu_button sh_copy_prompt">Copy prompt</button>
@@ -757,225 +764,51 @@ function renderSettings() {
     syncControlsFromSettings();
 }
 
-// ---------- native left drawer (v1.4.0) ----------
-// WHY this panel used to be a custom overlay, and why it isn't
-// any more. The old reasoning (v1.1.0): SillyTavern's built-in
-// LEFT drawer (#left-nav-panel) is one specific core panel — AI
-// Response Configuration — whose content and open/pin state
-// belong to core, so the panel could not live INSIDE it, and the
-// gallery popup is a bottom sheet the owner did not want. That
-// part was always true. What the old design missed: extensions
-// are not limited to that one drawer. Core's drawer system is a
-// PATTERN, not a single panel — any .drawer placed in
-// #top-settings-holder with a .drawer-toggle and a
-// .drawer-content gets core's geometry, theme and open/close
-// behaviour, and core even exports the toggle handler
-// (doNavbarIconClick, script.js) for exactly this reuse
-// (RossAscends-mods calls it the same way). So this panel is now
-// a native drawer: .drawer-content.fillLeft, the same class core
-// gives #left-nav-panel, which means —
-//   - geometry is core's: width calc((100dvw - var(--sheldWidth)
-//     - 2px) / 2) (the exact gutter formula the custom overlay
-//     had copied by hand), full height, flush at the left edge,
-//     resizing with the window exactly like the built-ins,
-//     because it IS the built-ins' CSS;
-//   - theme is core's: .drawer-content background, border, blur
-//     and font variables, today and after any theme change;
-//   - exclusivity is core's: doNavbarIconClick closes every
-//     other .openDrawer:not(.pinnedOpen) before opening one, so
-//     this drawer and the AI-config / world-info / character
-//     drawers can never overlap — no hand-rolled close-all, no
-//     MutationObserver watching for native drawers any more.
-// What native drawers CANNOT do is stack: .fillLeft/.fillRight
-// are full-height and identically positioned per side, and the
-// toggle logic is one-at-a-time by design, so two left surfaces
-// sharing the side by stacking below each other does not exist
-// upstream. The pin is the native answer to "keep it open":
-// .pinnedOpen drawers are exempt from the close-all, exactly
-// like the AI-config panel's own lock checkbox.
-// The ONE deliberate deviation left: the Author's Note. It is
-// not a drawer at all in this build — #floatingPrompt is a
-// movable floating panel shown/hidden by its own module — so
-// core's exclusivity never sees it. The owner's confirmed
-// behaviour (note open → open Handoff → note closes, and vice
-// versa) is kept with two small hooks on the note only
-// (closeAuthorsNoteIfOpen + watchAuthorsNote below).
-function buildDrawer(attempt = 0) {
-    if (document.getElementById('sh_drawer')) return;
-    const holder = document.getElementById('top-settings-holder');
-    if (!holder) {
-        if (attempt < 10) setTimeout(() => buildDrawer(attempt + 1), 500);
-        return;
-    }
-    const s = settings();
-    const drawer = document.createElement('div');
-    drawer.classList.add('drawer');
-    drawer.id = 'sh_drawer';
-    drawer.innerHTML = `
-        <div class="drawer-toggle drawer-header">
-            <div id="shDrawerIcon" class="drawer-icon fa-solid fa-book-open-reader fa-fw closedIcon" title="Story Handoff"></div>
-        </div>
-        <div id="sh_panel" class="drawer-content fillLeft closedDrawer sh_panel sh_settings sh_controls_root">
-            <div class="sh_drawer_head">
-                <b>Story Handoff</b>
-                <div class="sh_panel_controls">
-                    <div class="sh_pin_div" title="Locked = Story Handoff panel will stay open">
-                        <input type="checkbox" class="sh_panel_pin" ${s.panelPinned ? 'checked' : ''}>
-                        <label class="sh_pin_label">
-                            <div class="unchecked fa-solid fa-unlock right_menu_button"></div>
-                            <div class="checked fa-solid fa-lock right_menu_button"></div>
-                        </label>
-                    </div>
-                    <div class="sh_panel_popout inline-drawer-maximize" title="Pop out to a large center view (click again there to collapse back)"><i class="floating_panel_maximize fa-fw fa-solid fa-window-maximize"></i></div>
-                </div>
-            </div>
-            <div class="sh_scroll">
-                <div class="sh_body">${controlsHtml(s)}</div>
-            </div>
-        </div>`;
-    holder.appendChild(drawer);
-    const panel = drawer.querySelector('#sh_panel');
-    const toggle = drawer.querySelector('.drawer-toggle');
-    // Core binds .drawer-toggle clicks once at startup, before
-    // this element exists, so the drawer wires its own toggle to
-    // the SAME core handler (this = the toggle element, exactly
-    // how core's own binding invokes it). Opening through the
-    // icon gets the Author's Note hook first (see header note).
-    toggle.addEventListener('click', () => {
-        if (!panel.classList.contains('openDrawer')) closeAuthorsNoteIfOpen();
-        doNavbarIconClick.call(toggle);
-    });
-    wireControls(panel);
-    // Pin: the native pattern (RossAscends-mods' LPanelPin):
-    // .pinnedOpen on the drawer exempts it from core's close-all,
-    // .drawerPinnedOpen on the icon exempts the icon reset.
-    const pinBox = panel.querySelector('.sh_panel_pin');
-    pinBox.addEventListener('click', () => {
-        const pinned = pinBox.checked;
-        settings().panelPinned = pinned;
-        getContext().saveSettingsDebounced();
-        panel.classList.toggle('pinnedOpen', pinned);
-        drawer.querySelector('#shDrawerIcon').classList.toggle('drawerPinnedOpen', pinned);
-        // Unpinning while another drawer is also open: core's own
-        // pin handler closes the panel in that case; mirror it.
-        if (!pinned && panel.classList.contains('openDrawer')
-            && document.querySelectorAll('.drawer-content.openDrawer').length > 1) {
-            doNavbarIconClick.call(toggle);
-        }
-    });
-    if (s.panelPinned) {
-        panel.classList.add('pinnedOpen');
-        drawer.querySelector('#shDrawerIcon').classList.add('drawerPinnedOpen');
-    }
-    // State sync: however the drawer got opened or closed — its
-    // icon, the wand entry, another drawer's exclusivity, the
-    // pin — the persisted setting and the wand label follow the
-    // drawer's real class state, never the other way round.
-    new MutationObserver(() => syncPanelStateFromDrawer()).observe(panel, { attributes: true, attributeFilter: ['class'] });
-    syncControlsFromSettings();
-    refreshDependencyState();
-    // Restore as left (the panel never opens ITSELF beyond what
-    // the persisted state says): left open, it reopens — in its
-    // saved side/center form; left closed or disabled, it stays.
-    if (panelVisible(s)) {
-        doNavbarIconClick.call(toggle);
-        if (panelMode(s) === 'center') applyPanelMode();
-    }
-}
+// ---------- panel = the extensions-drawer block (v1.5.0) ----------
+// The owner's correction (2026-12-04): the v1.4.0 native drawer in
+// #top-settings-holder put a book icon in the TOP BAR, which reads
+// as a separate top-menu item — not what was asked. Extensions
+// belong inside the extensions drawer (#rm_extensions_block, the
+// panel the top bar's extensions icon opens), presented like the
+// other extension blocks there (an .inline-drawer section, the
+// Author's Note style of integrated panel). So there is NO
+// top-bar drawer any more: the ONE surface is the settings block
+// renderSettings() puts in #extensions_settings2, and the wand
+// entry opens that drawer and expands this block inside it.
+// panelOpen now records "the block is expanded in the drawer".
 
-function syncPanelStateFromDrawer() {
-    const panel = document.getElementById('sh_panel');
-    if (!panel) return;
-    const s = settings();
-    const open = panel.classList.contains('openDrawer');
-    const center = panel.classList.contains('maximized');
-    let changed = false;
-    if (open !== !!s.panelOpen) { s.panelOpen = open; changed = true; }
-    const mode = center ? 'center' : 'side';
-    if (mode !== panelMode(s)) { s.panelMode = mode; changed = true; }
-    if (changed) getContext().saveSettingsDebounced();
-    if (open) { syncControlsFromSettings(); refreshEstimate(); }
-    syncWandMenu();
+function openExtensionsDrawerFor(blockId) {
+    const block = document.getElementById(blockId);
+    if (!block) return;
+    const drawerContent = document.getElementById('rm_extensions_block');
+    const toggle = document.querySelector('#extensions-settings-button .drawer-toggle');
+    if (drawerContent && toggle && !drawerContent.classList.contains('openDrawer')) {
+        toggle.click();
+    }
+    const content = block.querySelector('.inline-drawer-content');
+    const head = block.querySelector('.inline-drawer-toggle');
+    if (content && head && getComputedStyle(content).display === 'none') {
+        head.click();
+    }
+    requestAnimationFrame(() => block.scrollIntoView({ block: 'nearest' }));
 }
 
 function setPanelOpen(open) {
     const s = settings();
     const target = !!open && s.enabled;
-    const panel = document.getElementById('sh_panel');
-    const toggle = document.querySelector('#sh_drawer .drawer-toggle');
-    if (!panel || !toggle) return;
-    if (target === panel.classList.contains('openDrawer')) {
-        syncPanelStateFromDrawer();
-        return;
+    s.panelOpen = target;
+    getContext().saveSettingsDebounced();
+    if (target) {
+        openExtensionsDrawerFor('sh_settings_block');
+        syncControlsFromSettings();
+        refreshEstimate();
+    } else {
+        const block = document.getElementById('sh_settings_block');
+        const content = block?.querySelector('.inline-drawer-content');
+        const head = block?.querySelector('.inline-drawer-toggle');
+        if (content && head && getComputedStyle(content).display !== 'none') head.click();
     }
-    if (target) closeAuthorsNoteIfOpen();
-    doNavbarIconClick.call(toggle);
-}
-
-// The Author's Note hooks (the one deviation, see header): the
-// note is a movable floating panel (#floatingPrompt) outside the
-// drawer class system, shown/hidden by its own module, so core's
-// exclusivity cannot see it. Opening this drawer closes the note
-// through its own #ANClose button — the native path, transition
-// and all — never by hand-setting styles; and the note showing
-// itself closes this drawer through the native toggle.
-function closeAuthorsNoteIfOpen() {
-    const an = document.getElementById('floatingPrompt');
-    if (an && getComputedStyle(an).display !== 'none') {
-        document.getElementById('ANClose')?.click();
-    }
-}
-
-function watchAuthorsNote() {
-    const an = document.getElementById('floatingPrompt');
-    if (an) {
-        // EDGE-triggered, deliberately: the note's own close runs
-        // a fade transition that keeps mutating its style while it
-        // is still visible, and this drawer closing the note (via
-        // #ANClose) must not read that fade as "the note opened"
-        // and close the drawer in return — only a genuine
-        // hidden-to-visible transition yields.
-        let anWasVisible = getComputedStyle(an).display !== 'none';
-        const anObserver = new MutationObserver(() => {
-            const visible = getComputedStyle(an).display !== 'none';
-            const opened = visible && !anWasVisible;
-            anWasVisible = visible;
-            if (opened && settings().panelOpen) setPanelOpen(false);
-        });
-        anObserver.observe(an, { attributes: true, attributeFilter: ['style', 'class'] });
-    }
-    // Deterministic companion hook: the note is opened by ONE
-    // user action — the #option_toggle_AN menu item (its handler
-    // only ever SHOWS the note). Capture-phase, so the check runs
-    // before that handler: if the note is currently hidden, this
-    // click is about to open it, and the drawer yields immediately
-    // instead of depending on the note's fade completing.
-    document.addEventListener('click', (event) => {
-        if (!settings().panelOpen) return;
-        if (!event.target.closest?.('#option_toggle_AN')) return;
-        const note = document.getElementById('floatingPrompt');
-        if (note && getComputedStyle(note).display === 'none') setPanelOpen(false);
-    }, true);
-}
-
-// Pop-out: core's own move-to-center. The delegated
-// .inline-drawer-maximize click handler (script.js) toggles
-// .maximized on the closest .drawer-content — this drawer — and
-// swaps the icon; .maximized geometry (chat-column width,
-// centered, under the top bar) is core CSS. This function only
-// re-applies the SAVED form when the drawer is restored at load;
-// the class observer above records any change back to settings.
-function applyPanelMode() {
-    const panel = document.getElementById('sh_panel');
-    if (!panel) return;
-    const center = panelMode(settings()) === 'center';
-    panel.classList.toggle('maximized', center);
-    const icon = panel.querySelector('.sh_panel_popout i');
-    if (icon) icon.className = `floating_panel_maximize fa-fw fa-solid ${center ? 'fa-window-restore' : 'fa-window-maximize'}`;
-    const btn = panel.querySelector('.sh_panel_popout');
-    if (btn) btn.title = center
-        ? 'Collapse back to the left side panel'
-        : 'Pop out to a large center view (click again there to collapse back)';
+    syncWandMenu();
 }
 
 // ---------- wand menu (single toggle entry) ----------
@@ -1012,13 +845,8 @@ function syncWandMenu() {
     const s = settings();
     const container = document.getElementById('sh_wand_container');
     if (container) container.style.display = wandEntryVisible(s) ? '' : 'none';
-    // The top-bar drawer hides with the wand entry while the
-    // extension is disabled (a native drawer has no disabled
-    // state of its own; hiding the whole .drawer is the honest
-    // equivalent), and disabling closes an open drawer and clears
-    // the persisted state, so re-enabling never resurrects it.
-    const drawer = document.getElementById('sh_drawer');
-    if (drawer) drawer.style.display = wandEntryVisible(s) ? '' : 'none';
+    // Disabling hides the wand entry and collapses the block, so
+    // re-enabling never resurrects an open panel.
     if (!wandEntryVisible(s) && s.panelOpen) {
         setPanelOpen(false);
         s.panelOpen = false;
@@ -1030,9 +858,8 @@ function syncWandMenu() {
 
 export function init() {
     renderSettings();
-    buildDrawer();
+    document.getElementById('sh_drawer')?.remove();
     renderWandMenu();
-    watchAuthorsNote();
     refreshEstimate();
     refreshDependencyState();
     // Keep the estimate honest across chat switches (it is built
@@ -1044,5 +871,5 @@ export function init() {
             ctx.eventSource.on(ctx.eventTypes.CHAT_CHANGED, () => { refreshEstimate(); refreshDependencyState(); });
         }
     } catch { /* the estimate still refreshes on every control change */ }
-    console.log(LOG, 'active: native left drawer (fillLeft, side/center pop-out) + copy-prompt + stable-name context download for hosted-AI handoff');
+    console.log(LOG, 'active: extensions-drawer block panel (no top-bar item) + copy-prompt + stable-name context download for hosted-AI handoff');
 }
