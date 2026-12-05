@@ -55,6 +55,49 @@ browser both headline features failed:
    not in the drawer. Fix: drawer blocks that are not built-in
    containers get `.pt_custom` + CUSTOM tag as well.
 
+## v1.3.0 — cache-clear button (owner request, 2026-12-04)
+
+The owner keeps having to close/reopen everything after extension
+updates and cannot tell a stale cached asset from a real bug
+(2026-12-03: a load hang was stale browser site data while the
+server was fine). Stock SillyTavern has no button that flushes its
+own cache, so Panel Tweaks grew a settings surface:
+
+- Placement (per the fork's panel standard): a standard inline
+  drawer block titled "Panel Tweaks" in the extensions settings
+  columns — the same chrome as every other extension, folded into
+  the two-column balance like any other block (it lands wherever
+  the balance puts it; it carries the CUSTOM tag like the other
+  dedicated extensions).
+- One button: "Clear SillyTavern cache & reload". After a confirm
+  it deletes every Cache Storage entry for this origin, unregisters
+  every service worker for this origin (the pure logic is
+  `clearOriginCaches()` in `cache-core.js`, node-tested), stamps a
+  sessionStorage marker, and reloads via `location.replace()` with
+  a one-off cache-busting query. The reloaded page reads the
+  marker and shows "Cache cleared — this page reloaded fresh at
+  <time>" inside the block, so the effect is provable at a glance.
+- What it does NOT touch: localStorage, IndexedDB, cookies,
+  settings, chats, characters, login. Those are the app's data,
+  not its cache; the goal is fresh code/assets, not a factory
+  reset. sessionStorage is untouched except the single marker key
+  (`panelTweaksCacheReload`), which is consumed when shown.
+- If the clear itself throws, the page is NOT reloaded; the block
+  shows a failure note and the button re-enables.
+
+Verified live 2026-12-04 (headless Edge over CDP against the live
+server, fresh profiles, no server restart — static files served
+fresh): block renders in the drawer with the button visible; a
+seeded test cache was deleted by a real click (confirm stubbed)
+while a seeded localStorage key survived; the reload carried the
+cache-bust parameter and the notice rendered with the stamped
+time; zero console errors on the clean passes (one unrelated
+one-off upstream localization exception seen on a single load did
+not recur). Screenshot critique in the same pass caught the
+default menu_button shrink-wrapping the label into four cramped
+lines — fixed by making the button full-width (380px, one line;
+block height 251px → 168px).
+
 ## Limits / notes
 
 - Balance runs on load, on drawer mutations, and when the drawer

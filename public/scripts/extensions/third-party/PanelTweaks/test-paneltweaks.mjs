@@ -1,6 +1,7 @@
 // Panel Tweaks balance-core tests — run: node test-paneltweaks.mjs
 import assert from 'node:assert';
 import { distribute, blockWeight, selectLive } from './balance-core.js';
+import { clearOriginCaches, stampReloadMarker, readReloadMarker, clearReloadMarker, RELOAD_MARKER_KEY } from './cache-core.js';
 
 // Hidden drawer: every weight is 1 -> strict alternation, never all in A.
 {
@@ -108,4 +109,58 @@ import { distribute, blockWeight, selectLive } from './balance-core.js';
     assert.deepStrictEqual(selectLive(blocks).map(x => x.name), ['a', 'c']);
 }
 
-console.log('test-paneltweaks: 8/8 passed');
+// Cache flush: every cache is deleted and every service worker
+// unregistered; the result reports exactly what happened.
+{
+    const deleted = [];
+    const caches = {
+        keys: async () => ['st-assets', 'workbox-precache'],
+        delete: async (name) => { deleted.push(name); return true; },
+    };
+    let unregistered = 0;
+    const serviceWorker = {
+        getRegistrations: async () => [
+            { unregister: async () => { unregistered += 1; return true; } },
+            { unregister: async () => { unregistered += 1; return true; } },
+        ],
+    };
+    const result = await clearOriginCaches({ caches, serviceWorker });
+    assert.deepStrictEqual(result.cachesDeleted, ['st-assets', 'workbox-precache']);
+    assert.deepStrictEqual(deleted, ['st-assets', 'workbox-precache']);
+    assert.strictEqual(result.workersUnregistered, 2);
+    assert.strictEqual(unregistered, 2);
+}
+
+// Cache flush with no storage surfaces (unsupported browser) is a
+// clean no-op, and a surface that declines to delete/unregister is
+// reported as not cleared rather than counted.
+{
+    assert.deepStrictEqual(await clearOriginCaches({}), { cachesDeleted: [], workersUnregistered: 0 });
+    assert.deepStrictEqual(await clearOriginCaches(), { cachesDeleted: [], workersUnregistered: 0 });
+    const result = await clearOriginCaches({
+        caches: { keys: async () => ['pinned'], delete: async () => false },
+        serviceWorker: { getRegistrations: async () => [{ unregister: async () => false }] },
+    });
+    assert.deepStrictEqual(result, { cachesDeleted: [], workersUnregistered: 0 });
+}
+
+// Reload marker: stamp -> read round-trips the timestamp, clear
+// consumes it, and junk/missing values read as no marker.
+{
+    const store = new Map();
+    const storage = {
+        setItem: (k, v) => store.set(k, v),
+        getItem: (k) => (store.has(k) ? store.get(k) : null),
+        removeItem: (k) => store.delete(k),
+    };
+    assert.strictEqual(readReloadMarker(storage), null);
+    stampReloadMarker(storage, 1234567890);
+    assert.strictEqual(store.get(RELOAD_MARKER_KEY), '1234567890');
+    assert.strictEqual(readReloadMarker(storage), 1234567890);
+    clearReloadMarker(storage);
+    assert.strictEqual(readReloadMarker(storage), null);
+    storage.setItem(RELOAD_MARKER_KEY, 'not-a-number');
+    assert.strictEqual(readReloadMarker(storage), null);
+}
+
+console.log('test-paneltweaks: 11/11 passed');

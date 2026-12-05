@@ -20,6 +20,41 @@
     padding: 1px 5px;
 }
 
+/* Panel Tweaks' own drawer block (v1.3.0): the cache button. */
+.pt_settings .pt_body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 4px 2px;
+}
+
+.pt_settings .pt_note {
+    opacity: 0.85;
+}
+
+.pt_settings .pt_btnrow {
+    display: flex;
+}
+
+/* Full-width: the default menu_button shrink-wraps and the label
+   wrapped to four cramped lines in the drawer column (seen in the
+   v1.3.0 live screenshot pass). One line, full row, like a form
+   submit row. */
+.pt_settings #pt_clear_cache {
+    width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.pt_settings .pt_status:empty {
+    display: none;
+}
+
+.pt_settings .pt_status:not(:empty) {
+    color: var(--SmartThemeQuoteColor, #d4af37);
+}
+
 /* Settings drawer: custom blocks are the direct children of the two
    columns that are not built-in containers. */
 #extensions_settings .pt_custom,
