@@ -1,8 +1,8 @@
-// Consistent Story v1.12.1 — auto-generated continuity ledger for the
+// Consistent Story v1.12.2 — auto-generated continuity ledger for the
 // current chat: who is where, who holds what, conditions, relationships,
 // facts and open threads. See DESIGN.md for the full design and the
 // research behind it. Short version:
-//  - Structured outfits + Locked Details + critic (v1.12.1): outfits
+//  - Structured outfits + Locked Details + critic (v1.12.2): outfits
 //    may be structured items with state attributes (backward
 //    compatible with the free-text string); Locked Details are
 //    owner-authored hard facts stored per chat beside the snapshot
@@ -68,7 +68,7 @@ import {
     outfitText, normalizeLockedDetails, renderLockedBlock,
     validateViolations, blockingViolations, userFlagFromViolation,
     pendingFlagFor, resolveUserFlag, escapeHtml,
-} from './story-core.js?v=1.12.1';
+} from './story-core.js?v=1.12.2';
 
 const MODULE = 'consistent_story';
 const LOG = '[ConsistentStory]';
@@ -133,7 +133,7 @@ function store() {
         chat_metadata[MODULE] = { version: SNAPSHOT_VERSION, snapshots: {} };
     }
     const st = chat_metadata[MODULE];
-    // v1.12.1 per-chat owner/critic data, stored beside the snapshot
+    // v1.12.2 per-chat owner/critic data, stored beside the snapshot
     // index (never inside snapshots: locked details are not derived
     // from messages, so chain rebuilds must never touch them).
     if (!Array.isArray(st.lockedDetails)) st.lockedDetails = [];
@@ -237,7 +237,7 @@ function committedSnapshot() {
 function refreshInjection() {
     const s = settings();
     const found = s.enabled ? committedSnapshot() : null;
-    // Locked Details (v1.12.1): owner-authored hard facts take the
+    // Locked Details (v1.12.2): owner-authored hard facts take the
     // FIRST claim on the shared hot-tier budget (capped inside
     // renderLockedBlock) and render ahead of the ledger — they
     // outrank model-derived state. They inject even before the
@@ -293,20 +293,20 @@ const EXTRACTION_RULES = [
 const SCENE_RULES = [
     'Scene state: when the message states what a character is wearing (or that their clothing changed), emit set_outfit {entity, outfit} — outfit is a short description of what the character is wearing now, in the message\'s own terms. When the notable physical objects in the scene change (furniture, props, things visibly present in the room — NOT items someone holds), emit set_scene with "objects": the FULL current list of notable objects in the scene, replacing the old list.',
     'If the message does not say what a character is wearing, emit NO set_outfit for them — never fill the field with a placeholder or hedge (no "not specified", no describing that they are merely visible or present); leaving their recorded outfit unchanged is correct.',
-    'Structured outfits (v1.12.1): when you emit set_outfit, prefer the structured form — "items": [{"name": "charcoal blazer", "states": ["damp", "unbuttoned"]}, ...] — one entry per garment or accessory, with each item\'s CURRENT state words (worn/open/closed/damp/removed-style states the message supports). The free-text "outfit" string is still accepted for simple cases. Carry forward the states of items the message does not change: the items list is the character\'s FULL current outfit, replacing the old one.',
+    'Structured outfits: when you emit set_outfit, prefer the structured form — "items": [{"name": "<the garment or accessory, in the message\'s own words>", "states": ["<one current state word>", "..."]}, ...] — one entry per garment or accessory, with each item\'s CURRENT state words (the states the message supports: worn, open, closed, damp, and the like). The free-text "outfit" string is still accepted for simple cases. Carry forward the states of items the message does not change: the items list is the character\'s FULL current outfit, replacing the old one.',
     'A character location (move) is a place — a room, a building, an area, a town. A position inside the scene ("by the table", "near the window", "at the chart table") is NOT a location: do not emit a move for it; the scene location already says where they are.',
 ];
 const EXTRACTION_REPAIR_LINE = 'IMPORTANT: your previous reply was not valid JSON ops. Reply with ONLY the JSON object — no prose, no code fences — and keep evidence quotes short.';
 
-// Critic rules (v1.12.1): the SAME extraction response also judges
+// Critic rules (v1.12.2): the SAME extraction response also judges
 // the message — no extra model call per message. The critic checks
 // against the LOCKED DETAILS block (when present) and the CURRENT
 // LEDGER in the prompt; validateViolations in story-core re-checks
 // every claimed violation against the real sources before
 // anything acts on it, so an invented violation dies in validation.
 const CRITIC_RULES = [
-    'Critic check (same reply): also return "violations": a list of statements in the message that CONTRADICT a locked detail or the tracked state in the CURRENT LEDGER (a character\'s recorded outfit items and their states, who is present, locations, conditions, held items), or that CHANGE such a tracked state with no evidence in the message itself. Each violation is {"kind": "locked" | "state" | "unevidenced-change", "detail": a verbatim quote from the message, "conflictsWith": the locked detail text or the ledger claim it contradicts, copied from LOCKED DETAILS / CURRENT LEDGER, "category": "contradiction" | "action", "rewrite": one corrected sentence (optional — only when a single sentence can be fixed cleanly)}. When the message contradicts nothing, "violations" is []. Never invent a violation to fill the list.',
-    'Outfits in the ledger may be structured items with states (e.g. charcoal blazer (damp, unbuttoned)). A message that shows such an item in a different state (buttoned, removed, dry) without the message itself showing the change happen contradicts the ledger: kind "state", or "locked" when a locked detail covers it.',
+    'Critic check (same reply): also return "violations": a list of statements in the message that CONTRADICT a locked detail or the tracked state in the CURRENT LEDGER (a character\'s recorded outfit items and their states, who is present, locations, conditions, held items), or that CHANGE such a tracked state with no evidence in the message itself. Each violation is {"kind": "locked" | "state" | "unevidenced-change", "detail": a verbatim quote of the exact offending sentence or phrase from the message, "conflictsWith": the locked detail text or the ledger claim it contradicts, copied exactly from LOCKED DETAILS / CURRENT LEDGER, "category": "contradiction" | "action", "rewrite": one corrected sentence (optional — only when a single sentence can be fixed cleanly), "establishedBy": {"mesId": the index of an earlier message that established the contradicted state, "quote": a verbatim quote from it} (optional — include it when you can name that message)}. Pinpoint, never generalise: a violation without the exact quote and the exact contradicted text is useless and will be discarded. When the message contradicts nothing, "violations" is []. Never invent a violation to fill the list.',
+    'Outfits in the ledger may be structured items with states (an item name with its current states in parentheses). A message that shows such an item in a different state (fastened instead of open, removed, suddenly dry) without the message itself showing the change happen contradicts the ledger: kind "state", or "locked" when a locked detail covers it.',
     'For a message from the USER\'s own character: their ACTIONS legitimately change the story (picking something up, going somewhere, deciding something) — mark those "action" and still record their ops normally. Only mark "contradiction" when the message ASSERTS an established fact differently (a clothing state, a place, who is present). Never flag dialogue, opinions, intentions, questions or new choices.',
 ];
 
@@ -493,7 +493,7 @@ function makeSnapshot({ mesId, swipeId, text, parentKey, parentSnap, delta, stat
     if (error) snap.error = String(error).slice(0, 300);
     if (passthrough) snap.passthrough = true;
     if (coalesced) snap.coalesced = true;
-    // Critic (v1.12.1): a snapshot committed as a pass-through
+    // Critic (v1.12.2): a snapshot committed as a pass-through
     // because the critic blocked it (character message) or held it
     // (user message awaiting the owner's answer) says so on its
     // face, with the validated violations attached.
@@ -506,9 +506,17 @@ function makeSnapshot({ mesId, swipeId, text, parentKey, parentSnap, delta, stat
 // Record validated violations in the per-chat log the panel and
 // the message banners read (capped; newest last). Returns the
 // entries added.
-function recordViolations(storeRef, mesId, swipeId, violations, { advisory = false } = {}) {
+function recordViolations(storeRef, mesId, swipeId, violations, { advisory = false, speaker = '' } = {}) {
     const entries = (Array.isArray(violations) ? violations : []).map(v => ({
         mesId, swipeId, kind: v.kind, detail: v.detail, conflictsWith: v.conflictsWith,
+        // Pinpointing (v1.12.2): who said it (the message's own
+        // name in this chat), exactly what it contradicts (the
+        // locked detail text or the ledger claim), and the
+        // establishing earlier-message quote when the critic
+        // named one.
+        speaker: String(speaker ?? ''),
+        ...(v.against ? { against: v.against } : {}),
+        ...(v.establishedBy ? { establishedBy: v.establishedBy } : {}),
         ...(v.rewrite ? { rewrite: v.rewrite } : {}),
         ...(advisory ? { advisory: true } : {}),
         at: Date.now(),
@@ -735,7 +743,7 @@ async function extractForMessage(mesId, { force = false, epoch = chatEpoch, stor
         }
     }
 
-    // Pending user flag (v1.12.1): a question about THIS message is
+    // Pending user flag (v1.12.2): a question about THIS message is
     // waiting for the owner's answer — extraction must not commit
     // a state change based on it. Commit/keep a held pass-through
     // (prior state governs the next generation) and make NO model
@@ -784,7 +792,7 @@ async function extractForMessage(mesId, { force = false, epoch = chatEpoch, stor
         scheduleFailedRetry(mesId, hashText(text));
         return 'ok';
     }
-    // Critic gating (v1.12.1): validated violations decide whether
+    // Critic gating (v1.12.2): validated violations decide whether
     // this message's delta may commit at all.
     const violations = validateViolations(result.violations, {
         messageText: text, lockedDetails: storeRef.lockedDetails, state: base,
@@ -797,7 +805,10 @@ async function extractForMessage(mesId, { force = false, epoch = chatEpoch, stor
         // (see the pending check above) and the prior committed
         // state governs the next generation.
         const flags = violations
-            .map(v => userFlagFromViolation(v, { mesId, swipeId, textHash: hashText(text) }))
+            .map(v => userFlagFromViolation(v, {
+                mesId, swipeId, textHash: hashText(text),
+                speaker: message.name || 'User',
+            }))
             .filter(Boolean);
         if (flags.length) {
             storeRef.userFlags = [
@@ -817,7 +828,10 @@ async function extractForMessage(mesId, { force = false, epoch = chatEpoch, stor
     }
     if (violations.length && !message.is_user) {
         const blocking = blockingViolations(violations);
-        recordViolations(storeRef, mesId, swipeId, violations, { advisory: !blocking.length });
+        recordViolations(storeRef, mesId, swipeId, violations, {
+            advisory: !blocking.length,
+            speaker: message.name || 'Character',
+        });
         if (blocking.length) {
             // Character message contradicting a locked detail or
             // tracked state: the snapshot does NOT commit — the
@@ -919,7 +933,7 @@ async function extractBatch(mesIds, { epoch = chatEpoch, storeRef = store() } = 
         return 'discarded';
     }
     if (result.status === 'aborted' || generationInProgress) return 'aborted';
-    // Critic in a batch (v1.12.1): a combined call cannot attribute
+    // Critic in a batch (v1.12.2): a combined call cannot attribute
     // a violation to one message reliably, and the gating rules
     // differ for user vs character messages — so a batch carrying
     // any validated violation falls back to the per-message path,
@@ -1149,7 +1163,7 @@ function bindEvents() {
     eventSource.on(event_types.MESSAGE_EDITED, () => validateChainAndRepair());
     eventSource.on(event_types.MESSAGE_DELETED, () => validateChainAndRepair());
     eventSource.on(event_types.MESSAGE_SWIPE_DELETED, () => validateChainAndRepair());
-    // Message decorations (v1.12.1): banners + the lock-a-detail
+    // Message decorations (v1.12.2): banners + the lock-a-detail
     // action ride the message DOM, which core rebuilds on swipes,
     // edits and chat loads without always firing an event this
     // extension hears. A debounced observer keeps them attached.
@@ -1476,21 +1490,62 @@ async function openNotesEditor() {
     await callGenericPopup(wrap, POPUP_TYPE.TEXT, '', { okButton: 'Close', wide: true });
 }
 
-// ---------- locked details + critic UI (v1.12.1) ----------
+// ---------- locked details + critic UI (v1.12.2) ----------
 // All dynamic text below is written with textContent / createElement
 // — owner- and model-authored strings are never parsed as HTML.
 
 let lockedDraft = '';
 
-function panelSection(body, label) {
+// Section cards (v1.12.2 visual hierarchy): every panel section
+// is its own card — accent border + icon + clear header + a
+// one-line purpose — so the sections read apart at a glance.
+// Types: scene / characters / objects / notes / locked / checks.
+function panelSection(body, type, label, purpose, icon) {
     const sec = document.createElement('div');
-    sec.classList.add('cs_panel_section');
+    sec.classList.add('cs_panel_section', `cs_sec_${type}`);
     const lab = document.createElement('div');
     lab.classList.add('cs_panel_label');
-    lab.textContent = label;
+    if (icon) {
+        const i = document.createElement('i');
+        i.classList.add('fa-solid', icon, 'cs_sec_icon');
+        lab.appendChild(i);
+    }
+    const t = document.createElement('span');
+    t.textContent = label;
+    lab.appendChild(t);
     sec.appendChild(lab);
+    if (purpose) {
+        const p = document.createElement('div');
+        p.classList.add('cs_panel_purpose');
+        p.textContent = purpose;
+        sec.appendChild(p);
+    }
     body.appendChild(sec);
     return sec;
+}
+
+// One pinpointed quote pair (v1.12.2): what the message said vs
+// what the governing source says, side by side — never a vague
+// "possible inconsistency".
+function quotePair(parent, saidLabel, saidText, stateLabel, stateText) {
+    const wrap = document.createElement('div');
+    wrap.classList.add('cs_quote_pair');
+    const mk = (label, text, cls) => {
+        const box = document.createElement('div');
+        box.classList.add('cs_quote_box', cls);
+        const l = document.createElement('div');
+        l.classList.add('cs_quote_label');
+        l.textContent = label;
+        const q = document.createElement('div');
+        q.classList.add('cs_quote_text');
+        q.textContent = `"${text}"`;
+        box.append(l, q);
+        wrap.appendChild(box);
+    };
+    mk(saidLabel, saidText, 'cs_quote_said');
+    mk(stateLabel, stateText, 'cs_quote_state');
+    parent.appendChild(wrap);
+    return wrap;
 }
 
 function panelButton(parent, text, onClick, cls = '') {
@@ -1536,7 +1591,7 @@ async function openLockDetailPopup(mesId = null) {
     wrap.classList.add('cs_editor');
     const intro = document.createElement('p');
     intro.classList.add('cs_intro');
-    intro.textContent = 'Lock a detail: a fact the story must never contradict. State it as a present fact — the way things ARE now ("Her coat is already unbuttoned and stays open"), not an instruction ("do not let her button it"). It is sent with every reply, ahead of the tracked state, and outranks it.';
+    intro.textContent = 'Lock a detail: a fact the story must never contradict. State it as a present fact — the way things ARE now ("The harbour café closes at nine in the evening"), not an instruction ("do not let anyone leave early"). It is sent with every reply, ahead of the tracked state, and outranks it.';
     wrap.appendChild(intro);
     const area = document.createElement('textarea');
     area.classList.add('text_pole', 'wide100p');
@@ -1577,7 +1632,14 @@ function applyUserFlagResolution(flag, resolution, { edit = false } = {}) {
         });
     }
     persist();
-    if (rec.reextract) {
+    if (rec.fixState) {
+        // The governing state itself was wrong/stale: any locked
+        // detail it named was retired above; a ledger claim is
+        // corrected in the notes editor, which opens on the
+        // latest snapshot.
+        toastr.success('Marked: the recorded state was wrong. Correct it in the notes editor — your edit is sticky.');
+        openNotesEditor();
+    } else if (rec.reextract) {
         // Drop the held pass-through so the message's own state
         // can commit now that the owner has confirmed the change.
         const key = snapshotKey(flag.mesId, flag.swipeId ?? 0);
@@ -1651,6 +1713,30 @@ function applySentenceFix(entry) {
     else toastr.success('Sentence fix saved as a new swipe — it appears when the chat reloads.');
 }
 
+// Fix-the-state path for a character-message violation
+// (v1.12.2): sometimes the MESSAGE is right and the governing
+// state is wrong or stale. When the contradiction is against a
+// locked detail, that exact detail is removed (the owner can
+// re-lock corrected wording); against a ledger claim, the notes
+// editor opens so the owner can correct the ledger itself —
+// the sticky owner edit then governs.
+function fixStateForViolation(v) {
+    const st = store();
+    if (v.against?.type === 'locked' || v.kind === 'locked') {
+        const target = v.against?.text ?? v.conflictsWith;
+        const before = normalizeLockedDetails(st.lockedDetails).length;
+        st.lockedDetails = normalizeLockedDetails(st.lockedDetails).filter(d => d.text !== target);
+        if (st.lockedDetails.length !== before) {
+            clearViolationsFor(v.mesId);
+            toastr.success('Locked detail removed — re-lock the corrected wording any time.');
+            return;
+        }
+    }
+    clearViolationsFor(v.mesId);
+    toastr.success('Correct the recorded state in the notes editor — your edit is sticky.');
+    openNotesEditor();
+}
+
 function clearViolationsFor(mesId) {
     const st = store();
     st.violations = (Array.isArray(st.violations) ? st.violations : []).filter(v => v.mesId !== mesId);
@@ -1690,7 +1776,12 @@ async function runAudit() {
     });
     const attributed = violations.map(v => {
         const idx = recent.findIndex(m => String(m.mes ?? '').replace(/\s+/g, ' ').includes(String(v.detail).replace(/\s+/g, ' ')));
-        return { ...v, mesId: idx >= 0 ? firstIdx + idx : messages.length - 1 };
+        const m = idx >= 0 ? recent[idx] : recent[recent.length - 1];
+        return {
+            ...v,
+            mesId: idx >= 0 ? firstIdx + idx : messages.length - 1,
+            speaker: m?.name || (m?.is_user ? 'User' : 'Character'),
+        };
     });
     st.lastAudit = { at: Date.now(), violations: attributed };
     persist();
@@ -1703,7 +1794,7 @@ async function runAudit() {
 // lockedDraft so a background note update cannot eat typing.
 function renderLockedSection(body) {
     const st = store();
-    const sec = panelSection(body, 'Locked details — your facts, they outrank the tracker');
+    const sec = panelSection(body, 'locked', 'Locked Details', 'Your facts — sent first with every reply, they outrank the tracker.', 'fa-lock');
     const details = normalizeLockedDetails(st.lockedDetails);
     if (!details.length) {
         const none = document.createElement('div');
@@ -1734,7 +1825,7 @@ function renderLockedSection(body) {
     input.classList.add('text_pole', 'cs_locked_input');
     input.type = 'text';
     input.maxLength = 200;
-    input.placeholder = 'New locked detail, stated as a present fact';
+    input.placeholder = 'New locked detail';
     input.value = lockedDraft;
     input.addEventListener('input', () => { lockedDraft = input.value; });
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') addBtn.click(); });
@@ -1753,20 +1844,35 @@ function renderLockedSection(body) {
 // character messages with their fix paths, then the manual audit.
 function renderChecksSection(body) {
     const st = store();
-    const sec = panelSection(body, 'Checks — contradictions the tracker caught');
+    const sec = panelSection(body, 'checks', 'Checks', 'Contradictions the tracker caught in new messages.', 'fa-triangle-exclamation');
+    const againstLabel = (entry) => entry.against?.type === 'locked'
+        ? 'But this locked detail says'
+        : 'But the recorded state says';
     const pending = (Array.isArray(st.userFlags) ? st.userFlags : []).filter(f => f.status === 'pending');
     for (const flag of pending) {
         const box = document.createElement('div');
         box.classList.add('cs_check_box', 'cs_check_pending');
-        const q = document.createElement('div');
-        q.classList.add('cs_check_text');
-        q.textContent = `Your message ${flag.mesId}: you said "${flag.said}" — but the recorded state says "${flag.governing}". Intentional change, or a slip? Nothing from that message is recorded until you answer.`;
-        box.appendChild(q);
+        const head = document.createElement('div');
+        head.classList.add('cs_check_text');
+        head.textContent = `Message ${flag.mesId} · ${flag.speaker || 'You'} (your message) — which side is right? Nothing from this message is recorded until you answer.`;
+        box.appendChild(head);
+        quotePair(box,
+            `${flag.speaker || 'You'} said`,
+            flag.said,
+            againstLabel(flag),
+            flag.against?.text ?? flag.governing);
+        if (flag.establishedBy) {
+            const est = document.createElement('div');
+            est.classList.add('cs_check_text');
+            est.textContent = `Established in message ${flag.establishedBy.mesId}: "${flag.establishedBy.quote}"`;
+            box.appendChild(est);
+        }
         const row = document.createElement('div');
         row.classList.add('cs_check_btns');
         panelButton(row, "It's a change", () => applyUserFlagResolution(flag, 'change'));
         panelButton(row, "It's a slip — edit my message", () => applyUserFlagResolution(flag, 'slip', { edit: true }));
         panelButton(row, "It's a slip — state governs", () => applyUserFlagResolution(flag, 'slip'));
+        panelButton(row, 'The recorded state is wrong', () => applyUserFlagResolution(flag, 'state-wrong'));
         box.appendChild(row);
         sec.appendChild(box);
     }
@@ -1774,16 +1880,28 @@ function renderChecksSection(body) {
     for (const v of viols) {
         const box = document.createElement('div');
         box.classList.add('cs_check_box');
-        const t = document.createElement('div');
-        t.classList.add('cs_check_text');
-        t.textContent = `Message ${v.mesId}: "${v.detail}" contradicts "${v.conflictsWith}"${v.advisory ? ' (noted — the state change was recorded)' : ' — that reply was NOT recorded'}.`;
-        box.appendChild(t);
+        const head = document.createElement('div');
+        head.classList.add('cs_check_text');
+        head.textContent = `Message ${v.mesId} · ${v.speaker || 'Character'}${v.advisory ? ' — noted; the state change was recorded.' : ' — that reply was NOT recorded.'}`;
+        box.appendChild(head);
+        quotePair(box,
+            `${v.speaker || 'The message'} said`,
+            v.detail,
+            againstLabel(v),
+            v.against?.text ?? v.conflictsWith);
+        if (v.establishedBy) {
+            const est = document.createElement('div');
+            est.classList.add('cs_check_text');
+            est.textContent = `Established in message ${v.establishedBy.mesId}: "${v.establishedBy.quote}"`;
+            box.appendChild(est);
+        }
         const row = document.createElement('div');
         row.classList.add('cs_check_btns');
         if (!v.advisory && v.mesId === chat().length - 1) {
             panelButton(row, 'Regenerate as new swipe', () => regenerateAsNewSwipe(v.mesId));
         }
         if (v.rewrite) panelButton(row, 'Apply sentence fix as new swipe', () => applySentenceFix(v));
+        panelButton(row, 'The recorded state is wrong', () => fixStateForViolation(v));
         panelButton(row, 'Dismiss', () => clearViolationsFor(v.mesId));
         box.appendChild(row);
         sec.appendChild(box);
@@ -1795,10 +1913,18 @@ function renderChecksSection(body) {
         head.textContent = `Last audit (${new Date(audit.at).toLocaleTimeString()}): ${audit.violations.length} contradiction(s):`;
         sec.appendChild(head);
         for (const v of audit.violations) {
-            const t = document.createElement('div');
-            t.classList.add('cs_check_text');
-            t.textContent = `Message ${v.mesId}: "${v.detail}" contradicts "${v.conflictsWith}".`;
-            sec.appendChild(t);
+            const box = document.createElement('div');
+            box.classList.add('cs_check_box');
+            const head = document.createElement('div');
+            head.classList.add('cs_check_text');
+            head.textContent = `Message ${v.mesId} · ${v.speaker || 'Character'}`;
+            box.appendChild(head);
+            quotePair(box,
+                `${v.speaker || 'The message'} said`,
+                v.detail,
+                v.against?.type === 'locked' ? 'But this locked detail says' : 'But the recorded state says',
+                v.against?.text ?? v.conflictsWith);
+            sec.appendChild(box);
         }
     }
     if (!pending.length && !viols.length && !audit?.violations?.length) {
@@ -1816,7 +1942,7 @@ function renderChecksSection(body) {
 // Message-surface decorations: a banner inside a message carrying
 // a pending question or a critic violation, and a "Lock a detail"
 // action in every message's button row. Rebuilt from the store on
-// each call. Two layout/re-entrancy rules, both from the v1.12.1
+// each call. Two layout/re-entrancy rules, both from the v1.12.2
 // screenshot review: (1) banners go inside .mes_block (the
 // message's block-layout column) — appended to .mes itself they
 // became flex siblings of the avatar/text and squeezed the
@@ -1844,7 +1970,7 @@ function decorateMessagesInner() {
         for (const flag of (Array.isArray(st.userFlags) ? st.userFlags : [])) {
             if (flag.mesId === mesId && flag.status === 'pending') {
                 banners.push({
-                    text: `Question: you said "${flag.said}" — but the recorded state says "${flag.governing}". Nothing from this message is recorded until you answer in the Consistent Story panel.`,
+                    text: `Question — message ${mesId} · ${flag.speaker || 'You'} (your message): "${flag.said}" — but ${flag.against?.type === 'locked' ? 'this locked detail' : 'the recorded state'} says "${flag.against?.text ?? flag.governing}". Nothing from this message is recorded until you answer in the Consistent Story panel.`,
                     cls: 'cs_banner_pending',
                 });
             }
@@ -1852,7 +1978,7 @@ function decorateMessagesInner() {
         for (const v of (Array.isArray(st.violations) ? st.violations : [])) {
             if (v.mesId === mesId && !v.advisory) {
                 banners.push({
-                    text: `Not recorded: "${v.detail}" contradicts "${v.conflictsWith}". Fix it from the Consistent Story panel (Checks).`,
+                    text: `Not recorded — message ${mesId} · ${v.speaker || 'Character'}: "${v.detail}" contradicts ${v.against?.type === 'locked' ? 'this locked detail' : 'the recorded state'}: "${v.against?.text ?? v.conflictsWith}". Fix either side from the Consistent Story panel (Checks).`,
                     cls: 'cs_banner_blocked',
                 });
             }
@@ -1937,16 +2063,7 @@ function refreshScenePanel() {
     // names, one labelled row per character detail. Same data as
     // before — every string below is a ledger string verbatim; only
     // the grouping and chrome changed.
-    const section = (label) => {
-        const sec = document.createElement('div');
-        sec.classList.add('cs_panel_section');
-        const lab = document.createElement('div');
-        lab.classList.add('cs_panel_label');
-        lab.textContent = label;
-        sec.appendChild(lab);
-        body.appendChild(sec);
-        return sec;
-    };
+    const section = (type, label, purpose, icon) => panelSection(body, type, label, purpose, icon);
     const detailRow = (parent, label, text) => {
         const r = document.createElement('div');
         r.classList.add('cs_panel_detail');
@@ -1959,7 +2076,7 @@ function refreshScenePanel() {
         parent.appendChild(r);
     };
     if (view.location || view.time) {
-        const sec = section('Scene');
+        const sec = section('scene', 'Scene', 'Where and when the story is right now.', 'fa-location-dot');
         if (view.location) {
             const loc = document.createElement('div');
             loc.classList.add('cs_panel_loc');
@@ -1974,7 +2091,7 @@ function refreshScenePanel() {
         }
     }
     if (view.characters.length) {
-        const sec = section('Characters');
+        const sec = section('characters', 'Characters', 'Who is here — what they are wearing, where they are, what they are holding.', 'fa-user-group');
         for (const c of view.characters) {
             const row = document.createElement('div');
             row.classList.add('cs_panel_char');
@@ -2000,14 +2117,14 @@ function refreshScenePanel() {
         sceneBits.push(item.location && item.location !== view.location ? `${item.name} (${locationPhrase(item.location)})` : item.name);
     }
     if (sceneBits.length) {
-        const sec = section('In the scene');
+        const sec = section('objects', 'In the Scene', 'Notable objects in the scene.', 'fa-cubes');
         const items = document.createElement('div');
         items.classList.add('cs_panel_items');
         items.textContent = sceneBits.join(', ');
         sec.appendChild(items);
     }
     if (view.notes?.length) {
-        const sec = section('Story notes');
+        const sec = section('notes', 'Story Notes', 'Small details the tracker is remembering.', 'fa-note-sticky');
         for (const note of view.notes) {
             const el = document.createElement('div');
             el.classList.add('cs_panel_items');
@@ -2075,14 +2192,27 @@ function syncScenePanelStateFromDrawer() {
     syncPanelToggleLabels();
 }
 
-// Both toggles (wand entry + drawer button) name the action they
-// will take, so the current state is readable at a glance.
+// Wand label (v1.12.2, the owner's direction, superseding the
+// Show/Hide wording): the label is STATIC — always "Consistent
+// Story" — and the open state rides an eye indicator beside it
+// (eye = open, eye-slash = closed) plus an open highlight class
+// on the entry. The settings button is static too.
 function syncPanelToggleLabels() {
     const open = !!settings().scenePanelOpen;
-    const wandLabel = document.querySelector('#cs_wand_scene .cs_wand_label');
-    if (wandLabel) wandLabel.textContent = open ? 'Hide Consistent Story' : 'Show Consistent Story';
+    const item = document.getElementById('cs_wand_scene');
+    if (item) {
+        item.classList.toggle('cs_wand_open', open);
+        const label = item.querySelector('.cs_wand_label');
+        if (label) label.textContent = 'Consistent Story';
+        const ind = item.querySelector('.cs_wand_indicator');
+        if (ind) {
+            ind.classList.toggle('fa-eye', open);
+            ind.classList.toggle('fa-eye-slash', !open);
+            ind.title = open ? 'Panel is open' : 'Panel is closed';
+        }
+    }
     const btn = document.getElementById('cs_open_panel');
-    if (btn) btn.textContent = open ? 'Hide Consistent Story' : 'Show Consistent Story';
+    if (btn) btn.textContent = 'Consistent Story panel';
 }
 
 function buildScenePanel(attempt = 0) {
@@ -2181,8 +2311,10 @@ function buildWandMenuItem() {
     icon.classList.add('fa-solid', 'fa-clapperboard', 'extensionsMenuExtensionButton');
     const label = document.createElement('span');
     label.classList.add('cs_wand_label');
-    label.textContent = 'Show Consistent Story';
-    item.append(icon, label);
+    label.textContent = 'Consistent Story';
+    const indicator = document.createElement('span');
+    indicator.classList.add('fa-solid', 'fa-eye-slash', 'cs_wand_indicator');
+    item.append(icon, label, indicator);
     item.addEventListener('click', () => setScenePanelOpen(!settings().scenePanelOpen));
     menu.appendChild(item);
     syncPanelToggleLabels();
@@ -2268,7 +2400,7 @@ function renderSettings() {
                     <label class="checkbox_label"><input type="checkbox" id="cs_scene_enabled" ${s.sceneEnabled ? 'checked' : ''}><span>Track scene state (outfits + objects in the scene)</span>${helpIconHtml('sceneTracking')}</label>
                     <label class="checkbox_label"><input type="checkbox" id="cs_scene_inject" ${s.sceneInject ? 'checked' : ''}><span>Add the "Right now" scene line to Current state injection</span>${helpIconHtml('sceneInject')}</label>
                     <div class="cs_btnrow" id="cs_panel_btn_row">
-                        <button id="cs_open_panel" class="menu_button">Show Consistent Story</button>
+                        <button id="cs_open_panel" class="menu_button">Consistent Story panel</button>
                         ${helpIconHtml('scenePanelBtn')}
                     </div>
                     <div class="cs_section"><span>Injection size</span>${helpIconHtml('sizeSection')}</div>

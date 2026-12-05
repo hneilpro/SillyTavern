@@ -277,5 +277,164 @@ ok('L4: a held (pass-through) snapshot reconstructs to the parent state — pend
     assert.equal(reconstructState(snapshots, '1:0').scene.location, 'harbour café');
 });
 
+// ---------- v1.12.2: scene-object dedupe ----------
+
+ok('D1: dedupeSceneObjects collapses a bare and a location-qualified mention into ONE item (qualified wins)', () => {
+    const dedupeSceneObjects = need('dedupeSceneObjects');
+    assert.deepEqual(
+        dedupeSceneObjects(['wooden box', 'umbrella', 'wooden box (on the table)', 'umbrella (by the door)', 'lantern']),
+        ['wooden box (on the table)', 'umbrella (by the door)', 'lantern'],
+    );
+    assert.deepEqual(dedupeSceneObjects(['wooden box (on the table)', 'wooden box']), ['wooden box (on the table)']);
+    assert.deepEqual(dedupeSceneObjects([]), []);
+    assert.deepEqual(dedupeSceneObjects(['  ', 'crate']), ['crate']);
+});
+
+ok('D2: set_scene dedupes on write and normalizeState dedupes a stored ledger on read', () => {
+    const msg = 'Ada set the wooden box and the umbrella by the door.';
+    const { state } = applyDelta(emptyState(), [
+        { op: 'set_scene', location: 'harbour café', objects: ['wooden box', 'umbrella', 'wooden box (on the table)'], evidence: 'wooden box and the umbrella' },
+    ], msg, 0);
+    assert.deepEqual(state.scene.objects, ['wooden box (on the table)', 'umbrella']);
+    const stored = emptyState();
+    stored.scene.objects = ['crate', 'crate (by the door)', 'crate'];
+    normalizeState(stored);
+    assert.deepEqual(stored.scene.objects, ['crate (by the door)']);
+});
+
+ok('D3: panel view never lists a dropped item twice (object + loose item collapse)', () => {
+    const state = emptyState();
+    state.scene = { location: 'harbour café', time: '', present: ['Ada'], objects: ['wooden box (on the table)'] };
+    state.items['wooden-box'] = { name: 'wooden box', holder: null, location: 'harbour café', status: 'dropped' };
+    const view = panelSceneView(state);
+    assert.deepEqual(view.objects, ['wooden box (on the table)']);
+    assert.deepEqual(view.looseItems, []);
+    assert.ok(!renderSceneLine(state).includes('wooden box, wooden box'));
+});
+
+// ---------- v1.12.2: pinpointing ----------
+
+ok('P1: validateViolations pinpoints the governing source (locked text vs ledger claim)', () => {
+    const validateViolations = need('validateViolations');
+    const out = validateViolations([
+        { kind: 'locked', detail: 'fastened her grey coat', conflictsWith: LOCKED[0].text, category: 'contradiction' },
+        { kind: 'state', detail: 'fastened her grey coat', conflictsWith: 'grey coat (damp, open)', category: 'contradiction' },
+    ], { messageText: CRITIC_MSG, lockedDetails: LOCKED, state: CRITIC_STATE });
+    assert.equal(out.length, 2);
+    assert.deepEqual(out[0].against, { type: 'locked', text: LOCKED[0].text });
+    assert.equal(out[1].against.type, 'ledger');
+    assert.match(out[1].against.text, /grey coat \(damp, open\)/);
+});
+
+ok('P2: a kind that disagrees with its source is reclassified; establishedBy passes shape-checked', () => {
+    const validateViolations = need('validateViolations');
+    const out = validateViolations([
+        {
+            kind: 'locked', detail: 'fastened her grey coat', conflictsWith: 'Ada — grey coat (damp, open)',
+            category: 'contradiction', establishedBy: { mesId: 1, quote: 'her coat hanging open' },
+        },
+        {
+            kind: 'state', detail: 'fastened her grey coat', conflictsWith: LOCKED[0].text,
+            category: 'contradiction', establishedBy: { mesId: -2, quote: 'bad shape' },
+        },
+    ], { messageText: CRITIC_MSG, lockedDetails: LOCKED, state: CRITIC_STATE });
+    assert.equal(out[0].kind, 'state'); // claimed locked, actually a ledger claim
+    assert.deepEqual(out[0].establishedBy, { mesId: 1, quote: 'her coat hanging open' });
+    assert.equal(out[1].establishedBy, undefined); // malformed establishing ref dropped
+});
+
+ok('P3: user flags carry the actual speaker name and the pinpointed source', () => {
+    const userFlagFromViolation = need('userFlagFromViolation');
+    const flag = userFlagFromViolation(
+        { kind: 'state', detail: 'tied the scarf tightly', conflictsWith: 'Mina — red scarf (loosely draped)', against: { type: 'ledger', text: 'Mina — red scarf (loosely draped)' }, category: 'contradiction' },
+        { mesId: 6, swipeId: 0, textHash: hashText('x'), speaker: 'Ravi' },
+    );
+    assert.equal(flag.speaker, 'Ravi');
+    assert.deepEqual(flag.against, { type: 'ledger', text: 'Mina — red scarf (loosely draped)' });
+});
+
+ok('P4: "the recorded state is wrong" resolution — third fault side, fixes state, retires a wrong locked detail', () => {
+    const resolveUserFlag = need('resolveUserFlag');
+    const lockedFlag = { id: 'uf-3-x', mesId: 3, swipeId: 0, said: 'the café was shut', governing: LOCKED[1].text, kind: 'locked', status: 'pending' };
+    const r = resolveUserFlag(lockedFlag, 'state-wrong');
+    assert.equal(r.status, 'state-was-wrong');
+    assert.equal(r.fixState, true);
+    assert.equal(r.retireLockedText, LOCKED[1].text);
+    assert.equal(r.reextract, false);
+    const ledgerFlag = { ...lockedFlag, kind: 'state', governing: 'Ada — grey coat (damp, open)' };
+    const r2 = resolveUserFlag(ledgerFlag, 'state-wrong');
+    assert.equal(r2.fixState, true);
+    assert.equal(r2.retireLockedText, null); // ledger claims are edited, not retired
+});
+
+// ---------- v1.12.2: SECOND placeholder chat, end-to-end ----------
+// A completely different cast/setting from the Ada/Ben flow above
+// (character Mina, persona Ravi, a mountain lodge) proving the
+// whole flag -> pinpoint -> hold -> resolve cycle is generic:
+// nothing in the flow knows any name, item or place in advance.
+
+ok('E2E-2: second chat — character violation blocks, user slip flags with pinpoint, change resolves', () => {
+    const validateViolations = need('validateViolations');
+    const blockingViolations = need('blockingViolations');
+    const userFlagFromViolation = need('userFlagFromViolation');
+    const pendingFlagFor = need('pendingFlagFor');
+    const resolveUserFlag = need('resolveUserFlag');
+    const normalizeLockedDetails = need('normalizeLockedDetails');
+
+    // Ledger for chat 2, built only through the public op path.
+    const setupMsg = 'Mina waited in the lodge porch, her red scarf loosely draped over her shoulders.';
+    const built = applyDelta(emptyState(), [
+        { op: 'set_scene', location: 'lodge porch', present: ['Mina'], evidence: 'lodge porch' },
+        { op: 'set_outfit', entity: 'Mina', items: [{ name: 'red scarf', states: ['loosely draped'] }, { name: 'wool boots', states: ['worn'] }], evidence: 'red scarf loosely draped' },
+    ], setupMsg, 0);
+    assert.equal(built.rejected.length, 0);
+    const state2 = built.state;
+    const locked2 = normalizeLockedDetails([{ id: 'x1', text: 'The lodge porch door stays unlocked until midnight.' }]);
+
+    // (a) The CHARACTER contradicts the structured state: the
+    // critic flags it, pinpointed, and it blocks.
+    const charMsg = 'Mina pulled her red scarf off and left it on the train.';
+    const vChar = validateViolations([
+        { kind: 'state', detail: 'pulled her red scarf off', conflictsWith: 'Mina — red scarf (loosely draped)', category: 'contradiction' },
+    ], { messageText: charMsg, lockedDetails: locked2, state: state2 });
+    assert.equal(vChar.length, 1);
+    assert.equal(blockingViolations(vChar).length, 1);
+    assert.equal(vChar[0].against.type, 'ledger');
+    // No commit happens for a blocked message: the state the next
+    // generation sees is still the pre-message state.
+    assert.deepEqual(state2.characters.Mina.outfit[0], { name: 'red scarf', states: ['loosely draped'] });
+
+    // (b) The USER (persona Ravi) slips: flag, pinpointed with
+    // his actual name; while pending, the hold check bites.
+    const userMsg = 'I watch Mina tie her red scarf tightly around her neck like a knot.';
+    const vUser = validateViolations([
+        { kind: 'state', detail: 'tie her red scarf tightly', conflictsWith: 'Mina — red scarf (loosely draped)', category: 'contradiction' },
+    ], { messageText: userMsg, lockedDetails: locked2, state: state2 });
+    const h = hashText(userMsg);
+    const flag = userFlagFromViolation(vUser[0], { mesId: 5, swipeId: 0, textHash: h, speaker: 'Ravi' });
+    assert.ok(flag);
+    assert.equal(flag.speaker, 'Ravi');
+    assert.equal(flag.said, 'tie her red scarf tightly');
+    assert.equal(pendingFlagFor([flag], 5, h)?.id, flag.id);
+
+    // (c) Ravi confirms a change against a LOCKED detail in a
+    // second flag: resolution retires exactly that detail.
+    const userMsg2 = 'The porch door is locked now — I bolted it myself an hour early.';
+    const vLock = validateViolations([
+        { kind: 'locked', detail: 'The porch door is locked now', conflictsWith: locked2[0].text, category: 'contradiction' },
+    ], { messageText: userMsg2, lockedDetails: locked2, state: state2 });
+    const flag2 = userFlagFromViolation(vLock[0], { mesId: 7, swipeId: 0, textHash: hashText(userMsg2), speaker: 'Ravi' });
+    const res = resolveUserFlag(flag2, 'change');
+    assert.equal(res.retireLockedText, locked2[0].text);
+    const after = normalizeLockedDetails(locked2).filter(d => d.text !== res.retireLockedText);
+    assert.equal(after.length, 0);
+
+    // (d) And an ACTION by Ravi never flags, in this chat either.
+    assert.equal(userFlagFromViolation(
+        { kind: 'state', detail: 'I bolted it', conflictsWith: 'x', category: 'action' },
+        { mesId: 7, swipeId: 0, textHash: 'zz', speaker: 'Ravi' },
+    ), null);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

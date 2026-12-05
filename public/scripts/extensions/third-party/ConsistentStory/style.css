@@ -524,3 +524,118 @@
 .cs_check_pending .cs_check_btns .menu_button {
     white-space: normal; /* the three answer buttons may wrap their labels inside the narrow panel */
 }
+
+/* ---------- v1.12.2: section cards + pinpoint quotes + locked-row fix + wand indicator ----------
+   Each panel section is a CARD: subtle tint, border, a left
+   accent in a restrained per-type colour, a clear header with a
+   small icon, and a one-line purpose under the header. Locked
+   Details (owner facts, highest authority) and Checks (problems
+   needing attention) get the two strongest accents. */
+.cs_scene_panel .cs_panel_section {
+    background: color-mix(in srgb, var(--SmartThemeBodyColor) 5%, transparent);
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-left: 3px solid var(--SmartThemeBorderColor);
+    border-radius: 8px;
+    padding: 8px 10px;
+    margin-top: 10px;
+}
+.cs_scene_panel .cs_sec_scene { border-left-color: #5b8dd9; }
+.cs_scene_panel .cs_sec_characters { border-left-color: #7fb069; }
+.cs_scene_panel .cs_sec_objects { border-left-color: #8d6e63; }
+.cs_scene_panel .cs_sec_notes { border-left-color: #9575cd; }
+.cs_scene_panel .cs_sec_locked {
+    border-left-color: var(--SmartThemeQuoteColor, #d9a441);
+    background: color-mix(in srgb, var(--SmartThemeQuoteColor, #d9a441) 7%, transparent);
+}
+.cs_scene_panel .cs_sec_checks {
+    border-left-color: var(--SmartThemeEmColor, #e06c5b);
+    background: color-mix(in srgb, var(--SmartThemeEmColor, #e06c5b) 6%, transparent);
+}
+.cs_scene_panel .cs_panel_label {
+    font-size: 0.92em;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    opacity: 1;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 2px;
+}
+.cs_scene_panel .cs_sec_icon {
+    font-size: 0.95em;
+    opacity: 0.9;
+}
+.cs_scene_panel .cs_sec_locked .cs_sec_icon { color: var(--SmartThemeQuoteColor, #d9a441); }
+.cs_scene_panel .cs_sec_checks .cs_sec_icon { color: var(--SmartThemeEmColor, #e06c5b); }
+.cs_panel_purpose {
+    font-size: 0.82em;
+    opacity: 0.7;
+    margin: 0 0 6px;
+}
+/* Pinpoint quotes: message vs governing source, side by side. */
+.cs_quote_pair {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 4px 0;
+}
+.cs_quote_box {
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 6px;
+    padding: 5px 7px;
+}
+.cs_quote_said { border-left: 3px solid var(--SmartThemeEmColor, #e06c5b); }
+.cs_quote_state { border-left: 3px solid var(--SmartThemeQuoteColor, #d9a441); }
+.cs_quote_label {
+    font-size: 0.78em;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    opacity: 0.75;
+}
+.cs_quote_text {
+    overflow-wrap: anywhere;
+}
+/* Locked Details rows: the button never wraps or squeezes. */
+.cs_locked_addrow {
+    flex-wrap: wrap;
+}
+.cs_locked_addrow .cs_locked_input {
+    flex: 1 1 150px;
+    min-width: 0;
+}
+.cs_locked_addrow .menu_button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    min-width: 68px;
+    padding-left: 12px;
+    padding-right: 12px;
+}
+.cs_locked_del {
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+@media screen and (max-width: 1000px) {
+    .cs_locked_addrow {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .cs_locked_addrow .cs_locked_input {
+        flex: 1 1 auto;
+        width: 100%;
+    }
+    .cs_locked_addrow .menu_button {
+        align-self: flex-end;
+    }
+}
+/* Wand entry: static label, eye indicator for open state. */
+.cs_wand_indicator {
+    margin-left: auto;
+    opacity: 0.75;
+    font-size: 0.9em;
+}
+#cs_wand_scene.cs_wand_open {
+    background: color-mix(in srgb, var(--SmartThemeQuoteColor, #d9a441) 12%, transparent);
+    border-radius: 6px;
+}

@@ -79,7 +79,7 @@ export function normalizeOutfitItems(items) {
 
 // Free-text outfit -> structured items. Splits on commas and
 // semicolons; a trailing parenthetical becomes state words
-// ("blazer (damp, open)" -> name "blazer", states damp + open).
+// ("item (damp, open)" -> name "item", states damp + open).
 // Deliberately conservative: no state is invented that the text
 // does not contain, and a text with no separators becomes ONE
 // item with no states rather than a guess at its parts.
@@ -122,7 +122,7 @@ export function outfitToItems(outfit) {
 }
 
 // Either outfit form -> the prose every renderer has always
-// shown: "charcoal blazer (damp, unbuttoned), glasses, heels".
+// shown: "item (damp, open), second item, third item".
 // A legacy string renders as itself, byte for byte.
 export function outfitText(outfit) {
     if (typeof outfit === 'string') return outfit;
@@ -154,6 +154,43 @@ export function outfitItemStates(outfit, itemName) {
     const wanted = String(itemName ?? '').trim().toLowerCase();
     const item = normalizeOutfitItems(outfit).find(i => i.name.toLowerCase() === wanted);
     return item ? [...item.states] : null;
+}
+
+// ---------- scene object dedupe (v1.12.2) ----------
+// Extraction sometimes lists the same scene object twice — once
+// bare and once with a location qualifier ("wooden box" and
+// "wooden box (on the table)") — because the model treats the
+// qualified mention as a new object. They are ONE item: the
+// qualifier is a state of the item, not a second item. Dedupe by
+// base name (the text before a trailing parenthetical); when a
+// bare and a qualified form collide, the QUALIFIED form wins
+// (it carries strictly more information); order follows first
+// appearance. Applied on write (set_scene), on read
+// (normalizeState) and on render (panel / scene line), so a
+// ledger already holding duplicates cleans up everywhere it is
+// shown or injected without a storage rewrite.
+export function sceneObjectBase(entry) {
+    return String(entry ?? '').replace(/\s*\([^)]*\)\s*$/, '').trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ');
+}
+
+export function dedupeSceneObjects(list) {
+    const out = [];
+    const indexByBase = new Map();
+    for (const raw of Array.isArray(list) ? list : []) {
+        const entry = String(raw ?? '').trim();
+        if (!entry) continue;
+        const base = sceneObjectBase(entry);
+        if (!base) continue;
+        const qualified = /\([^)]*\)\s*$/.test(entry);
+        if (!indexByBase.has(base)) {
+            indexByBase.set(base, out.length);
+            out.push(entry);
+            continue;
+        }
+        const idx = indexByBase.get(base);
+        if (qualified && !/\([^)]*\)\s*$/.test(out[idx])) out[idx] = entry;
+    }
+    return out;
 }
 
 export function emptyState() {
@@ -196,6 +233,7 @@ export function normalizeState(state) {
     if (!Array.isArray(state.facts)) state.facts = [];
     if (!Array.isArray(state.threads)) state.threads = [];
     if (!state.scene || typeof state.scene !== 'object') state.scene = { location: '', time: '', present: [], objects: [] };
+    if (Array.isArray(state.scene.objects)) state.scene.objects = dedupeSceneObjects(state.scene.objects);
     if (!state.characters || typeof state.characters !== 'object') state.characters = {};
     if (!state.items || typeof state.items !== 'object') state.items = {};
     // Structured outfits (v1.12.0): an outfit ARRAY is validated
@@ -419,7 +457,9 @@ function applyOpUnchecked(state, op, mesId) {
             // Scene objects (v1.5.0): the full current list of notable
             // physical objects in the scene, replaced wholesale like
             // `present` — the extractor states the scene as it now is.
-            if (Array.isArray(op.objects)) state.scene.objects = op.objects.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim());
+            // Deduped (v1.12.2): a bare and a location-qualified
+            // mention of the same object are one item.
+            if (Array.isArray(op.objects)) state.scene.objects = dedupeSceneObjects(op.objects.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim()));
             break;
         case 'move': {
             const c = ensureCharacter(state, op.entity);
@@ -798,9 +838,13 @@ export function renderSceneLine(state) {
         const elsewhere = c.location && s.location && c.location !== s.location;
         worn.push(`${n} is wearing ${wornText}${elsewhere ? ` (${locationPhrase(c.location)})` : ''}`);
     }
-    const objects = [...(Array.isArray(s.objects) ? s.objects : [])];
+    const objects = dedupeSceneObjects(Array.isArray(s.objects) ? s.objects : []);
+    const objectBases = new Set(objects.map(sceneObjectBase));
     for (const item of Object.values(state.items || {})) {
-        if (item.status === 'dropped' && item.name && !objects.includes(item.name)) objects.push(item.name);
+        if (item.status === 'dropped' && item.name && !objectBases.has(sceneObjectBase(item.name))) {
+            objects.push(item.name);
+            objectBases.add(sceneObjectBase(item.name));
+        }
     }
     if (!worn.length && !objects.length) return '';
     const head = s.location ? `Right now in ${s.location}${s.time ? `, ${s.time}` : ''}` : 'Right now';
@@ -835,14 +879,19 @@ export function panelSceneView(state) {
         };
     }).filter(c => c.outfit || c.location || c.holding.length || present.includes(c.name));
     const looseItems = [];
+    const objectBases = new Set(dedupeSceneObjects(Array.isArray(s.objects) ? s.objects : []).map(sceneObjectBase));
     for (const item of Object.values(state.items || {})) {
-        if (item.status === 'dropped' && item.name) looseItems.push({ name: item.name, location: item.location || '' });
+        // A dropped item already named among the scene objects
+        // (bare or qualified) is that object — never a second row.
+        if (item.status === 'dropped' && item.name && !objectBases.has(sceneObjectBase(item.name))) {
+            looseItems.push({ name: item.name, location: item.location || '' });
+        }
     }
     return {
         location: s.location || '',
         time: s.time || '',
         characters,
-        objects: [...(Array.isArray(s.objects) ? s.objects : [])],
+        objects: dedupeSceneObjects(Array.isArray(s.objects) ? s.objects : []),
         looseItems,
         notes: (Array.isArray(state.notes) ? state.notes : [])
             .map(n => (typeof n === 'string' ? n : String(n?.text ?? '')).trim())
@@ -1065,13 +1114,24 @@ export function validateViolations(raw, { messageText = '', lockedDetails = [], 
         if (state.scene?.location) stateClaims.push(`Scene: ${state.scene.location}`);
         for (const n of state.scene?.present ?? []) stateClaims.push(`${n} is present`);
     }
-    const claimMatches = (claim) => {
+    // Pinpointing (v1.12.2): a violation must name WHAT it
+    // contradicts in a form the UI can quote side-by-side — the
+    // exact locked detail text, or the ledger claim (field +
+    // current value as rendered in stateClaims). The match
+    // therefore returns the source itself, not just a boolean:
+    // `against` = { type: 'locked' | 'ledger', text }.
+    const findClaim = (claim) => {
         const wanted = normalizeForMatch(claim);
-        if (!wanted) return false;
-        return [...lockedTexts, ...stateClaims].some(have => {
+        if (!wanted) return null;
+        const matches = (have) => {
             const h = normalizeForMatch(have);
             return h === wanted || h.includes(wanted) || wanted.includes(h);
-        });
+        };
+        const lockedHit = lockedTexts.find(matches);
+        if (lockedHit) return { type: 'locked', text: lockedHit };
+        const stateHit = stateClaims.find(matches);
+        if (stateHit) return { type: 'ledger', text: stateHit };
+        return null;
     };
     for (const v of raw) {
         if (!v || typeof v !== 'object') continue;
@@ -1081,11 +1141,28 @@ export function validateViolations(raw, { messageText = '', lockedDetails = [], 
         if (detail.length < 3) continue;
         if (!msgNorm.includes(normalizeForEvidence(detail))) continue;
         const conflictsWith = String(v.conflictsWith ?? '').trim();
-        if (!conflictsWith || !claimMatches(conflictsWith)) continue;
-        const entry = { kind, detail, conflictsWith };
+        if (!conflictsWith) continue;
+        const against = findClaim(conflictsWith);
+        if (!against) continue;
+        // A 'locked' kind must actually be against a locked
+        // detail — a kind that disagrees with its own source is
+        // the model guessing; reclassify to the source's kind.
+        const entry = {
+            kind: kind === 'locked' && against.type !== 'locked' ? 'state' : kind,
+            detail, conflictsWith, against,
+        };
         const rewrite = String(v.rewrite ?? '').trim();
         if (rewrite && rewrite.length <= 300 && !/[\n]/.test(rewrite)) entry.rewrite = rewrite;
         if (v.category === 'action' || v.category === 'contradiction') entry.category = v.category;
+        // The earlier message that established the state, when the
+        // critic can name it: { mesId, quote }. Shape-checked here;
+        // the quote's provenance is the critic's, and the UI shows
+        // it labelled as the establishing quote.
+        const eb = v.establishedBy;
+        if (eb && typeof eb === 'object' && Number.isInteger(eb.mesId) && eb.mesId >= 0
+            && typeof eb.quote === 'string' && eb.quote.trim().length >= 3 && eb.quote.trim().length <= 300) {
+            entry.establishedBy = { mesId: eb.mesId, quote: eb.quote.trim() };
+        }
         out.push(entry);
         if (out.length >= 5) break;
     }
@@ -1112,15 +1189,25 @@ export function blockingViolations(violations) {
 // the critic itself categorised as an intentional in-story ACTION
 // (picking something up, choosing to go somewhere) is a
 // legitimate state change and never becomes a question.
-export function userFlagFromViolation(violation, { mesId, swipeId = 0, textHash = '' } = {}) {
+export function userFlagFromViolation(violation, { mesId, swipeId = 0, textHash = '', speaker = '' } = {}) {
     if (!violation || typeof violation !== 'object') return null;
     if (violation.category === 'action') return null; // legit change, not a slip
     if (!blockingViolations([violation]).length) return null;
     return {
         id: `uf-${mesId}-${String(textHash || '').slice(0, 8) || 'x'}`,
         mesId, swipeId,
+        // Pinpointing (v1.12.2): the flag carries the speaker's
+        // actual name in this chat (the caller reads it from the
+        // message itself — never a hardcoded persona/character
+        // name), the verbatim offending quote, and the exact
+        // governing source it contradicts.
+        speaker: String(speaker ?? ''),
         said: String(violation.detail ?? ''),
         governing: String(violation.conflictsWith ?? ''),
+        against: violation.against && typeof violation.against === 'object'
+            ? { type: violation.against.type, text: String(violation.against.text ?? '') }
+            : null,
+        ...(violation.establishedBy ? { establishedBy: violation.establishedBy } : {}),
         kind: violation.kind,
         status: 'pending',
     };
@@ -1145,7 +1232,24 @@ export function pendingFlagFor(flags, mesId, textHash) {
 // the text and simply carries on with the governing state. Pure:
 // returns the resolution record for the caller to apply.
 export function resolveUserFlag(flag, resolution) {
-    if (!flag || (resolution !== 'change' && resolution !== 'slip')) return null;
+    if (!flag || (resolution !== 'change' && resolution !== 'slip' && resolution !== 'state-wrong')) return null;
+    // 'state-wrong' (v1.12.2): the owner judges the GOVERNING
+    // state itself wrong or stale — the third fault side. A
+    // locked detail it names is retired (the owner re-locks the
+    // corrected wording if wanted); a ledger claim is corrected
+    // through the notes editor (fixState). The user message is
+    // NOT re-extracted as truth on this path — neither side was
+    // authoritative; the state gets fixed by hand.
+    if (resolution === 'state-wrong') {
+        return {
+            ...flag,
+            status: 'state-was-wrong',
+            resolution,
+            retireLockedText: flag.kind === 'locked' ? flag.governing : null,
+            reextract: false,
+            fixState: true,
+        };
+    }
     return {
         ...flag,
         status: resolution === 'change' ? 'accepted-change' : 'marked-slip',
@@ -1592,7 +1696,7 @@ export const HELP_TEXTS = {
     sceneTracking: 'Also track outfits and the objects in the scene, and show them in the Consistent Story panel. Default: on. Turn it off to keep only the older notes (positions, items, facts) — outfits and scene objects stop being recorded.',
     sceneInject: 'Add one compact "Right now" line — current outfits, location and key objects — at the top of the Current state text sent to the model, so the model itself knows what everyone is wearing. Default: on. It counts against the Current state size cap.',
     scenePanelBtn: 'The Consistent Story panel shows the current scene at a glance — location, time, outfits, items in the room — from the same snapshot the status line names, following swipes. It never opens by itself: toggle it here or in the wand menu. It stays as you leave it across messages and reloads, and the data keeps updating while it is closed. The toggles appear only while Consistent Story and scene tracking are on.',
-    lockedDetails: 'Locked details are facts YOU state that the story must never contradict — they are not extracted, they are yours. They are sent with every reply ahead of the tracked state and outrank it. Write each one as a present fact, the way things ARE now: "Her coat is already unbuttoned and stays open", not "do not let her button her coat". At most 12 details, 200 characters each; they share the Current state size budget and are served first.',
+    lockedDetails: 'Locked details are facts YOU state that the story must never contradict — they are not extracted, they are yours. They are sent with every reply ahead of the tracked state and outrank it. Write each one as a present fact, the way things ARE now ("The harbour café closes at nine in the evening"), not as an instruction ("do not let anyone leave early"). At most 12 details, 200 characters each; they share the Current state size budget and are served first.',
     critic: 'While the tracker reads each new message it also checks it against your locked details and the tracked state. A character message that contradicts them is not recorded — the conflict is shown in the panel and on the message, with a one-click way to regenerate that reply as a new swipe. Your OWN messages are never blocked: a contradiction there becomes a question (change or slip?) and nothing from that message is recorded until you answer.',
     auditNow: 'Runs one check over the recent messages against the locked details and the tracked state, and lists anything that contradicts them. It changes nothing by itself.',
 };
