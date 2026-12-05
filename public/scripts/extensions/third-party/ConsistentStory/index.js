@@ -1,8 +1,8 @@
-// Consistent Story v1.12.0 — auto-generated continuity ledger for the
+// Consistent Story v1.12.1 — auto-generated continuity ledger for the
 // current chat: who is where, who holds what, conditions, relationships,
 // facts and open threads. See DESIGN.md for the full design and the
 // research behind it. Short version:
-//  - Structured outfits + Locked Details + critic (v1.12.0): outfits
+//  - Structured outfits + Locked Details + critic (v1.12.1): outfits
 //    may be structured items with state attributes (backward
 //    compatible with the free-text string); Locked Details are
 //    owner-authored hard facts stored per chat beside the snapshot
@@ -68,7 +68,7 @@ import {
     outfitText, normalizeLockedDetails, renderLockedBlock,
     validateViolations, blockingViolations, userFlagFromViolation,
     pendingFlagFor, resolveUserFlag, escapeHtml,
-} from './story-core.js?v=1.12.0';
+} from './story-core.js?v=1.12.1';
 
 const MODULE = 'consistent_story';
 const LOG = '[ConsistentStory]';
@@ -133,7 +133,7 @@ function store() {
         chat_metadata[MODULE] = { version: SNAPSHOT_VERSION, snapshots: {} };
     }
     const st = chat_metadata[MODULE];
-    // v1.12.0 per-chat owner/critic data, stored beside the snapshot
+    // v1.12.1 per-chat owner/critic data, stored beside the snapshot
     // index (never inside snapshots: locked details are not derived
     // from messages, so chain rebuilds must never touch them).
     if (!Array.isArray(st.lockedDetails)) st.lockedDetails = [];
@@ -237,7 +237,7 @@ function committedSnapshot() {
 function refreshInjection() {
     const s = settings();
     const found = s.enabled ? committedSnapshot() : null;
-    // Locked Details (v1.12.0): owner-authored hard facts take the
+    // Locked Details (v1.12.1): owner-authored hard facts take the
     // FIRST claim on the shared hot-tier budget (capped inside
     // renderLockedBlock) and render ahead of the ledger — they
     // outrank model-derived state. They inject even before the
@@ -293,12 +293,12 @@ const EXTRACTION_RULES = [
 const SCENE_RULES = [
     'Scene state: when the message states what a character is wearing (or that their clothing changed), emit set_outfit {entity, outfit} — outfit is a short description of what the character is wearing now, in the message\'s own terms. When the notable physical objects in the scene change (furniture, props, things visibly present in the room — NOT items someone holds), emit set_scene with "objects": the FULL current list of notable objects in the scene, replacing the old list.',
     'If the message does not say what a character is wearing, emit NO set_outfit for them — never fill the field with a placeholder or hedge (no "not specified", no describing that they are merely visible or present); leaving their recorded outfit unchanged is correct.',
-    'Structured outfits (v1.12.0): when you emit set_outfit, prefer the structured form — "items": [{"name": "charcoal blazer", "states": ["damp", "unbuttoned"]}, ...] — one entry per garment or accessory, with each item\'s CURRENT state words (worn/open/closed/damp/removed-style states the message supports). The free-text "outfit" string is still accepted for simple cases. Carry forward the states of items the message does not change: the items list is the character\'s FULL current outfit, replacing the old one.',
+    'Structured outfits (v1.12.1): when you emit set_outfit, prefer the structured form — "items": [{"name": "charcoal blazer", "states": ["damp", "unbuttoned"]}, ...] — one entry per garment or accessory, with each item\'s CURRENT state words (worn/open/closed/damp/removed-style states the message supports). The free-text "outfit" string is still accepted for simple cases. Carry forward the states of items the message does not change: the items list is the character\'s FULL current outfit, replacing the old one.',
     'A character location (move) is a place — a room, a building, an area, a town. A position inside the scene ("by the table", "near the window", "at the chart table") is NOT a location: do not emit a move for it; the scene location already says where they are.',
 ];
 const EXTRACTION_REPAIR_LINE = 'IMPORTANT: your previous reply was not valid JSON ops. Reply with ONLY the JSON object — no prose, no code fences — and keep evidence quotes short.';
 
-// Critic rules (v1.12.0): the SAME extraction response also judges
+// Critic rules (v1.12.1): the SAME extraction response also judges
 // the message — no extra model call per message. The critic checks
 // against the LOCKED DETAILS block (when present) and the CURRENT
 // LEDGER in the prompt; validateViolations in story-core re-checks
@@ -493,7 +493,7 @@ function makeSnapshot({ mesId, swipeId, text, parentKey, parentSnap, delta, stat
     if (error) snap.error = String(error).slice(0, 300);
     if (passthrough) snap.passthrough = true;
     if (coalesced) snap.coalesced = true;
-    // Critic (v1.12.0): a snapshot committed as a pass-through
+    // Critic (v1.12.1): a snapshot committed as a pass-through
     // because the critic blocked it (character message) or held it
     // (user message awaiting the owner's answer) says so on its
     // face, with the validated violations attached.
@@ -735,7 +735,7 @@ async function extractForMessage(mesId, { force = false, epoch = chatEpoch, stor
         }
     }
 
-    // Pending user flag (v1.12.0): a question about THIS message is
+    // Pending user flag (v1.12.1): a question about THIS message is
     // waiting for the owner's answer — extraction must not commit
     // a state change based on it. Commit/keep a held pass-through
     // (prior state governs the next generation) and make NO model
@@ -784,7 +784,7 @@ async function extractForMessage(mesId, { force = false, epoch = chatEpoch, stor
         scheduleFailedRetry(mesId, hashText(text));
         return 'ok';
     }
-    // Critic gating (v1.12.0): validated violations decide whether
+    // Critic gating (v1.12.1): validated violations decide whether
     // this message's delta may commit at all.
     const violations = validateViolations(result.violations, {
         messageText: text, lockedDetails: storeRef.lockedDetails, state: base,
@@ -919,7 +919,7 @@ async function extractBatch(mesIds, { epoch = chatEpoch, storeRef = store() } = 
         return 'discarded';
     }
     if (result.status === 'aborted' || generationInProgress) return 'aborted';
-    // Critic in a batch (v1.12.0): a combined call cannot attribute
+    // Critic in a batch (v1.12.1): a combined call cannot attribute
     // a violation to one message reliably, and the gating rules
     // differ for user vs character messages — so a batch carrying
     // any validated violation falls back to the per-message path,
@@ -1149,7 +1149,7 @@ function bindEvents() {
     eventSource.on(event_types.MESSAGE_EDITED, () => validateChainAndRepair());
     eventSource.on(event_types.MESSAGE_DELETED, () => validateChainAndRepair());
     eventSource.on(event_types.MESSAGE_SWIPE_DELETED, () => validateChainAndRepair());
-    // Message decorations (v1.12.0): banners + the lock-a-detail
+    // Message decorations (v1.12.1): banners + the lock-a-detail
     // action ride the message DOM, which core rebuilds on swipes,
     // edits and chat loads without always firing an event this
     // extension hears. A debounced observer keeps them attached.
@@ -1476,7 +1476,7 @@ async function openNotesEditor() {
     await callGenericPopup(wrap, POPUP_TYPE.TEXT, '', { okButton: 'Close', wide: true });
 }
 
-// ---------- locked details + critic UI (v1.12.0) ----------
+// ---------- locked details + critic UI (v1.12.1) ----------
 // All dynamic text below is written with textContent / createElement
 // — owner- and model-authored strings are never parsed as HTML.
 
@@ -1816,9 +1816,25 @@ function renderChecksSection(body) {
 // Message-surface decorations: a banner inside a message carrying
 // a pending question or a critic violation, and a "Lock a detail"
 // action in every message's button row. Rebuilt from the store on
-// each call; safe to call often.
+// each call. Two layout/re-entrancy rules, both from the v1.12.1
+// screenshot review: (1) banners go inside .mes_block (the
+// message's block-layout column) — appended to .mes itself they
+// became flex siblings of the avatar/text and squeezed the
+// message into a narrow column; (2) the function is re-entrancy
+// guarded, because its own appends retrigger the chat
+// MutationObserver, and two interleaved passes could each append
+// a banner after both had removed.
+let decoratingMessages = false;
 function decorateMessages() {
-    if (!settings().enabled) return;
+    if (!settings().enabled || decoratingMessages) return;
+    decoratingMessages = true;
+    try {
+        decorateMessagesInner();
+    } finally {
+        decoratingMessages = false;
+    }
+}
+function decorateMessagesInner() {
     const st = store();
     document.querySelectorAll('#chat .mes').forEach(el => {
         const mesId = Number(el.getAttribute('mesid'));
@@ -1841,11 +1857,12 @@ function decorateMessages() {
                 });
             }
         }
+        const host = el.querySelector('.mes_block') ?? el;
         for (const b of banners) {
             const div = document.createElement('div');
             div.classList.add('cs_msg_banner', b.cls);
             div.textContent = b.text;
-            el.appendChild(div);
+            host.appendChild(div);
         }
         const btns = el.querySelector('.mes_buttons');
         if (btns && !btns.querySelector('.cs_lock_btn')) {

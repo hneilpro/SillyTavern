@@ -517,3 +517,10 @@
 .cs_lock_btn {
     cursor: pointer;
 }
+.cs_locked_addrow .menu_button,
+.cs_check_btns .menu_button {
+    white-space: nowrap;
+}
+.cs_check_pending .cs_check_btns .menu_button {
+    white-space: normal; /* the three answer buttons may wrap their labels inside the narrow panel */
+}
