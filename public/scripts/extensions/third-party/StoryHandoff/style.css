@@ -376,6 +376,74 @@
     opacity: 0.55;
 }
 
+/* ---------- transcript quick-pick (v1.8.0) ---------- */
+/* Indented sub-panel directly under the Transcript checkbox row:
+   a left rule + indent tie it to the checkbox above it. It is
+   [hidden] whenever Transcript is off (index.js syncs that), so
+   these rules only style the visible state. The pills are native
+   .menu_button boxes in a wrapping flex row — at the narrow
+   gutter widths they wrap to a second line instead of clipping,
+   and the selected pill takes the same quote-colour tint the
+   wand entry's open state uses (v1.7.2), so the highlight reads
+   as native. The Custom row is secondary: small label, small box,
+   left-aligned under the pills. */
+.sh_settings .sh_tcount {
+    margin: 2px 0 4px 28px;
+    padding: 6px 0 2px 10px;
+    border-left: 2px solid var(--SmartThemeBorderColor);
+}
+
+.sh_settings .sh_tcount[hidden] {
+    display: none;
+}
+
+.sh_settings .sh_tcount_head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.92em;
+    opacity: 0.9;
+    margin-bottom: 4px;
+}
+
+.sh_settings .sh_tcount_pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.sh_settings .sh_tcount_pill {
+    flex: 0 1 auto;
+    width: auto;
+    min-width: 40px;
+    min-height: 32px;
+    margin: 0;
+    padding: 3px 10px;
+    white-space: nowrap;
+}
+
+.sh_settings .sh_tcount_pill.sh_selected {
+    background: color-mix(in srgb, var(--SmartThemeQuoteColor, #d9a441) 22%, transparent);
+    border-color: var(--SmartThemeQuoteColor, #d9a441);
+    color: var(--SmartThemeBodyColor);
+    font-weight: bold;
+}
+
+.sh_settings .sh_tcount_custom {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 6px 0 0;
+    font-size: 0.92em;
+    opacity: 0.9;
+}
+
+.sh_settings .sh_tcount_custom input[type="number"] {
+    flex: 0 0 76px;
+    width: 76px;
+    margin: 0;
+}
+
 /* ---------- center pop-out ---------- */
 /* Core's .maximized class on the .drawer-content supplies the
    geometry (chat-column width, centered, under the top bar).
@@ -390,7 +458,8 @@
 }
 
 .sh_panel.maximized .sh_inc_body .sh_numrow,
-.sh_panel.maximized .sh_inc_body .sh_statusrow {
+.sh_panel.maximized .sh_inc_body .sh_statusrow,
+.sh_panel.maximized .sh_inc_body .sh_tcount {
     grid-column: 1 / -1;
 }
 

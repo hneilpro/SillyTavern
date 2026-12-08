@@ -1,6 +1,18 @@
-// Story Handoff v1.7.0 — hands the current roleplay to a hosted
+// Story Handoff v1.8.0 — hands the current roleplay to a hosted
 // chat AI so it can draft HIS next reply, as his persona, in first
 // person.
+//
+// v1.8.0: transcript quick-pick (owner's request, 2026-12-08): the
+// plain "Transcript messages" number box is replaced by an indented
+// sub-panel directly under the Transcript checkbox — pills 1 / 2 /
+// 4 / 8 / All plus a small Custom number box — visible only while
+// Transcript is on. Everything still writes the ONE transcriptCount
+// setting (All is stored as 0, which selectTranscript already
+// treats as no trim); the selection is derived from the stored
+// value, so a pill clears Custom and a Custom value unlights the
+// pills. Fresh default drops from 50 to 2. Estimate, Preview and
+// Download already flow through transcriptCount, so all three
+// follow the pick with no other change.
 //
 // v1.7.0: per-item Preview buttons in the include list (owner's
 // request, 2026-12-05): each checkbox gets a Preview button that
@@ -85,7 +97,11 @@ import {
     panelMode,
     countIncludesOn,
     helpIconHtml,
-} from './handoff-core.js?v=1.7.2';
+    TRANSCRIPT_ALL_COUNT,
+    normalizeTranscriptCount,
+    transcriptSelection,
+    transcriptQuickPickHtml,
+} from './handoff-core.js?v=1.8.0';
 
 const MODULE = 'story_handoff';
 const LOG = '[StoryHandoff]';
@@ -97,7 +113,7 @@ const defaultSettings = {
     polishTemplate: DEFAULT_POLISH_TEMPLATE,
     includeFraming: true,
     extraRequest: '',
-    transcriptCount: 50,
+    transcriptCount: 2,
     includeCard: true,
     includePersona: true,
     includeLorebook: true,
@@ -170,8 +186,9 @@ function settings() {
     // object must never reach the DOM interpolation in renderSettings
     // or the prompt builder in a surprising shape.
     if (stored.mode !== 'reply' && stored.mode !== 'polish') stored.mode = 'reply';
-    const n = Number(stored.transcriptCount);
-    stored.transcriptCount = Number.isFinite(n) && n >= 1 ? Math.floor(n) : defaultSettings.transcriptCount;
+    // v1.8.0: 0 is a real stored value (All), so normalisation goes
+    // through the core helper instead of the old >= 1 clamp.
+    stored.transcriptCount = normalizeTranscriptCount(stored.transcriptCount);
     for (const key of ['promptTemplate', 'polishTemplate', 'extraRequest']) {
         if (typeof stored[key] !== 'string') stored[key] = defaultSettings[key];
     }
@@ -686,7 +703,7 @@ const templateKeyFor = (mode) => (mode === 'polish' ? 'polishTemplate' : 'prompt
 
 function controlsHtml(s) {
     const includeRows = INCLUDE_SPEC.map(([key, cls, label, help, coreKey]) =>
-        `        <div class="sh_inc_row"><label class="checkbox_label"><input type="checkbox" class="${cls}" ${s[key] ? 'checked' : ''}><span>${label}</span>${helpIconHtml(help)}</label><button type="button" class="menu_button sh_preview_btn" data-preview-key="${key}" data-preview-core="${coreKey}" data-preview-label="${label}" title="Preview what this include contributes to the context file">Preview</button></div>${key === 'includeLedger' || key === 'includeSummary' ? `\n        <div class="sh_dep_note" data-dep="${key}" hidden></div>` : ''}`,
+        `        <div class="sh_inc_row"><label class="checkbox_label"><input type="checkbox" class="${cls}" ${s[key] ? 'checked' : ''}><span>${label}</span>${helpIconHtml(help)}</label><button type="button" class="menu_button sh_preview_btn" data-preview-key="${key}" data-preview-core="${coreKey}" data-preview-label="${label}" title="Preview what this include contributes to the context file">Preview</button></div>${key === 'includeLedger' || key === 'includeSummary' ? `\n        <div class="sh_dep_note" data-dep="${key}" hidden></div>` : ''}${key === 'includeTranscript' ? `\n        ${transcriptQuickPickHtml(s.transcriptCount, s.includeTranscript)}` : ''}`,
     ).join('\n');
     return `
         <label class="checkbox_label"><input type="checkbox" class="sh_enabled" ${s.enabled ? 'checked' : ''}><span>Enabled</span>${helpIconHtml('enabled')}</label>
@@ -699,9 +716,6 @@ function controlsHtml(s) {
             </div>
             <div class="sh_inc_body">
 ${includeRows}
-                <div class="sh_numrow">
-                    <label><span>Transcript messages</span>${helpIconHtml('transcriptCount')}<input class="sh_count text_pole widthUnset" type="number" min="1" max="10000" value="${s.transcriptCount}"></label>
-                </div>
                 <div class="sh_statusrow">${helpIconHtml('estimate')}<div class="sh_estimate">Estimating…</div></div>
             </div>
         </div>
@@ -747,8 +761,22 @@ function syncControlsFromSettings() {
             const count = inc.querySelector('.sh_inc_count');
             if (count) count.textContent = `${countIncludesOn(s, INCLUDE_KEYS)} of ${INCLUDE_KEYS.length} on`;
         }
+        // Transcript quick-pick (v1.8.0): the sub-panel shows only
+        // while Transcript is on; the pill highlight and the Custom
+        // box are both derived from the one stored transcriptCount
+        // (a pill selection leaves the Custom box empty, a Custom
+        // value highlights no pill, All highlights the All pill).
+        const tcountEl = root.querySelector('.sh_tcount');
+        if (tcountEl) tcountEl.hidden = !s.includeTranscript;
+        const tSel = transcriptSelection(s.transcriptCount);
+        for (const pill of root.querySelectorAll('.sh_tcount_pill')) {
+            const v = pill.dataset.tcount;
+            const active = v === 'all' ? tSel.type === 'all' : tSel.type === 'preset' && tSel.count === Number(v);
+            pill.classList.toggle('sh_selected', active);
+            pill.setAttribute('aria-pressed', String(active));
+        }
         const countEl = root.querySelector('.sh_count');
-        if (countEl && document.activeElement !== countEl) countEl.value = s.transcriptCount;
+        if (countEl && document.activeElement !== countEl) countEl.value = tSel.type === 'custom' ? tSel.count : '';
         const modeEl = root.querySelector('.sh_mode');
         if (modeEl) modeEl.value = s.mode;
         const templateEl = root.querySelector('.sh_template');
@@ -816,11 +844,31 @@ function wireControls(root) {
             if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); }
         });
     }
+    // Transcript quick-pick (v1.8.0): a pill writes its value (All
+    // writes TRANSCRIPT_ALL_COUNT) into the one transcriptCount
+    // setting; the Custom box writes any positive integer. Sync
+    // re-derives the highlight and the box from the stored value,
+    // so a pill click clears Custom and a Custom value unlights
+    // every pill. An emptied/invalid Custom box changes nothing —
+    // it just re-syncs to the current selection.
     const countEl = root.querySelector('.sh_count');
-    countEl.addEventListener('change', () => {
+    for (const pill of root.querySelectorAll('.sh_tcount_pill')) {
+        pill.addEventListener('click', () => {
+            // A pill pick must visibly clear the Custom box: blur it
+            // first, or the sync's never-overwrite-the-focused-field
+            // guard would leave the old Custom value sitting there.
+            if (countEl && document.activeElement === countEl) countEl.blur();
+            settings().transcriptCount = pill.dataset.tcount === 'all'
+                ? TRANSCRIPT_ALL_COUNT
+                : normalizeTranscriptCount(pill.dataset.tcount);
+            save();
+            syncControlsFromSettings();
+            refreshEstimate();
+        });
+    }
+    if (countEl) countEl.addEventListener('change', () => {
         const n = Number(countEl.value);
-        settings().transcriptCount = Number.isFinite(n) && n >= 1 ? Math.floor(n) : defaultSettings.transcriptCount;
-        countEl.value = settings().transcriptCount;
+        if (Number.isFinite(n) && n >= 1) settings().transcriptCount = Math.floor(n);
         save();
         syncControlsFromSettings();
         refreshEstimate();

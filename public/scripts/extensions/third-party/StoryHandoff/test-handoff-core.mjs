@@ -27,6 +27,12 @@ import {
     countIncludesOn,
     HELP_TEXTS,
     helpIconHtml,
+    TRANSCRIPT_PRESETS,
+    TRANSCRIPT_ALL_COUNT,
+    DEFAULT_TRANSCRIPT_COUNT,
+    normalizeTranscriptCount,
+    transcriptSelection,
+    transcriptQuickPickHtml,
 } from './handoff-core.js';
 
 // ---------- template substitution ----------
@@ -546,6 +552,75 @@ const fullInput = {
     // Hot-only ledger: the section text carries only the hot tier.
     const hotOnly = buildContextFile({ ...fullInput, ledger: { hot: 'Only hot.', cold: '' } });
     assert.strictEqual(hotOnly.sectionTexts.ledger, '# Story ledger\n\n## Current state\n\nOnly hot.');
+}
+
+// ---------- transcript quick-pick (v1.8.0) ----------
+// The owner's ask (2026-12-08): pills 1 / 2 / 4 / 8 / All under the
+// Transcript checkbox, default 2, plus a small Custom number box.
+// ONE stored setting (transcriptCount) — the pills and the Custom
+// box both write it, and the selection state is DERIVED from it:
+// 0 = All (selectTranscript treats 0 as no trim), a preset value
+// selects its pill, anything else is a Custom value. These
+// assertions protect the NEW behaviour; none of the exported
+// helpers exist in v1.7.2, so this block fails on the old code.
+{
+    assert.deepEqual(TRANSCRIPT_PRESETS, [1, 2, 4, 8]);
+    assert.strictEqual(TRANSCRIPT_ALL_COUNT, 0);
+    assert.strictEqual(DEFAULT_TRANSCRIPT_COUNT, 2);
+
+    // Normalisation: fresh default is 2; All (0) survives; junk
+    // falls back to the default; fractions floor; negatives reset.
+    assert.strictEqual(normalizeTranscriptCount(undefined), 2);
+    assert.strictEqual(normalizeTranscriptCount('bogus'), 2);
+    assert.strictEqual(normalizeTranscriptCount(0), 0);
+    assert.strictEqual(normalizeTranscriptCount(1), 1);
+    assert.strictEqual(normalizeTranscriptCount(50), 50);
+    assert.strictEqual(normalizeTranscriptCount(4.9), 4);
+    assert.strictEqual(normalizeTranscriptCount(-3), 2);
+    assert.strictEqual(normalizeTranscriptCount('8'), 8);
+
+    // Derived selection: preset / all / custom.
+    assert.deepEqual(transcriptSelection(1), { type: 'preset', count: 1 });
+    assert.deepEqual(transcriptSelection(2), { type: 'preset', count: 2 });
+    assert.deepEqual(transcriptSelection(4), { type: 'preset', count: 4 });
+    assert.deepEqual(transcriptSelection(8), { type: 'preset', count: 8 });
+    assert.deepEqual(transcriptSelection(0), { type: 'all', count: 0 });
+    assert.deepEqual(transcriptSelection(50), { type: 'custom', count: 50 });
+    assert.deepEqual(transcriptSelection(3), { type: 'custom', count: 3 });
+    assert.deepEqual(transcriptSelection(undefined), { type: 'preset', count: 2 });
+
+    // The stored values drive selectTranscript exactly as the UI
+    // promises: last N for a preset/custom, everything for All.
+    const chat = Array.from({ length: 12 }, (_, i) => ({ name: 'Mara', mes: `m${i}` }));
+    assert.strictEqual(selectTranscript(chat, normalizeTranscriptCount(2)).length, 2);
+    assert.strictEqual(selectTranscript(chat, normalizeTranscriptCount(8)).length, 8);
+    assert.strictEqual(selectTranscript(chat, normalizeTranscriptCount(50)).length, 12);
+    assert.strictEqual(selectTranscript(chat, TRANSCRIPT_ALL_COUNT).length, 12);
+    assert.strictEqual(selectTranscript(chat, normalizeTranscriptCount(2)).at(-1).text, 'm11');
+
+    // Quick-pick HTML: exactly the five pills, in order, with only
+    // the derived selection highlighted; the Custom box carries a
+    // value ONLY for a custom selection (a pill clears it).
+    const pillsOf = html => [...html.matchAll(/data-tcount="([^"]+)"[^>]*>([^<]*)</g)].map(m => [m[1], m[2]]);
+    const html2 = transcriptQuickPickHtml(2);
+    assert.deepEqual(pillsOf(html2), [['1', '1'], ['2', '2'], ['4', '4'], ['8', '8'], ['all', 'All']]);
+    assert.strictEqual((html2.match(/sh_selected/g) || []).length, 1);
+    assert.ok(/data-tcount="2"[^>]*class="[^"]*sh_selected/.test(html2) || /class="[^"]*sh_selected[^"]*"[^>]*data-tcount="2"/.test(html2), 'pill 2 highlighted at default');
+    assert.ok(html2.includes('class="sh_count'), 'custom box present');
+    assert.ok(!/sh_count[^>]*value="[1-9]/.test(html2), 'custom box empty when a pill is selected');
+    const htmlAll = transcriptQuickPickHtml(0);
+    assert.ok(/data-tcount="all"[^>]*aria-pressed="true"/.test(htmlAll) || /aria-pressed="true"[^>]*data-tcount="all"/.test(htmlAll), 'All pill pressed');
+    assert.ok(!/sh_count[^>]*value="[1-9]/.test(htmlAll), 'custom box empty when All is selected');
+    const htmlCustom = transcriptQuickPickHtml(50);
+    assert.ok(/sh_count[^>]*value="50"/.test(htmlCustom), 'custom box shows 50');
+    assert.ok(!htmlCustom.includes('sh_selected'), 'no pill highlighted for a custom value');
+    // Sub-panel starts hidden when the Transcript include is off.
+    assert.ok(transcriptQuickPickHtml(2, false).includes('class="sh_tcount" hidden'), 'sub-panel hidden while transcript off');
+    assert.ok(!transcriptQuickPickHtml(2, true).includes('class="sh_tcount" hidden'), 'sub-panel visible while transcript on');
+
+    // Help text documents the new control and the new default.
+    assert.ok(HELP_TEXTS.transcriptCount.includes('Default: 2'));
+    assert.ok(HELP_TEXTS.transcriptCount.includes('All'));
 }
 
 console.log('test-handoff-core: all assertions passed');

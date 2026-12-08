@@ -126,6 +126,58 @@ export function messageText(message) {
     return typeof message.mes === 'string' ? message.mes : '';
 }
 
+// Transcript quick-pick (v1.8.0, owner's ask 2026-12-08): pills
+// 1 / 2 / 4 / 8 / All plus a small Custom number box, in an indented
+// sub-panel under the Transcript checkbox. There is exactly ONE
+// stored setting — transcriptCount — and both controls write it;
+// the selection shown is DERIVED from the stored value, never kept
+// separately: TRANSCRIPT_ALL_COUNT (0) means All (selectTranscript
+// treats a count of 0 as "no trim"), a preset value selects its
+// pill, and any other value is a Custom value shown in the box.
+// Selecting a pill therefore clears the Custom box, and typing a
+// non-preset Custom value overrides the pills. Default: 2.
+export const TRANSCRIPT_PRESETS = [1, 2, 4, 8];
+export const TRANSCRIPT_ALL_COUNT = 0;
+export const DEFAULT_TRANSCRIPT_COUNT = 2;
+
+// Normalise a stored transcriptCount: 0 (All) and any positive
+// integer survive; anything else (missing, non-numeric, negative)
+// falls back to the default of 2.
+export function normalizeTranscriptCount(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n) || n < 0) return DEFAULT_TRANSCRIPT_COUNT;
+    return Math.floor(n);
+}
+
+// The derived quick-pick selection for a stored count.
+export function transcriptSelection(count) {
+    const n = normalizeTranscriptCount(count);
+    if (n === TRANSCRIPT_ALL_COUNT) return { type: 'all', count: TRANSCRIPT_ALL_COUNT };
+    if (TRANSCRIPT_PRESETS.includes(n)) return { type: 'preset', count: n };
+    return { type: 'custom', count: n };
+}
+
+// The quick-pick sub-panel HTML (pure, so the tests can pin the
+// pill set, order, highlighting and Custom-box behaviour). The
+// Custom box keeps the .sh_count class: index.js wires and syncs
+// it exactly like the v1.7.x number box it replaces. The panel is
+// hidden while the Transcript include is off; index.js re-syncs
+// the hidden state and the pill highlighting from the settings.
+export function transcriptQuickPickHtml(count, transcriptOn = true) {
+    const sel = transcriptSelection(count);
+    const pill = (value, label) => {
+        const active = value === 'all'
+            ? sel.type === 'all'
+            : sel.type === 'preset' && sel.count === value;
+        return `<button type="button" class="menu_button sh_tcount_pill${active ? ' sh_selected' : ''}" data-tcount="${value}" aria-pressed="${active}">${label}</button>`;
+    };
+    return `<div class="sh_tcount"${transcriptOn ? '' : ' hidden'}>
+            <div class="sh_tcount_head"><span>Last messages</span>${helpIconHtml('transcriptCount')}</div>
+            <div class="sh_tcount_pills">${TRANSCRIPT_PRESETS.map(v => pill(v, String(v))).join('')}${pill('all', 'All')}</div>
+            <label class="sh_tcount_custom"><span>Custom</span><input class="sh_count text_pole widthUnset" type="number" min="1" max="10000" placeholder="e.g. 50" value="${sel.type === 'custom' ? sel.count : ''}"></label>
+        </div>`;
+}
+
 // Select the transcript for export: visible messages only (system /
 // hidden messages excluded), empty texts excluded, each with its
 // currently selected swipe text, trimmed to the last `count`.
@@ -491,7 +543,7 @@ export const HELP_TEXTS = {
     polishTemplate: 'The prompt copied to the clipboard when the mode is "Polish my draft". Same placeholders: {{char}}, {{user}}, {{persona}}. Your guidance note goes right after this prompt in the hosted chat; the prompt tells the AI to treat it as direction, not as a draft to copy back. Default: the built-in polish prompt.',
     extraRequest: 'A one-off extra instruction for this export only — a tone or length ask, for example. When this box is non-empty at copy time, its text is added to the copied prompt verbatim, in its own clearly marked section at the end. When it is empty, the copied prompt is exactly the mode template above. The text stays saved here until you clear it, so clear it when the one-off ask no longer applies.',
     framing: 'Appends a short framing note to the copied prompt (both modes): the story is a work of fiction between adults, mature themes are handled tastefully in the story\'s established tone — not sanitized or moralized about — and the writing should be creative, like a novelist\'s. It is its own section at copy time, never part of the editable templates above. Default: on. Turn off if the hosted AI does not need the framing.',
-    transcriptCount: 'How many of the most recent messages go into the downloaded context file. System and hidden messages are never included. Default: 50. Raise it for a longer handoff; the status line shows the file size estimate before you attach it.',
+    transcriptCount: 'How many of the most recent messages go into the downloaded context file: tap 1, 2, 4 or 8, All for the whole conversation, or type any Custom number (e.g. 50). System and hidden messages are never included. Default: 2. The estimate line updates as you change it, and Preview, Copy and Download all use the same count.',
     includeCard: 'Include the character card (description and personality) in the downloaded file. The scenario has its own checkbox below. Default: on — a fresh hosted chat needs it. Turn off for follow-up exports in a hosted chat that already has it.',
     includeScenario: 'Include the scenario in the downloaded file: the effective scenario for this chat — a per-chat scenario override when one is set, otherwise the character card\'s scenario. Default: on.',
     includeExamples: 'Include the character\'s example dialogues in the downloaded file — the sample exchanges from the card (or this chat\'s example override) that carry the character\'s voice and style. Default: on. Turn off if the hosted chat already has them; they can be long.',

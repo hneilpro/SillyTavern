@@ -664,3 +664,151 @@ Dependency-aware includes (same release, owner's audit ask):
   else "no data in this chat."). The panel's last-export line
   and the estimate append "Requested but no data: …" likewise.
   Core tests pin all of this.
+
+## v1.6.0 — native left drawer restored (2026-12-04)
+
+The v1.5.0 move of the panel into the extensions drawer put it in
+the wrong place (the owner's design: Story Handoff LEFT, Consistent
+Story RIGHT). The v1.4.0 native drawer construction is restored
+from the 2249 backup (fillLeft, pin, side/center pop-out, Author's
+Note hooks, drawer-state sync). The legitimate v1.5.0 complaint —
+a book icon in the top bar — is solved inside the restore: the
+.drawer-toggle stays in the DOM for core's doNavbarIconClick but
+is display:none; the wand entry drives it. The v1.5.1 spellcheck
+fix is kept (the controls template is shared by both surfaces).
+
+## Mobile (v1.6.1)
+
+The v1.6.0 verification was desktop-only (1570px viewport) and
+mobile was never rendered — the gap the owner hit. Core's mobile
+stylesheet (public/css/mobile-styles.css, max-width: 1000px)
+gives its own side panels their mobile geometry BY ID
+(#left-nav-panel, #right-nav-panel, #floatingPrompt, #cfgConfig,
+#logprobsViewer): width 100dvw, height calc(100dvh - 45px),
+top var(--topBarBlockSize), border-radius 0 0 20px 20px, blur x2.
+This drawer is not in that list, and the desktop .fillLeft
+height:100% does not resolve to a usable height in the mobile
+layout: measured at 390x844 the open panel was 390x100 — the
+100px min-height sliver — vs the native panels' 390x799; the
+"Include in the context file" heading was sliced mid-glyph.
+Fix (style.css only): a max-width:1000px block restating core's
+own mobile rule for #sh_panel (the ID rule also wins over the
+.maximized center-mode width if the panel was left maximized
+from desktop; core already hides the maximize control itself on
+mobile), plus the pin hidden on mobile exactly as core hides
+the native pins. Desktop docking is byte-identical in behavior.
+Verified at 390x844 (CDP device emulation) before/after, with
+desktop geometry re-verified in the same pass.
+
+## v1.6.2 (2026-12-05) — export caps + narrow-band content fix
+
+- G7: gatherLedger rendered the exported ledger with
+  renderState's DEFAULT caps (2000/1200, no scene line) while
+  Consistent Story injects with the owner's configured
+  hotMaxChars/coldMaxChars and scene-line choice — once the
+  owner changed those settings, the handoff file silently
+  stopped matching what the model actually sees. The export now
+  reads Consistent Story's settings and renders identically.
+- Responsive (same day's width sweep): just above the 1000px
+  breakpoint the native left drawer is the 249px screen gutter.
+  The button rows' nowrap labels overflowed that panel —
+  "Download context file" clipped mid-word, the Reset button
+  cut off, and the include heading's "N of 12 on" count clipped.
+  The rows now wrap (buttons stack full-width in the gutter
+  band), labels may wrap, the heading title ellipsizes and the
+  count stays whole. Rendering is unchanged at mobile
+  full-width and normal desktop widths, where nothing wraps.
+- Wand label (owner's request, 2026-12-05): the wand entry now
+  reads "Show AI Story Helper" / "Hide AI Story Helper" and
+  the panel header "AI Story Helper" (was "Story Handoff") —
+  the feature assists an external AI rather than handing the
+  story off outright. Labels only; the extension's internal
+  name, folder and data keys are unchanged.
+- Click-away persistence (owner's explicit preference,
+  2026-12-05): core autocloses any UNPINNED drawer on an
+  outside click, so panelPinned now defaults to true — the
+  panel stays active until the owner closes it himself,
+  exactly like a pinned native panel; unpinning restores
+  core's autoclose by his own explicit act. The deliberate
+  Author's Note exclusivity is unchanged: that is another
+  panel opening, not a click-away.
+
+## v1.7.0 (2026-12-05) — per-item include Preview + panel close X
+
+- Per-item Preview (owner's request): every include checkbox
+  row gains a Preview button. It opens core's centered pop-up
+  (DISPLAY type — core hides the bottom button row and shows
+  its own close X top-right; `wide`, so not full-screen on
+  desktop and near-full-width on mobile) titled with the
+  section's name. The content is NOT a re-render:
+  buildContextFile now returns `sectionTexts`, the exact part
+  strings it joined into the exported markdown, keyed by
+  include key; the preview runs a fresh
+  buildCurrentFile({ allIncludes: true }) and shows that
+  section's part — same caps, same ledger render (G7 path),
+  same truncation as the next Download. A section with no
+  content says so plainly (with the missing reason when one is
+  known); a section whose checkbox is off is labelled off, so
+  the preview is never mistaken for what will be included.
+  Read-only: the build never writes settings or chat data.
+- Close X (owner's live report: "the story handoff is missing
+  the close button"): the panel head row never had a close
+  element — the only close paths were the wand entry and the
+  hidden drawer toggle, and on mobile (pin and popout hidden)
+  the head row showed no control at all. Classified (b)
+  latent defect: the markup never contained the element; it
+  was not a CSS hide. The header now follows the native
+  Author's Note pattern — title left, controls top-right
+  (pin, maximize, close X last) — with core's own
+  .floating_panel_close glyph, wired to setPanelOpen(false).
+  Present and functional in docked, maximized and mobile
+  states; the UI regression suite's `headers` group pins it.
+- Wand-label discrepancy (owner's screenshot, same day): his
+  live wand menu still showed the OLD labels ("Hide scene
+  panel", "Show Story Handoff") after the rename shipped.
+  Verified against the running server: the served JS for both
+  extensions contains ONLY the new labels (and, after this
+  pass, the preview code) — the old strings survive only in
+  DESIGN.md history and _backups. His browser was running
+  stale cached extension JS; the fix on his side is Panel
+  Tweaks' "Clear SillyTavern cache & reload" button.
+
+## v1.8.0 (2026-12-08) — transcript quick-pick
+
+- Owner's request: the plain "Transcript messages" number box
+  is replaced by a transcript quick-pick in an indented
+  sub-panel directly under the Transcript checkbox, visible
+  only while Transcript is on: pills 1 / 2 / 4 / 8 / All plus a
+  small Custom number box (secondary). Fresh default drops
+  from 50 to 2; the owner's live saved setting was set to 2
+  the same day.
+- ONE stored setting, as before: both controls write
+  transcriptCount, and the shown selection is DERIVED from it
+  (core: normalizeTranscriptCount / transcriptSelection /
+  transcriptQuickPickHtml, all unit-tested). All is stored as
+  0 — selectTranscript already treated 0 as "no trim", so no
+  parallel state and no migration. A preset value highlights
+  its pill and leaves the Custom box empty; any other value is
+  a Custom value (no pill lit). A pill click blurs the Custom
+  box first, or the sync's never-overwrite-the-focused-field
+  guard would leave the old Custom value visible (found in the
+  first live pass, fixed same pass).
+- Estimate, per-item Preview and Download/Copy already flow
+  through transcriptCount via gatherExport, so all three
+  follow the pick with no other change. Verified live at
+  1920x1080, 960x1080, 390x844 and 1024px: pill 8 → estimate 8
+  messages, All → 15 (whole test chat), Custom 50 → 15, pill
+  2 → 2, Preview at 2 shows exactly 2 transcript messages;
+  sub-panel hidden at every size while Transcript is off; no
+  horizontal overflow at any size; pills 40x32px tap targets
+  at phone size.
+
+## Cache-busting rule (2026-12-05, owner's hard-reset requirement)
+
+Every change to this extension MUST ship with a manifest version
+bump: the manifest `js`/`css` fields and every internal `./`
+import in index.js carry `?v=<version>` stamps, so the bump
+changes every asset URL and no cache can serve stale code. The UI
+regression suite (in Consistent Story) asserts the stamps for all
+three custom extensions. Full mechanism + audit: the Tools
+extension's DESIGN.md, v2.1.0 section.
