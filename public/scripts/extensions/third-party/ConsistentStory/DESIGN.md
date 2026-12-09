@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-152 critic fixes (v1.13.57, 2026-12-09): other-thread,
+switching/changing/switch/change lead-ins, word-on-it colon,
+never-putting-on, no-way-talking-about, have-decided colon,
+drop-topic colon locks; attendance/tickets/people/applause
+governance. Violating 61/61.
+
 Cycle-151 critic fixes (v1.13.56, 2026-12-09): direction/thread
 lead-ins, say-colon, never-conducting, no-way-discussing,
 under-no-circumstances-speak-of, decided-colon, then-no locks;
