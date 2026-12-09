@@ -1,5 +1,9 @@
 # Consistent Story — design notes
 
+Cycle-61 critic fixes (v1.12.66, 2026-12-09): that-is-enough,
+let-us-drop, close-topic, let's-avoid, we-are-over locks;
+invitations-went-out governance.
+
 Cycle-60 critic fixes (v1.12.65, 2026-12-09): wide lock sweep
 (don't-want-discuss, cease-mention, shall-not-spoken,
 omit-from, taboo, veil, forgotten, off-agenda, on-ice,

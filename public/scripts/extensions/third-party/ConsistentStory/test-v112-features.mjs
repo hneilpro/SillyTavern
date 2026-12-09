@@ -1320,5 +1320,16 @@ ok('L67: cycle-60 clusters, absence governance, broad reversal', () => {
         assert.ok(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length > 0, m);
 });
 
+ok('L68: that-is-enough/let-us-drop/lets-avoid locks, invitations-went-out governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('That is enough about the quartz lantern parade.'), ['quartz lantern parade']);
+    assert.deepEqual(t("Let's avoid the quartz lantern parade."), ['quartz lantern parade']);
+    assert.deepEqual(t('We are over the quartz lantern parade.'), ['quartz lantern parade']);
+    const locks = [{ id: 'x', text: 'No more quartz lantern parade.' }];
+    assert.equal(validateViolations([], { messageText: 'No invitations went out for the quartz lantern parade.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
