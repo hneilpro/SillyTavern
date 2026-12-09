@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-167 critic fixes (v1.13.72, 2026-12-09): modal skip/avoid
+all subjects; question/theme/point/business/affair/saga/tale
+junk suppression; excitement/applause/crowds/talk governance;
+everyone's-lips reversal.
+
 Cycle-166 critic fixes (v1.13.71, 2026-12-09): generic short
 lead-in + comma/colon + no-topic pattern (covers discourse
 markers), should-skip/avoid, topic-history, wrap-up-this locks;

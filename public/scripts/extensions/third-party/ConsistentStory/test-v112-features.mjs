@@ -2405,5 +2405,14 @@ ok('L173: generic lead-in locks, excitement-ebbed governance', () => {
     assert.equal(validateViolations([], { messageText: 'Excitement ebbed for the willowmere puppet parade.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L174: modal-skip locks, excitement-waned governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.ok(t('You should skip the bramblewood kite puppet social.').includes('bramblewood kite puppet social'));
+    const locks = [{ id: 'x', text: 'No more bramblewood kite puppet social.' }];
+    assert.equal(validateViolations([], { messageText: 'Excitement waned for the bramblewood kite puppet social.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
