@@ -1,5 +1,15 @@
 # Consistent Story — design notes
 
+Cycle-65 critic fixes (v1.12.70, 2026-12-09): leave/stays-out,
+talk-stop verbs, keep-away/hands-off/verboten, unmentioned,
+resurrect/revive, lid/anything-but, comments, save-breath,
+mum/lips/shut-up/harping, outlaw/erase/cross-off,
+never-existed, goodbye/farewell, old-news, pointless,
+ignore/no-attention, suppress/censor/bar, prohibit/taboo,
+debate/settled/case-closed, nothing-to-say/exhausted locks;
+fading/ignored/nothing-arranged/collapse/death/decay/silence
+governance; reversal verbs.
+
 Cycle-64 critic fixes (v1.12.69, 2026-12-09): can-we-move-on,
 prohibit/cease/halt/end mention-talk, tolerated, go-back,
 shut-door, wipe/purge/exile, may-not/cannot, shall-not-mention,

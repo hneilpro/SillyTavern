@@ -1368,5 +1368,21 @@ ok('L71: cycle-64 clusters, quiet endings, reversal phrases', () => {
         assert.ok(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length > 0, m);
 });
 
+ok('L72: cycle-65 clusters, fading governance, reversal verbs', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Leave the indigo pottery market out.'), ['indigo pottery market']);
+    assert.deepEqual(t('Hands off the indigo pottery market.'), ['indigo pottery market']);
+    assert.deepEqual(t('No comments about the indigo pottery market.'), ['indigo pottery market']);
+    assert.deepEqual(t('Ignore the indigo pottery market.'), ['indigo pottery market']);
+    assert.deepEqual(t('Case closed on the indigo pottery market.'), ['indigo pottery market']);
+    const locks = [{ id: 'x', text: 'No more indigo pottery market.' }];
+    for (const m of ['The indigo pottery market drifted away.', 'The indigo pottery market went overlooked.', 'No plans for the indigo pottery market.', 'The indigo pottery market perished.', 'Silence surrounded the indigo pottery market.'])
+        assert.equal(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length, 0, m);
+    for (const m of ['The indigo pottery market closed, but reopened.', 'The indigo pottery market faded, then shone.', 'The ban on the indigo pottery market was lifted.'])
+        assert.ok(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length > 0, m);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
