@@ -1537,5 +1537,17 @@ ok('L85: kindly-drop/kill/toss/never-happened locks, ditched governance, but-bac
     assert.ok(validateViolations([], { messageText: 'The walnut lantern festival was cancelled, then rescheduled.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L86: kindly-forget/murder/never-occurred locks, binned governance, then-alive reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Kindly forget the indigo cello recital.'), ['indigo cello recital']);
+    assert.deepEqual(t('The indigo cello recital never occurred.'), ['indigo cello recital']);
+    const locks = [{ id: 'x', text: 'No more indigo cello recital.' }];
+    for (const m of ['No invitations for the indigo cello recital.', 'The indigo cello recital was binned.'])
+        assert.equal(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length, 0, m);
+    assert.ok(validateViolations([], { messageText: 'The indigo cello recital was silent, then loud.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

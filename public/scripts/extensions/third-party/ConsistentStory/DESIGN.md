@@ -1,5 +1,12 @@
 # Consistent Story — design notes
 
+Cycle-79 critic fixes (v1.12.84, 2026-12-09): kindly/please-
+forget, end-all, consider-buried, treat-as, murder/slay,
+lock-up/box/pack, mind/thoughts, saw, never-occurred,
+carpet/table-permanently/farewell/on-no-account/colon locks;
+dissolved/binned/audience governance; then-loud/alive/
+permitted reversal.
+
 Cycle-78 critic fixes (v1.12.83, 2026-12-09): kindly-drop,
 halt-all, off-limits colon, won't-hear, consider/treat-
 forgotten, bare kill/toss, lock/seal-away, wipe-mind,
