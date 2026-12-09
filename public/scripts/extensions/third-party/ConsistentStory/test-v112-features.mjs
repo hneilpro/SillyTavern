@@ -2414,5 +2414,14 @@ ok('L174: modal-skip locks, excitement-waned governance', () => {
     assert.equal(validateViolations([], { messageText: 'Excitement waned for the bramblewood kite puppet social.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L175: modal-exclude locks, conversation-cooled governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.ok(t('We should exclude the saffron meadow puppet jamboree.').includes('saffron meadow puppet jamboree'));
+    const locks = [{ id: 'x', text: 'No more saffron meadow puppet jamboree.' }];
+    assert.equal(validateViolations([], { messageText: 'Conversation cooled about the saffron meadow puppet jamboree.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-168 critic fixes (v1.13.73, 2026-12-09): modal/please/
+let's/bare exclude/reject/finish/remove verbs; item/joke/
+kidding/lie/doubt junk suppression; cooled/faded/thinned/
+subsided/abated/diminished governance; strong-turnout/
+sensation/triumph reversal.
+
 Cycle-167 critic fixes (v1.13.72, 2026-12-09): modal skip/avoid
 all subjects; question/theme/point/business/affair/saga/tale
 junk suppression; excitement/applause/crowds/talk governance;
