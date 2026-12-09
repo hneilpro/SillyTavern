@@ -1135,9 +1135,18 @@ export function lockedForbiddenTerms(details) {
             // a trailing clause ("No more X, pack up and leave")
             // whose fragments must not mint junk terms.
             let capture = m[1].replace(/[.!?…;]+$/, '')
-                .split(/\s+(?:because|since|now that)\s+/i)[0];
+                .split(/\s+(?:because|since|now that|as)\s+|\s*[—:]\s*|\s+-\s+/i)[0];
+            // Post-comma segment is a topic list item only when
+            // short, pronoun/verb-free ("foghorn" in an Oxford
+            // list); an instruction clause ("pack up or leave")
+            // is dropped whole (cycle-5).
+            const ACTION = new Set(['pack', 'leave', 'go', 'come', 'move', 'head', 'walk', 'run', 'stop', 'start', 'get', 'put', 'take', 'bring', 'is', 'are', 'was', 'were']);
             const segments = capture.split(',');
-            capture = [segments[0], ...segments.slice(1).filter(seg => /\bor\b/i.test(seg))].join(',');
+            capture = [segments[0], ...segments.slice(1).filter(seg => {
+                const w = normalizeForMatch(seg).split(' ').filter(Boolean);
+                return w.length <= 5 && !w.some(x => ACTION.has(x))
+                    && !/^(?:we|i|you|she|he|they|it)$/.test(w[0] ?? '');
+            })].join(',');
             const parts = capture.split(/\s*(?:,|\bor\b|\band\b|\/)\s*/i);
             for (const part of parts) {
                 // A pronoun-led part is a trailing clause, not a
@@ -1165,8 +1174,12 @@ export function lockedForbiddenTerms(details) {
                 // ("No more harbour bells") also catches the
                 // singular mention; matching already allows the
                 // plural of a singular term (cycle-4).
+                if (words.length && ['the', 'a', 'an'].includes(words[0])) words.shift();
+                const IRREGULAR = { geese: 'goose', children: 'child', men: 'man', women: 'woman', feet: 'foot', teeth: 'tooth', mice: 'mouse', people: 'person' };
                 const last = words[words.length - 1];
-                if (last.length > 3 && /s$/.test(last) && !/ss$/.test(last)) {
+                if (IRREGULAR[last]) words[words.length - 1] = IRREGULAR[last];
+                else if (last.length > 4 && /ies$/.test(last)) words[words.length - 1] = `${last.slice(0, -3)}y`;
+                else if (last.length > 3 && /s$/.test(last) && !/ss$/.test(last) && !['news', 'series', 'species'].includes(last)) {
                     words[words.length - 1] = last.replace(/es$/, '').replace(/s$/, '');
                 }
                 const term = words.join(' ');

@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-5 critic fixes (v1.12.10, 2026-12-08): Oxford-comma topic
+lists parse fully while instruction clauses after a comma mint
+nothing; as/dash/colon reason clauses end the topic list;
+-ies plurals, irregular plurals, and news/series singularize
+correctly; leading articles strip from hyphenated topics.
+
 Cycle-4 critic fixes (v1.12.9, 2026-12-08): reason clauses end
 the forbidden-topic list with or without a comma; a comma only
 separates topics when an explicit or-list follows, so trailing

@@ -654,5 +654,18 @@ ok('L11: reason clauses, comma clauses, plural locks, hyphen stopwords', () => {
     assert.equal(validateViolations([], { messageText: 'The state-of-the-art rig hummed.', lockedDetails: [{ id: 'y', text: 'No more state-of-the-art rig' }], state: null }).length, 1);
 });
 
+ok('L12: Oxford lists, or-clauses, as/dash reasons, ies plurals, news', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('No more harbour bell, foghorn, or lantern'), ['harbour bell', 'foghorn', 'lantern']);
+    assert.deepEqual(t('No more harbour bell, pack up or leave'), ['harbour bell']);
+    assert.deepEqual(t('No more harbour bell as the show is over'), ['harbour bell']);
+    assert.deepEqual(t('No more harbour bell — the show is over'), ['harbour bell']);
+    assert.deepEqual(t('No more harbour parties'), ['harbour party']);
+    assert.deepEqual(t('No more news'), ['news']);
+    assert.deepEqual(t('No more geese'), ['goose']);
+    assert.deepEqual(t('No more the harbour-bell'), ['harbour bell']);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
