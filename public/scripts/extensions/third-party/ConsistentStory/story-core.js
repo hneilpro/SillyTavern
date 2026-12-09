@@ -531,6 +531,20 @@ export function outfitTextIsGarbage(text) {
     if (/^(?:completely |fully |totally |stark )?(naked|none|nothing|nude|bare|unclothed)\b/i.test(s)) return false;
     const words = normalizeForMatch(s).split(' ').filter(Boolean);
     const hasGarment = words.some(w => VERIFIER_GARMENTS.has(w));
+    // Generic clothing words count as an outfit ("outfit number 0",
+    // "a red outfit", "her travelling clothes" name no specific
+    // garment but are still clothing). An outfit naming neither a
+    // garment nor a generic clothing word is a posture, an attitude
+    // or an action ("casual, unbothered posture on couch") — not
+    // something worn.
+    const GENERIC_CLOTHING = new Set(['outfit', 'clothes', 'attire', 'garments', 'garment', 'ensemble', 'costume']);
+    const hasGeneric = words.some(w => GENERIC_CLOTHING.has(w));
+    // A nudity word plus a body part is a partial-nudity description
+    // ("bare shoulders") — a real outfit-state string, not garbage.
+    const NUDITY_WORDS = new Set(['bare', 'naked', 'nude', 'exposed', 'uncovered', 'topless', 'bottomless']);
+    const BODY_PARTS = new Set(['shoulders', 'shoulder', 'arms', 'arm', 'chest', 'breasts', 'breast', 'legs', 'leg', 'thighs', 'thigh', 'hips', 'hip', 'back', 'stomach', 'belly', 'waist', 'neck', 'face', 'skin', 'midriff', 'cleavage', 'buttocks', 'bottom', 'feet', 'foot', 'hands', 'hand']);
+    if (words.some(w => NUDITY_WORDS.has(w)) && words.some(w => BODY_PARTS.has(w))) return false;
+    if (!hasGarment && !hasGeneric) return true;
     const first = words[0] ?? '';
     // Gerund-led only: an action, not an outfit. A bare "no garment
     // noun" test was too strict — "outfit number 0", "a red outfit"
@@ -741,7 +755,7 @@ function applyOpUnchecked(state, op, mesId) {
         case 'drop_item': {
             const id = itemIdFromName(op.item);
             for (const c of Object.values(state.characters)) {
-                c.holding = c.holding.filter(x => x !== id);
+                c.holding = (c.holding ?? []).filter(x => x !== id);
             }
             if (!state.items[id]) state.items[id] = { name: String(op.item), holder: null, location: null, status: 'dropped' };
             state.items[id].holder = null;
@@ -810,11 +824,39 @@ function applyOpUnchecked(state, op, mesId) {
 }
 
 // Apply validated ops to a deep copy of state. Returns { state, applied, rejected }.
+// Entity normalisation (v1.13.87): an op naming a character by a
+// bare name that uniquely matches a present character (the model's
+// "Ren" for the ledger's "you (Ren)") is rewritten to that
+// character's key before validation, so the panel never grows a
+// duplicate character. Only a unique match rewrites.
+export function normalizeEntityName(state, entity) {
+    const e = String(entity ?? '').trim();
+    if (!e) return e;
+    const chars = state?.characters ?? {};
+    if (chars[e]) return e;
+    const present = Array.isArray(state?.scene?.present) ? state.scene.present : Object.keys(chars);
+    const matches = present.filter(name => name !== e && verifierMentions(name, e));
+    return matches.length === 1 ? matches[0] : e;
+}
+function normalizeOpEntity(state, op) {
+    if (!op || typeof op !== 'object') return op;
+    let out = op;
+    if (typeof op.entity === 'string') {
+        const norm = normalizeEntityName(state, op.entity);
+        if (norm !== op.entity) out = { ...out, entity: norm };
+    }
+    if (typeof op.holder === 'string') {
+        const norm = normalizeEntityName(state, op.holder);
+        if (norm !== op.holder) out = { ...out, holder: norm };
+    }
+    return out;
+}
 export function applyDelta(baseState, ops, messageText, mesId) {
     const state = normalizeState(JSON.parse(JSON.stringify(baseState ?? emptyState())));
     const applied = [];
     const rejected = [];
-    for (const op of Array.isArray(ops) ? ops : []) {
+    for (const rawOp of Array.isArray(ops) ? ops : []) {
+        const op = normalizeOpEntity(state, rawOp);
         const error = validateOp(op, state, messageText);
         if (error) { rejected.push({ op, error }); continue; }
         applyOpUnchecked(state, op, mesId);
@@ -873,10 +915,10 @@ const VERIFIER_GARMENTS = new Set([
     'shirt', 't-shirt', 'tshirt', 'blouse', 'blazer', 'jacket', 'coat',
     'dress', 'skirt', 'panties', 'bra', 'bralette', 'top', 'jeans',
     'pants', 'trousers', 'shorts', 'shoes', 'heels', 'boots', 'socks',
-    'underwear', 'thong', 'g-string', 'glasses', 'lanyard', 'badge',
+    'underwear', 'thong', 'g-string', 'glasses', 'spectacles', 'sunglasses', 'lanyard', 'badge',
     'umbrella', 'hat', 'cap', 'scarf', 'shawl', 'sweater', 'hoodie',
     'uniform', 'suit', 'tie', 'belt', 'gloves', 'stockings', 'lingerie',
-    'nightgown', 'robe', 'cardigan', 'vest', 'camisole',
+    'nightgown', 'robe', 'cardigan', 'vest', 'camisole', 'towel', 'blanket',
 ]);
 
 // State words the verifier may copy into a repaired outfit. Only
@@ -1260,16 +1302,21 @@ function verifierRepairsForSentence(sim, sentence, segmentText, speaker, mesId =
     }
 
     // R4 — item set aside / dropped by its holder. The actor is the
-    // current holder, and the holder must be named in the message:
-    // a pronoun subject ("he sets it aside") is not enough on its
-    // own, and a single generic noun never matches the item.
+    // current holder, and the holder must be named in the message —
+    // or BE the speaker. A character narrating in third person
+    // about herself ("she sets down her parasol") never writes her
+    // own name, and a user message ("I toss the rope aside") writes
+    // "I"; the speaker is the holder when either name contains the
+    // other's tokens. A pronoun subject ("he sets it aside") is
+    // still not enough on its own, and a single generic noun never
+    // matches the item.
     if (VERIFIER_DROP_VERB_RE.test(sentence)) {
         const drops = [];
         for (const item of Object.values(cur?.items ?? {})) {
             if (!item?.name || !item.holder) continue;
             if (item.status === 'gone') continue;
             if (!verifierNameInText(item.name, sentence) && !verifierHeadNounMatch(item.name, sentence, cur.items)) continue;
-            if (!verifierMentions(segmentText, item.holder)) continue;
+            if (!verifierMentions(segmentText, item.holder) && !verifierMentions(speaker, item.holder) && !verifierMentions(item.holder, speaker)) continue;
             drops.push({ op: 'drop_item', item: item.name, location: verifierDropLocation(sentence, cur.scene?.location ?? ''), evidence: sentence });
         }
         emit(drops);
