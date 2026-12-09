@@ -1805,5 +1805,16 @@ ok('L111: something-else/cancelling/no-thanks locks, few-people governance, roar
     assert.ok(validateViolations([], { messageText: 'The cobalt lighthouse picnic faded, then came roaring back.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L112: nobody-talk/not-having/end locks, little-interest governance, flopped-hit reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Nobody talk about the copper lantern parade.'), ['copper lantern parade']);
+    assert.deepEqual(t('End the copper lantern parade.'), ['copper lantern parade']);
+    const locks = [{ id: 'x', text: 'No more copper lantern parade.' }];
+    assert.equal(validateViolations([], { messageText: 'The copper lantern parade attracted little interest.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: 'The copper lantern parade flopped last year but was a hit this year.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

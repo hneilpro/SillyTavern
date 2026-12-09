@@ -1,5 +1,13 @@
 # Consistent Story — design notes
 
+Cycle-105 critic fixes (v1.13.10, 2026-12-09): nobody-talk,
+not-having/holding, won't-be-any, not-going-ahead,
+can-we-not-do, called-off, concerned-dead, discussed-
+enough, no-remarks, no-return, bare end/stop/halt,
+wind/shut/close-down, agenda locks; little/low/poor/
+lukewarm/panned governance; flopped-hit/postponed-until/
+wasn't-cancelled reversal.
+
 Cycle-104 critic fixes (v1.13.9, 2026-12-09): something-
 else-not, are-cancelling, no-thanks, I'm-out locks;
 hardly/few/attention/cared/ripple/unnoticed/awful/tiny-
