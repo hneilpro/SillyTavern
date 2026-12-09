@@ -1891,5 +1891,15 @@ ok('L120: subject-variant cancelled/scrapping/decision locks', () => {
     assert.deepEqual(t('Everyone should forget the copper willow street fair.'), ['copper willow street fair']);
 });
 
+ok('L121: you-have/progressive/decision locks, couple-people governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('You have cancelled the marigold dockside puppet show.'), ['marigold dockside puppet show']);
+    assert.deepEqual(t("You're scrapping the marigold dockside puppet show."), ['marigold dockside puppet show']);
+    const locks = [{ id: 'x', text: 'No more marigold dockside puppet show.' }];
+    assert.equal(validateViolations([], { messageText: 'A couple of people came to the marigold dockside puppet show.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

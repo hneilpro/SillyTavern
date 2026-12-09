@@ -1,5 +1,13 @@
 # Consistent Story — design notes
 
+Cycle-114 critic fixes (v1.13.19, 2026-12-09): change-
+subject-no, you-have/axed perfect, you/she/he progressive,
+decision subjects, nobody-mentioning, should-drop, pronoun
+colon, subject-please/topic, another, dropped/scrapped
+passive, giving-up, just-drop, done-with, discussion-closed
+locks; couple/turnout/audience/did-poorly/reviews/clapped/
+buzz governance. Violating 53/53.
+
 Cycle-113 critic fixes (v1.13.18, 2026-12-09): subject/
 auxiliary variants of cancelled/called-off/dropped/
 scrapped/axed, progressive, not-holding, they/I decision,
