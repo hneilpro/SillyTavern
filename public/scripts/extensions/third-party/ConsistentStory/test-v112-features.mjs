@@ -1017,5 +1017,14 @@ ok('L40: agreed-not/cancel-imperative locks, opted-out governance, postponed gua
     assert.equal(validateViolations([], { messageText: 'The violin practice was postponed to Sunday, and everyone came.', lockedDetails: locks, state: null }).length, 1);
 });
 
+ok('L41: rather-not/avoid-topic/discussion-closed locks, temporal tails', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t("I'd rather not discuss the orchard picnic."), ['orchard picnic']);
+    assert.deepEqual(t('No orchard picnic this year.'), ['orchard picnic']);
+    assert.deepEqual(t('Orchard picnic discussion is closed.'), ['orchard picnic']);
+    assert.deepEqual(t("I don't want an orchard picnic."), ['orchard picnic']);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

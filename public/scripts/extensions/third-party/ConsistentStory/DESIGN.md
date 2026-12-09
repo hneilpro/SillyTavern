@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-34 critic fixes (v1.12.39, 2026-12-08): rather-not-discuss,
+avoid-topic/please-avoid, discussion-is-closed, no-X-understood,
+don't-want-an-X locks; temporal tails stripped. Governance and
+violation detection fully clean this cycle.
+
 Cycle-33 critic fixes (v1.12.38, 2026-12-08): agreed-not,
 don't-say-a-word, end-of-discussion, stop-reminding,
 could-you-not, promise-not, imperative cancel/call-off/scrap/
