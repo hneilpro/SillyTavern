@@ -1823,5 +1823,16 @@ ok('L113: do-not-want-hear/decided-cancel/just-forget locks', () => {
     assert.deepEqual(t('Just forget about the harbour kite festival.'), ['harbour kite festival']);
 });
 
+ok('L114: past-cancelled/decision/lead-in locks, not-many governance, wasnt-cancelled reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('We cancelled the willow market concert.'), ['willow market concert']);
+    assert.deepEqual(t('Honestly, no willow market concert.'), ['willow market concert']);
+    const locks = [{ id: 'x', text: 'No more willow market concert.' }];
+    assert.equal(validateViolations([], { messageText: 'Not many people came to the willow market concert.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: "The willow market concert wasn't cancelled after all.", lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

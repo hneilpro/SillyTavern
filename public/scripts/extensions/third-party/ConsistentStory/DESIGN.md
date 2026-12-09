@@ -1,5 +1,12 @@
 # Consistent Story — design notes
 
+Cycle-107 critic fixes (v1.13.12, 2026-12-09): past-
+cancelled/called-off, calling-off, agreed-cancel,
+decision/final, honestly/look/today lead-ins, don't-want-
+anyone, pronoun-topic, allowed-to, rather-didn't, no-need-
+talk, enough-talk, anything-else-but, ended locks;
+not-many governance; wasn't-cancelled reversal.
+
 Cycle-106 critic fixes (v1.13.11, 2026-12-09): do-not-
 want-hear/remind, decided-cancel/drop, nobody-going,
 nothing-to-do-with, instead-of, just-forget, discussed-
