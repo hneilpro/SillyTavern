@@ -1689,5 +1689,16 @@ ok('L100: is-buried/skirt/history locks, disaster governance, flop-hit reversal'
     assert.ok(validateViolations([], { messageText: 'The magenta ukulele jamboree was a flop, then a hit.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L101: entombed/zero-mention/oblivion locks, catastrophe governance, dormant-lively reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('The turquoise harmonica brunch is entombed.'), ['turquoise harmonica brunch']);
+    assert.deepEqual(t('Zero mention of the turquoise harmonica brunch.'), ['turquoise harmonica brunch']);
+    const locks = [{ id: 'x', text: 'No more turquoise harmonica brunch.' }];
+    assert.equal(validateViolations([], { messageText: 'The turquoise harmonica brunch was a catastrophe.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: 'The turquoise harmonica brunch went dormant, then lively.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

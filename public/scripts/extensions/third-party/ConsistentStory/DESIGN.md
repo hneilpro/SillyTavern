@@ -1,5 +1,16 @@
 # Consistent Story — design notes
 
+Cycle-94 critic fixes (v1.12.99, 2026-12-09): entombed/
+closed-book/settled, file-finished/archives/shall,
+slam-book/lips/gaze/pretend, zero-mention, annals/history/
+books, bid-goodbye/aside/indefinitely, bundle-up/
+squirrel-away, oblivion/chapter/curtain, matter-settled
+locks; catastrophe/provoked/seats/applause/unmarked/
+forgotten/enthusiasm/trace governance; then-lively/
+triumph/sensation/unearthed/welcomed reversal; week/month
+double-negation. Also fixed stale 1.12.95 cache-bust stamps
+(bump ALL version occurrences, not first).
+
 Cycle-93 critic fixes (v1.12.98, 2026-12-09): is-buried,
 closed-book/regard-dead, file-done/archives/shall-forget,
 book/cap/hush/peep/sound/peace, skirt/bypass/dodge,
