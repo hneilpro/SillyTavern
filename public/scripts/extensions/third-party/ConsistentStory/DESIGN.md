@@ -1,5 +1,13 @@
 # Consistent Story — design notes
 
+Cycle-76 critic fixes (v1.12.81, 2026-12-09): bring-up,
+need-forget, discussion-about, speak/silent-about, shun/
+abstain/desist, halt/end-talking, banned-subject, outlaw/
+allowed/forbidden-discuss, remain-unmentioned, completely
+strip, remove-memory, is-erased, eradicate/remove locks
+(is-closed kept present-fact, not a ban); quiet-ending/
+attendance/support/unanswered governance.
+
 Cycle-75 critic fixes (v1.12.80, 2026-12-09): agreed-is-over,
 never-come-up, let-us-forget/avoid locks; us/come/up strips;
 quietly-lapsed/folded governance.

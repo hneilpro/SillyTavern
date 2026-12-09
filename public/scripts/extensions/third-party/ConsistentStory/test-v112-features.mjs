@@ -1498,5 +1498,18 @@ ok('L82: agreed-is-over/never-come-up/let-us locks, quietly-lapsed governance', 
     assert.equal(validateViolations([], { messageText: 'The brass observatory gala quietly lapsed.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L83: bring-up/speak-about/eradicate locks, quiet-ending governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Nobody should bring up the turquoise tram parade.'), ['turquoise tram parade']);
+    assert.deepEqual(t("Don't speak about the turquoise tram parade."), ['turquoise tram parade']);
+    assert.deepEqual(t('Wipe out the turquoise tram parade.'), ['turquoise tram parade']);
+    assert.deepEqual(t('Forget the turquoise tram parade completely.'), ['turquoise tram parade']);
+    const locks = [{ id: 'x', text: 'No more turquoise tram parade.' }];
+    for (const m of ['The turquoise tram parade quietly concluded.', 'Nothing remained of the turquoise tram parade.', 'Nobody supported the turquoise tram parade.', 'The turquoise tram parade went unanswered.'])
+        assert.equal(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length, 0, m);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
