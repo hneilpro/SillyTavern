@@ -1,5 +1,15 @@
 # Consistent Story — design notes
 
+Cycle-98 critic fixes (v1.13.3, 2026-12-09): earth/ground,
+as-entombed/interred/buried, file-dead/gone, zero-chat,
+last/closing-chapter, curtain-drops, hush-talk, matter-
+resolved, end-conversation, attic/basement, fresh-subject,
+all-save/excepting, barred, shalt-speak, room/oblivion/
+farewell/must locks; boos/hisses/jeers/praise/commotion/
+nil/hall-empty governance; extolled reversal; double-
+negation guard converted to regex (was string includes,
+only 'day' ever flagged).
+
 Cycle-97 critic fixes (v1.13.2, 2026-12-09): tomb/sod/
 daisies, as-interred/buried/entombed, file-forgotten,
 zero-whisper, final-chapter/curtain, curtains-for,
