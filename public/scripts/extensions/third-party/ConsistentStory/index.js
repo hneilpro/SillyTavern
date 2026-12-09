@@ -1,4 +1,4 @@
-// Consistent Story v1.13.83 — auto-generated continuity ledger for the
+// Consistent Story v1.13.84 — auto-generated continuity ledger for the
 // current chat: who is where, who holds what, conditions, relationships,
 // facts and open threads. See DESIGN.md for the full design and the
 // research behind it. Short version:
@@ -68,7 +68,7 @@ import {
     outfitText, normalizeLockedDetails, renderLockedBlock,
     validateViolations, blockingViolations, userFlagFromViolation,
     pendingFlagFor, resolveUserFlag, escapeHtml, filterLockedOps,
-} from './story-core.js?v=1.13.83';
+} from './story-core.js?v=1.13.84';
 
 const MODULE = 'consistent_story';
 const LOG = '[ConsistentStory]';
@@ -287,6 +287,7 @@ const EXTRACTION_RULES = [
     'You maintain a story continuity ledger. Given the CURRENT LEDGER and ONE new message, output ONLY the changes the message makes, as delta ops.',
     'Rules: every op needs "evidence": a verbatim quote copied exactly from the message. Only record durable facts: scene location/time, who is present, character locations, conditions/injuries, who holds which item, item state changes, relationship changes, hard facts, and plot threads opened or resolved. No style, no dialogue summaries, no guesses. If nothing durable changed, return {"ops": []}.',
     'Op shapes: set_scene {location?, time?, present?[], objects?[]}; move {entity, to}; set_outfit {entity, outfit}; set_condition {entity, condition}; set_relationship {entity, with, text}; give_item {item, holder}; drop_item {item, location?}; set_item_status {item, status: intact|damaged|lost|gone}; add_fact {text}; resolve_fact {id or text}; add_thread {text}; resolve_thread {id or text}; add_note {text}.',
+    'When an item stops being held, worn or carried — taken away, removed, set aside, put down, dropped, or replaced by something else — record it with drop_item or set_item_status (set_outfit when it was worn), never only as a condition or a fact. A condition saying an item was removed does not remove it from the ledger.',
     'Story notes (add_note): RARELY, when the message holds a small storytelling detail that fits NO other op — the exact wording of a promise, a recurring motif or symbol, a mood beat clearly meant to pay off later — record it as ONE short add_note (a single sentence, under 240 characters). Never use add_note for facts, locations, items or threads (those have their own ops), never summarise the message, and never add more than one note per message. Most messages need no note at all.',
     'Output format: ONLY a JSON object {"ops": [ ... ]}. Every op is a JSON object with "op" set to the op name and "evidence" set to its verbatim quote, plus the fields shown for that op.',
     'Location transitions are the highest-priority change in any message: when anyone enters or leaves a place, goes indoors or outdoors, passes a checkpoint, guard, gate or door, or arrives somewhere new, emit set_scene with the location where the action ENDS (never a place that is only mentioned, faced, or looked at), the FULL updated present list (anyone left behind — a guard at his post, someone who stayed outside — is REMOVED from present), and a move op for each character whose place changed.',
@@ -734,7 +735,20 @@ async function extractForMessage(mesId, { force = false, epoch = chatEpoch, stor
     }
     const existing = storeRef.snapshots[key];
     if (existing && existing.hash === hashText(text)) {
-        if (existing.editedByUser) return 'ok'; // sticky: never overwrite the owner's corrections
+        if (existing.editedByUser) {
+            // v1.13.84: a hash match does not mean fresh — the
+            // snapshot can still carry the stale flag from an
+            // earlier truncate. Clear it here (and only here is the
+            // flag cleared without re-extraction; the sticky state
+            // itself is never overwritten).
+            if (existing.stale) {
+                existing.stale = false;
+                mirrorSnapshot(message, swipeId, existing);
+                persist();
+                refreshInjection();
+            }
+            return 'ok'; // sticky: never overwrite the owner's corrections
+        }
         if (!force && !existing.failed) return 'ok'; // a FAILED snapshot retries instead of sticking forever
     }
     if (existing?.editedByUser) {
@@ -871,6 +885,31 @@ async function extractForMessage(mesId, { force = false, epoch = chatEpoch, stor
             speaker: message.name || 'Character',
         });
         if (blocking.length) {
+            // v1.13.84 (cycle 179): a locked-TOPIC block used to
+            // discard the whole message — one mentioned word froze
+            // every state change in the reply (live: msg 14, Hana
+            // chat, Dec 2026). A locked detail bans its TOPIC, not
+            // the message: commit the ops that do not re-record the
+            // forbidden topic (filterLockedOps drops those), keep
+            // the violation surfaced, and only fall back to the
+            // pass-through when nothing clean remains. A 'state'
+            // block still vetoes the whole message — a reply that
+            // contradicts established facts is not partially trusted.
+            if (blocking.every(v => v.kind === 'locked')) {
+                const { state, applied, rejected } = applyDelta(base, filterLockedOps(filterSceneOps(result.ops), storeRef.lockedDetails), text, mesId);
+                if (rejected.length) console.warn(LOG, `message ${mesId}: ${rejected.length} op(s) rejected`, rejected);
+                if (applied.length) {
+                    const snapshot = makeSnapshot({
+                        mesId, swipeId, text, parentKey, parentSnap, delta: { ops: applied }, state, violations: blocking,
+                    });
+                    storeRef.snapshots[key] = snapshot;
+                    mirrorSnapshot(message, swipeId, snapshot);
+                    persist();
+                    refreshInjection();
+                    updateStatusLine('the last reply mentioned a locked-out topic — that part was left out, the rest was recorded');
+                    return 'ok';
+                }
+            }
             // Character message contradicting a locked detail or
             // tracked state: the snapshot does NOT commit — the
             // pre-message state stays current, and the violation
@@ -1146,6 +1185,14 @@ function validateChainAndRepair() {
         // The prunes above may have removed snapshots; their
         // mirrors must not outlive them (gap fix G3).
         purgeStaleMirrors();
+        // v1.13.84: revalidate stale owner edits (same reason as
+        // in backfillMissingSnapshots — the mismatch scan skips
+        // them by design, so this is the only live path that
+        // requeues them).
+        for (let i = 0; i < messages.length; i++) {
+            const s = st.snapshots[snapshotKey(i, messages[i].swipe_id ?? 0)];
+            if (s?.editedByUser && s.stale) enqueue(i);
+        }
         refreshInjection();
         return;
     }
@@ -1176,7 +1223,14 @@ function backfillMissingSnapshots() {
     const st = store();
     let queued = 0;
     for (let i = 0; i < messages.length; i++) {
-        if (!st.snapshots[snapshotKey(i, messages[i].swipe_id ?? 0)]) { enqueue(i); queued++; }
+        const snap = st.snapshots[snapshotKey(i, messages[i].swipe_id ?? 0)];
+        if (!snap) { enqueue(i); queued++; }
+        // v1.13.84: a stale owner-edited snapshot is never a chain
+        // mismatch (firstMismatchIndex skips it by design), so
+        // nothing ever requeued it — it stayed stale forever.
+        // Revalidate it: the sticky branch refreshes its hash and
+        // clears the flag without re-extracting.
+        else if (snap.editedByUser && snap.stale) { enqueue(i); queued++; }
     }
     if (queued) console.log(LOG, `backfilling ${queued} message(s) with no snapshot`);
 }
@@ -1441,7 +1495,15 @@ async function openNotesEditor() {
         } else if (snap?.failed) {
             status.textContent = 'Extraction failed for this message, so the ledger below is the empty fallback — not a saved state. "Rebuild from this message" retries it.';
         } else if (select.value === baseKey) {
-            status.textContent = 'This snapshot is used for the next reply.';
+            // v1.13.84: the base snapshot is not always the tail —
+            // when the newest snapshots are failed or still
+            // catching up, an older one governs the next reply.
+            // Say so instead of letting the older snapshot read
+            // as the latest.
+            const tailKey = messages.length ? snapshotKey(messages.length - 1, messages[messages.length - 1].swipe_id ?? 0) : null;
+            status.textContent = baseKey !== tailKey
+                ? 'This snapshot is used for the next reply. Newer messages exist, but their notes are not ready yet — the tracker is catching up or their extraction failed.'
+                : 'This snapshot is used for the next reply.';
         } else {
             status.textContent = '';
         }
@@ -1534,8 +1596,21 @@ async function openNotesEditor() {
         for (let i = snap.mesId; i < chat().length; i++) enqueue(i, { sequential: true });
         toastr.success(`Rebuilding from message ${snap.mesId}.`);
     });
-    row.append(saveBtn, rebuildBtn);
+    // Help icons use the same circle-info + title pattern as the
+    // settings drawer (helpIconHtml) — the icon is the tooltip.
+    // A one-line hint under the row states the sticky rule in
+    // plain words, since the button label alone never explained it.
+    const editorHelpIcon = (key) => {
+        const span = document.createElement('span');
+        span.innerHTML = helpIconHtml(key);
+        return span;
+    };
+    row.append(saveBtn, editorHelpIcon('stickyEdit'), rebuildBtn, editorHelpIcon('rebuildFrom'));
     wrap.appendChild(row);
+    const hint = document.createElement('div');
+    hint.classList.add('cs_hint');
+    hint.textContent = 'Sticky means your edited version is kept: later auto-updates build on it and never overwrite it.';
+    wrap.appendChild(hint);
     // No `large`: that forces a 90%-of-screen popup and strands the
     // content at the top of a mostly empty shell. Wide only — the
     // popup sizes to the editor, and the textarea flexes to fill any

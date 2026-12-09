@@ -10,7 +10,7 @@ import {
     replayDelta, reconstructState, descendantKeys, migrateSnapshotIndex,
     planExtractionBatches, renderColdTier, clipText, isCheckpointDepth,
     normalizeState, NOTE_MAX_COUNT, NOTE_MAX_CHARS,
-    SNAPSHOT_VERSION,
+    SNAPSHOT_VERSION, looksLikeMovementPhrase, deterministicLockedViolations,
 } from './story-core.js';
 
 let passed = 0;
@@ -1112,6 +1112,76 @@ ok('v1.10.0: resolved threads render capped — open threads survive the hot bud
     const { hot } = renderState(state, { hotCap: 2000, coldCap: 1200 });
     assert.equal((hot.match(/Completed:/g) || []).length, 3);
     assert.ok(hot.includes('Open thread: the one still-open question'));
+});
+
+ok('v1.13.84: move targets that are movement phrases are rejected, real places still apply', () => {
+    const msg = 'Tom moved from shadows toward Mara, and Leo moved from shadows toward Mara. Mara slipped into the library, inside the garden room.';
+    const { state, rejected } = applyDelta(emptyState(), [
+        { op: 'set_scene', location: 'moved from shadows toward Mara', evidence: 'Tom moved from shadows toward Mara' },
+        { op: 'set_scene', location: 'inside the garden room', evidence: 'inside the garden room' },
+        { op: 'move', entity: 'Tom', to: 'moved from shadows toward Mara', evidence: 'Tom moved from shadows toward Mara' },
+        { op: 'move', entity: 'Leo', to: 'moved from shadows toward Mara', evidence: 'Leo moved from shadows toward Mara' },
+        { op: 'move', entity: 'Mara', to: 'the library', evidence: 'Mara slipped into the library' },
+    ], msg, 13);
+    assert.equal(rejected.length, 3, `expected 3 rejections, got ${JSON.stringify(rejected)}`);
+    assert.ok(rejected.every(r => /movement description/.test(r.error)), 'rejection reason must name the movement-phrase rule');
+    assert.equal(state.scene.location, 'inside the garden room');
+    assert.equal(state.characters.Mara.location, 'the library');
+    assert.equal(state.characters.Tom, undefined, 'a rejected move must not create the character');
+    assert.equal(looksLikeMovementPhrase('moved from shadows toward Mara'), true);
+    assert.equal(looksLikeMovementPhrase('from the shadows'), true);
+    assert.equal(looksLikeMovementPhrase('walked toward the door'), true);
+    assert.equal(looksLikeMovementPhrase('inside the garden room'), false);
+    assert.equal(looksLikeMovementPhrase('behind Mara'), false);
+    assert.equal(looksLikeMovementPhrase('the library'), false);
+    assert.equal(looksLikeMovementPhrase('stage'), false);
+});
+
+ok('v1.13.84: renderSceneLine says wearing nothing for an explicitly bare outfit', () => {
+    const { state } = applyDelta(emptyState(), [
+        { op: 'set_scene', location: 'the harbour', present: ['Mara'], evidence: 'arrived at the harbour' },
+        { op: 'set_outfit', entity: 'Mara', outfit: 'completely bare', evidence: 'stood there completely bare' },
+    ], 'Mara stood there completely bare after arriving at the harbour.', 0);
+    assert.deepEqual(state.characters.Mara.outfit, [], 'bare outfit must store as an empty list');
+    assert.ok(renderSceneLine(state).includes('Mara is wearing nothing'), `scene line hid the bare state: ${renderSceneLine(state)}`);
+    // An unknown outfit (no evidence either way) stays silent — only an explicit empty list speaks.
+    const clothed = applyDelta(emptyState(), [
+        { op: 'set_scene', location: 'the harbour', present: ['Mara'], evidence: 'arrived at the harbour' },
+    ], 'Mara arrived at the harbour.', 0).state;
+    assert.ok(!renderSceneLine(clothed).includes('wearing nothing'));
+});
+
+ok('v1.13.84: hot tier carries outfits when the scene line is off, no duplication when on', () => {
+    const { state } = applyDelta(emptyState(), [
+        { op: 'set_scene', location: 'the harbour', present: ['Mara'], evidence: 'arrived at the harbour' },
+        { op: 'set_outfit', entity: 'Mara', outfit: 'a crimson velvet dress', evidence: 'wearing a crimson velvet dress' },
+    ], outfitMsg, 0);
+    const off = renderState(state);
+    assert.ok(off.hot.includes('wearing a crimson velvet dress'), 'hot tier without a scene line must still tell the model what Mara wears');
+    assert.ok(!off.hot.includes('Right now'), 'scene line must stay opt-in at the core level');
+    const on = renderState(state, { sceneLine: true });
+    assert.ok(on.hot.includes('Mara is wearing a crimson velvet dress'));
+    assert.ok(!on.hot.includes('; wearing a crimson velvet dress'), 'outfit duplicated between scene line and character line');
+});
+
+ok('v1.13.84: help texts explain sticky edits and rebuilds, same icon pattern', () => {
+    for (const key of ['stickyEdit', 'rebuildFrom']) {
+        assert.equal(typeof HELP_TEXTS[key], 'string', `missing help text: ${key}`);
+        assert.ok(HELP_TEXTS[key].length >= 40, `help text too thin: ${key}`);
+        assert.ok(HELP_TEXTS[key].length <= 420, `help text too long for a tooltip: ${key}`);
+    }
+    assert.match(HELP_TEXTS.stickyEdit, /never overwrite/);
+    assert.match(HELP_TEXTS.rebuildFrom, /re-reads those messages/);
+    assert.match(helpIconHtml('stickyEdit'), /^<div class="fa-solid fa-circle-info opacity50p cs_help" title="[^"]*"><\/div>$/);
+});
+
+ok('v1.13.84: deterministic locked check still flags a bare forbidden-topic mention', () => {
+    const violations = deterministicLockedViolations(
+        'They should be doing soundcheck, she thought, and checking the acoustics of the hall before the doors open.',
+        [{ text: 'No more soundcheck or acoustics' }],
+    );
+    assert.ok(violations.length >= 1, 'expected the soundcheck mention to flag');
+    assert.equal(violations[0].kind, 'locked');
 });
 
 console.log(`\n${passed} tests passed`);

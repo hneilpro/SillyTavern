@@ -1,5 +1,21 @@
 # Consistent Story — design notes
 
+Cycle-179 fixes (v1.13.84, 2026-12-09): rebased onto Woka's
+cycle-178 (v1.13.83) — same version number was claimed by both
+her loop and this fix in the same minute, so this batch moves
+to v1.13.84. Locked-topic blocks commit the clean ops instead
+of discarding the whole message (msg 14 froze on a soundcheck
+mention); move/scene targets that are movement phrases
+("moved from shadows toward Mara") are rejected; bare outfits
+render as "wearing nothing" in the scene line and the hot tier
+when the scene line is off; stale owner-edited snapshots
+revalidate instead of staying stale forever; Edit notes
+explains Save edit (sticky) and Rebuild with help icons and a
+hint line, and says when the base snapshot is not the tail.
+(A 451KB critic phrase set looked dead and was cut, then
+restored the same day: definition and use share one line, and
+the suites caught it — 95 failures.)
+
 Cycle-178 critic fixes (v1.13.83, 2026-12-09): lock-door/
 embargo verb locks, topic-goner predicates, no-asking-after
 mention bans; shutter/animal junk suppression; wonder/

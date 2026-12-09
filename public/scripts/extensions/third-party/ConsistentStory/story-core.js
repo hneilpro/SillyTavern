@@ -386,6 +386,24 @@ function missingField(op) {
 // verbatim quote, modulo whitespace normalisation) and the current
 // state (no ops on tombstoned/resolved items except re-activation
 // via give_item). Returns an error string or null.
+// A `move` target (or scene location) must be a PLACE, not a
+// movement description (v1.13.84): the extractor sometimes copies
+// the message's motion phrasing ("moved from shadows toward Mara")
+// into `to`, and the panel then renders it as a location. The
+// check is deliberately narrow — a leading movement verb, an
+// origin ("from ..."), or a direction ("toward ...") — so real
+// places ("inside the garden room", "behind Mara") pass.
+const MOVEMENT_OPENERS = new Set(['moved', 'went', 'came', 'stepped', 'walked', 'ran', 'headed', 'turned', 'emerged', 'advanced', 'retreated', 'slipped', 'crept', 'rushed', 'dashed', 'strolled', 'wandered', 'approached', 'followed', 'shifted', 'slid', 'drifted', 'hurried', 'marched', 'strode', 'tiptoed', 'stumbled', 'lunged', 'darted', 'raced', 'ambled', 'shuffled', 'limped', 'hobbled', 'crawled', 'climbed', 'descended', 'crossed', 'entered', 'exited', 'arrived', 'returned', 'stood', 'sat', 'lay', 'knelt', 'crouched', 'rose', 'sank', 'fell']);
+export function looksLikeMovementPhrase(text) {
+    const t = String(text ?? '').trim().toLowerCase();
+    if (!t) return false;
+    const first = t.split(/\s+/, 1)[0].replace(/[^a-z]/g, '');
+    if (MOVEMENT_OPENERS.has(first)) return true;
+    if (t.startsWith('from ')) return true;
+    if (t.includes(' toward ') || t.includes(' towards ')) return true;
+    return false;
+}
+
 export function validateOp(op, state, messageText) {
     if (!op || typeof op !== 'object') return 'op is not an object';
     if (!KNOWN_OPS.has(op.op)) return `unknown op: ${op.op}`;
@@ -393,6 +411,8 @@ export function validateOp(op, state, messageText) {
     if (!normalizeForEvidence(messageText).includes(normalizeForEvidence(op.evidence))) return 'evidence is not a verbatim quote from the message';
     const missing = missingField(op);
     if (missing) return missing;
+    if (op.op === 'move' && looksLikeMovementPhrase(op.to)) return 'move target is a movement description, not a place';
+    if (op.op === 'set_scene' && typeof op.location === 'string' && looksLikeMovementPhrase(op.location)) return 'scene location is a movement description, not a place';
     if (op.op === 'add_note') {
         // Notes stay SMALL by validation, not by clipping after the
         // fact: an over-long or duplicate note is rejected whole,
@@ -839,6 +859,15 @@ export function renderSceneLine(state) {
     const worn = [];
     for (const n of names) {
         const c = chars[n];
+        // v1.13.84: an explicitly empty outfit list means the
+        // character is wearing NOTHING — say so, or the model reads
+        // the silence as "still dressed". An unknown outfit (a plain
+        // empty string) stays silent: no evidence either way.
+        if (Array.isArray(c.outfit) && c.outfit.length === 0) {
+            const elsewhere = c.location && s.location && c.location !== s.location;
+            worn.push(`${n} is wearing nothing${elsewhere ? ` (${locationPhrase(c.location)})` : ''}`);
+            continue;
+        }
         const wornText = outfitText(c.outfit);
         if (!wornText) continue;
         const elsewhere = c.location && s.location && c.location !== s.location;
@@ -937,6 +966,18 @@ export function renderState(state, { hotCap = 2000, coldCap = 1200, sceneLine = 
         const bits = [];
         if (c.location) bits.push(locationPhrase(c.location));
         if (c.condition) bits.push(c.condition);
+        // v1.13.84: outfits reach the prompt through the scene line
+        // only — with scene injection off the model never saw what
+        // anyone wears. Carry the outfit on the character's own hot
+        // line when there is no scene line (when there is one, the
+        // line already says it; no duplication).
+        if (!sceneLine) {
+            if (Array.isArray(c.outfit) && c.outfit.length === 0) bits.push('wearing nothing');
+            else if (c.outfit) {
+                const wornText = outfitText(c.outfit);
+                if (wornText) bits.push(`wearing ${wornText}`);
+            }
+        }
         if (c.holding?.length) {
             const names = c.holding.map(id => state.items?.[id]?.name || id);
             bits.push(`holding: ${names.join(', ')}`);
@@ -4232,6 +4273,8 @@ export const HELP_TEXTS = {
     lockedDetails: 'Locked details are facts YOU state that the story must never contradict — they are not extracted, they are yours. They are sent with every reply after the tracked state and outrank it — and tracked state that names a topic you lock out ("No more harbour bell") is kept out of the prompt entirely. Write each one as a present fact, the way things ARE now ("The harbour café closes at nine in the evening"), not as an instruction ("do not let anyone leave early"). At most 12 details, 200 characters each; they share the Current state size budget and are served first.',
     critic: 'While the tracker reads each new message it also checks it against your locked details and the tracked state. A character message that contradicts them is not recorded — the conflict is shown in the panel and on the message, with a one-click way to regenerate that reply as a new swipe. Your OWN messages are never blocked: a contradiction there becomes a question (change or slip?) and nothing from that message is recorded until you answer.',
     auditNow: 'Runs one check over the recent messages against the locked details and the tracked state, and lists anything that contradicts them. It changes nothing by itself.',
+    stickyEdit: 'Save edit stores this snapshot exactly as shown and marks it sticky: your version becomes the ground truth for this message. Later auto-updates build on it and never overwrite it. Rebuilds keep it too (marked stale) unless you edit the message text itself.',
+    rebuildFrom: 'Deletes this snapshot and every later one, then re-reads those messages from scratch with the model. Use it when the notes are wrong or stale. Your sticky edits are kept (marked stale) and still win over the fresh notes.',
 };
 
 export function helpIconHtml(key) {

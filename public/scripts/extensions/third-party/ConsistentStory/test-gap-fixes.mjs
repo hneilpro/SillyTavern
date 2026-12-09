@@ -219,5 +219,33 @@ await test('G7: Story Handoff renders the exported ledger with Consistent Story\
     assert.match(body, /coldMaxChars/, 'gatherLedger does not read Consistent Story\'s coldMaxChars — export uses default caps');
 });
 
+// ------------------------------------------------------------------
+// G8/G9/G10 — v1.13.84 (cycle 178): the locked-topic whole-message
+// veto, the missing item-removal rule, and stale owner edits that
+// were never revalidated. Same source seam as G3/G4/G5: index.js
+// cannot be imported in node.
+// ------------------------------------------------------------------
+await test('G8: a locked-topic block commits the clean ops instead of discarding the whole message', () => {
+    const body = bodyBetween('async function extractForMessage', 'async function extractBatch');
+    assert.match(body, /blocking\.every\(\s*v => v\.kind === 'locked'\s*\)/, 'locked-only blocks do not take a partial-commit path — the whole message is still discarded on any mention');
+    assert.match(body, /filterLockedOps\(filterSceneOps\(result\.ops\)/, 'partial commit does not run the normal op filters before applying');
+    assert.match(body, /the last reply mentioned a locked-out topic/, 'partial commit does not report what it kept vs dropped');
+});
+
+await test('G9: the extraction prompt tells the model to record item removal as an item op, not a condition', () => {
+    assert.match(indexSrc, /When an item stops being held, worn or carried/, 'EXTRACTION_RULES has no item-removal rule — removals keep landing as set_condition prose');
+    assert.match(indexSrc, /never only as a condition or a fact/, 'item-removal rule does not forbid condition-only recording');
+});
+
+await test('G10: stale owner-edited snapshots are requeued for revalidation instead of staying stale forever', () => {
+    const backfill = bodyBetween('function backfillMissingSnapshots', 'function bindEvents');
+    assert.match(backfill, /editedByUser && .*stale/, 'backfill only queues messages with no snapshot — a stale edited snapshot is never requeued');
+    const repair = bodyBetween('function validateChainAndRepair', '// ---------- events ----------');
+    assert.match(repair, /editedByUser && .*stale/, 'chain repair never requeues stale edited snapshots');
+    const extract = bodyBetween('async function extractForMessage', 'async function extractBatch');
+    const hashBranch = extract.slice(0, extract.indexOf('sticky: never overwrite'));
+    assert.match(hashBranch, /existing\.stale = false/, 'a hash-matching edited snapshot keeps its stale flag — nothing clears it');
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
