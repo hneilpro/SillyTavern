@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-26 critic fixes (v1.12.31, 2026-12-08): discussed/
+undiscussed/unmentioned/not-brought-up governance; not-talking,
+will-not-discuss, done-discussing, avoid-subject, reference
+lock forms; whole/thing/arguments-about stripping.
+
 Cycle-25 critic fixes (v1.12.30, 2026-12-08): recipient tails,
 mentioned-again/move-on/revisit/finished-discussing forms;
 post-term negation tightened to non-appearance predicates;

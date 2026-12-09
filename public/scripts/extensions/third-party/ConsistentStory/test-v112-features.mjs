@@ -918,5 +918,18 @@ ok('L32: recipient tails, mentioned-again forms, post-term tightening', () => {
     assert.equal(validateViolations([], { messageText: 'She was done with the lighthouse keeper.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L33: discussed governance, reference/avoid-subject locks', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Avoid the subject of money'), ['money']);
+    assert.deepEqual(t('Do not reference the diary'), ['diary']);
+    assert.deepEqual(t('We will not discuss the move'), ['move']);
+    const locks = [{ id: 'x', text: 'No more wedding plans' }];
+    for (const msg of ['Nobody discussed the wedding plans.', 'The wedding plans were never discussed.', 'The wedding plans went undiscussed.']) {
+        assert.equal(validateViolations([], { messageText: msg, lockedDetails: locks, state: null }).length, 0, msg);
+    }
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
