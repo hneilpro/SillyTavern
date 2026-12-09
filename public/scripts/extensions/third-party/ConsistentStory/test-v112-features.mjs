@@ -2423,5 +2423,15 @@ ok('L175: modal-exclude locks, conversation-cooled governance', () => {
     assert.equal(validateViolations([], { messageText: 'Conversation cooled about the saffron meadow puppet jamboree.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L176: withdraw locks, turnout-dropped governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.ok(t('We should withdraw the cobalt orchard lantern fair.').includes('cobalt orchard lantern fair'));
+    const locks = [{ id: 'x', text: 'No more cobalt orchard lantern fair.' }];
+    assert.equal(validateViolations([], { messageText: 'Turnout dropped for the cobalt orchard lantern fair.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: 'Strong turnout for the cobalt orchard lantern fair.', lockedDetails: locks, state: null }).length > 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

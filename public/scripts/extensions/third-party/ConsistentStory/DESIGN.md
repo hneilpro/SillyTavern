@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-169 critic fixes (v1.13.74, 2026-12-09): withdraw/pull
+verbs, topic-is-scrapped predicates, topic-never-again locks;
+agenda/line/event junk suppression; dropped/fell/tapered/
+turnout-subject governance; strong-turnout success guard.
+
 Cycle-168 critic fixes (v1.13.73, 2026-12-09): modal/please/
 let's/bare exclude/reject/finish/remove verbs; item/joke/
 kidding/lie/doubt junk suppression; cooled/faded/thinned/
