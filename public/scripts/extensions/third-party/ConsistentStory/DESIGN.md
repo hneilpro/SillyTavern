@@ -1,5 +1,13 @@
 # Consistent Story — design notes
 
+Cycle-144 critic fixes (v1.13.49, 2026-12-09): another-topic,
+have-spoken, dumped-for-good, no-way-hosting, under-no-
+circumstances, cancelled-settled, voted-down, let-rest,
+never-again, never-doing, no-way-happening, quit-with,
+give-rest, behind-them, turning-page, case-closed, agreed-no,
+said-no, no-words, close-book locks; happen filter; tickets/
+people/buzz/hype/flat governance. Violating 57/57.
+
 Cycle-143 critic fixes (v1.13.48, 2026-12-09): off-ending
 topic preserved (bake-off); buried-for-good, different-topic,
 have-spoken, dumped, no-way-holding, full-stop, under-no-
