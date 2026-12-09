@@ -2595,6 +2595,23 @@ function refreshScenePanel() {
             notesBody.appendChild(el);
         }
         sec.appendChild(notesBody);
+        // Disabled indicator (v1.13.96): notes are tracked but not
+        // sent with replies yet (owner decision, Dec 9 2026). An
+        // info icon + short label in the purpose line makes that
+        // obvious even while the section is collapsed.
+        const purposeEl = sec.querySelector('.cs_panel_purpose');
+        if (purposeEl) {
+            const badge = document.createElement('span');
+            badge.classList.add('cs_notes_disabled_badge');
+            badge.title = 'Story notes are tracked but not sent with replies yet — they will only be used once their quality is consistently good.';
+            const info = document.createElement('i');
+            info.classList.add('fa-solid', 'fa-circle-info');
+            badge.appendChild(info);
+            const bt = document.createElement('span');
+            bt.textContent = 'Not used in replies yet';
+            badge.appendChild(bt);
+            purposeEl.appendChild(badge);
+        }
         const lab = sec.querySelector('.cs_panel_label');
         lab.setAttribute('role', 'button');
         lab.setAttribute('tabindex', '0');

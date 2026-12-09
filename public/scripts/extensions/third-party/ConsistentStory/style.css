@@ -581,6 +581,21 @@
     color: #9575cd;
     flex-shrink: 0;
 }
+/* Disabled indicator (v1.13.96): Story Notes are tracked but not
+   sent with replies yet, so the section says so plainly -- info
+   icon + short label in the purpose line (visible even while the
+   section is collapsed), and the note list slightly muted while
+   it is display-only. */
+.cs_scene_panel .cs_notes_disabled_badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.9em;
+    font-weight: 600;
+    color: #9575cd;
+    white-space: nowrap;
+}
+.cs_scene_panel .cs_sec_notes .cs_panel_notes_body { opacity: 0.85; }
 
 .cs_scene_panel .cs_sec_locked {
     border-left-color: var(--SmartThemeQuoteColor, #d9a441);
