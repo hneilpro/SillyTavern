@@ -2090,5 +2090,12 @@ ok('L139: have-to-drop locks, sales-feeble/went-grimly governance, shattered-eve
     assert.ok(validateViolations([], { messageText: 'Attendance at the violet harbor book brunch shattered every record.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L140: has-to-call-off/topic-finished locks', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Everyone has to call off the amber creek book fair.'), ['amber creek book fair']);
+    assert.deepEqual(t('That topic is over, the amber creek book fair.'), ['amber creek book fair']);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

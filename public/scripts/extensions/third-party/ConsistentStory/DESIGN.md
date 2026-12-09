@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-133 critic fixes (v1.13.38, 2026-12-09): has-to-call-off/
+drop, wrap-this-up, done-emphatic, we-have-banned, she-took,
+planning/gonna/decided, closing/ending, finished-for-good,
+topic-finished/over/done locks. Governance 59/59, violating 28/28.
+
 Cycle-132 critic fixes (v1.13.37, 2026-12-09): have-to-drop,
 pronoun-this-for-good, cancelled-hear-me, done-clear,
 he's-banned-for-good, closing/ending-for-good, finished-
