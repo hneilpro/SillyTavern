@@ -790,5 +790,19 @@ ok('L21: ses/ves plurals, ban/forbidden forms, not-once governance', () => {
     assert.equal(validateViolations([], { messageText: 'Not once did she mention the baby.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L22: punctuation-free locks, wont/done-talking forms, hear governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Forget the treasure map'), ['treasure map']);
+    assert.deepEqual(t('No wedding scenes'), ['wedding']);
+    assert.deepEqual(t("We won't talk about the divorce anymore."), ['divorce']);
+    assert.deepEqual(t('Dragons are off limits.'), ['dragon']);
+    assert.deepEqual(t('Never speak of the fire again.'), ['fire']);
+    const locks = [{ id: 'x', text: 'No more harbour bell or foghorn' }];
+    assert.equal(validateViolations([], { messageText: 'She did not hear the harbour bell.', lockedDetails: locks, state: null }).length, 0);
+    assert.equal(validateViolations([], { messageText: 'No one talked about the foghorn.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

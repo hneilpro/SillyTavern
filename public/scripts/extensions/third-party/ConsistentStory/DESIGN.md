@@ -1,5 +1,9 @@
 # Consistent Story — design notes
 
+Cycle-15 critic fixes (v1.12.20, 2026-12-08): punctuation-free
+locks parse; won't-talk/done-talking/are-banned/please-no/cut/
+skip forms; speak/hearing stripped; hear/talked/spoke governance.
+
 Cycle-14 critic fixes (v1.12.19, 2026-12-08): ses/ves/ies plural
 handling, split bring-up, never-ever, forbidden/banned/must-not,
 under-no-circumstances, remove/sick-of lock forms, discussion

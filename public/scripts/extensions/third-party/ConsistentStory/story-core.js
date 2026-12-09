@@ -1128,10 +1128,10 @@ export function lockedForbiddenTerms(details) {
         /(?:^|[.!?…;]\s*)no\s+([^.!?…;,]+?)(?:,\s*please|\s+please)\b/gi,
         /\blet'?s not\s+(?:mention|talk about|discuss)\s+([^.!?…;]+)/gi,
         /(?:^|[.!?…;]\s*)never\s+([^.!?…;]+?)\s+again\b/gi,
-        /(?:^|[.!?…;]\s*)(?:absolutely\s+|definitely\s+)?no\s+(?:further\s+|additional\s+)?(?:mention of\s+(?:the\s+)?)?([^.!?…;,]{2,60})\s*[.!?…;]/gi,
+        /(?:^|[.!?…;]\s*)(?:absolutely\s+|definitely\s+)?no\s+(?:further\s+|additional\s+)?(?:mention of\s+(?:the\s+)?)?([^.!?…;,]{2,60})(?:\s*[.!?…;]|$)/gi,
         /(?:^|[.!?…;]\s*)no\s+(?:talking|mentioning|discussing)\s+(?:about\s+)?([^.!?…;]+)/gi,
         /\bdon'?t want\s+(?:any more\s+)?(?:references? to|to hear about|talk about)\s+(?:the\s+)?([^.!?…;]+)/gi,
-        /(?:^|[.!?…;]\s*)(?:enough with|we are done with|forget|drop)\s+(?:the\s+)?([^.!?…;]+?)(?:\s+topic)?\s*[.!?…;]/gi,
+        /(?:^|[.!?…;]\s*)(?:enough with|we are done with|forget|drop)\s+(?:the\s+)?([^.!?…;]+?)(?:\s+topic)?(?:\s*[.!?…;]|$)/gi,
         /(?:^|[.!?…;]\s*)(?:the\s+)?([^.!?…;]+?)\s+is off limits\b/gi,
         /(?:^|[.!?…;]\s*)never again with\s+(?:the\s+)?([^.!?…;]+)/gi,
         /(?:^|[.!?…;]\s*)from now on[,\s]+no\s+(?:more\s+)?([^.!?…;,]+)/gi,
@@ -1154,10 +1154,19 @@ export function lockedForbiddenTerms(details) {
         /(?:^|[.!?…;]\s*)enough\s+([^.!?…;]+?)\s+already\b/gi,
         /(?:^|[.!?…;]\s*)(?:the\s+)?([^.!?…;]+?)\s+is (?:forbidden|banned)\b/gi,
         /(?:^|[.!?…;]\s*)(?:the\s+)?([^.!?…;]+?)\s+must not be mentioned\b/gi,
-        /(?:^|[.!?…;]\s*)ban\s+(?:the\s+)?([^.!?…;]+?)(?:\s+topic)?\s*[.!?…;]/gi,
+        /(?:^|[.!?…;]\s*)ban\s+(?:the\s+)?([^.!?…;]+?)(?:\s+topic)?(?:\s*[.!?…;]|$)/gi,
         /\bunder no circumstances\s+(?:mention|talk about|discuss)\s+(?:the\s+)?([^.!?…;]+)/gi,
-        /(?:^|[.!?…;]\s*)(?:remove|i'?m sick of)\s+(?:the\s+)?([^.!?…;]+?)(?:\s+from the story)?\s*[.!?…;]/gi,
+        /(?:^|[.!?…;]\s*)(?:remove|i'?m sick of)\s+(?:the\s+)?([^.!?…;]+?)(?:\s+from the story)?(?:\s*[.!?…;]|$)/gi,
         /(?:^|[.!?…;]\s*)([^.!?…;]+?)\s+talk is over\b/gi,
+        /\blet'?s not bring up\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bwon'?t\s+(?:talk about|mention|discuss)\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /(?:^|[.!?…;]\s*)enough talk about\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bdone talking about\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /(?:^|[.!?…;]\s*)(?:the\s+)?([^.!?…;]+?)\s+are (?:off limits|banned|forbidden)\b/gi,
+        /(?:^|[.!?…;]\s*)please[,\s]+no\s+([^.!?…;,]+)/gi,
+        /(?:^|[.!?…;]\s*)(?:cut|skip)\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bdon'?t want\s+([^.!?…;]+?)\s+in this (?:story|scene|chat)\b/gi,
+        /\bnever speak of\s+(?:the\s+)?([^.!?…;]+)/gi,
     ];
     for (const detail of normalizeLockedDetails(details)) {
         for (const pattern of patterns) {
@@ -1173,7 +1182,7 @@ export function lockedForbiddenTerms(details) {
             if (/^\s*(?:will|would|shall|can|could)\s+(?:she|he|they|we|i|you|it)\b/i.test(m[1])) continue;
             let capture = m[1].replace(/[.!?…;]+$/, '')
                 .replace(/\([^)]*\)/g, '')
-                .replace(/^\s*(?:references? to|discussion of|conversations? about|talk of|mention of|subject of)\s+(?:the\s+)?/i, '')
+                .replace(/^\s*(?:hearing about|references? to|discussion of|conversations? about|talk of|mention of|subject of)\s+(?:the\s+)?/i, '')
                 .replace(/\s+(?:in|on) this (?:story|scene|trip|chat)\s*$/i, '')
                 .replace(/\s+discussion\s*$/i, '').replace(/\s+(?:for now|whatsoever|at all|going forward|from now on|here|etc\.?|scenes?|references?)\s*$/i, '')
                 .replace(/\s+(?:for the rest of (?:the|this) \w+|in this chapter|in any form|of any kind)\s*$/i, '')
@@ -1288,7 +1297,7 @@ export function deterministicLockedViolations(messageText, lockedDetails) {
                 if (!termWords.every((tw, k) => words[wi + k] === tw
                     || (k === termWords.length - 1 && (words[wi + k] === `${tw}s` || words[wi + k] === `${tw}es`)))) continue;
                 wordFormFound = true;
-                const FILLER = new Set(['the', 'a', 'an', 'any', 'another', 'again', 'further', 'more', 'longer', 'sign', 'sound', 'sight', 'of', 'mention', 'mentioned', 'talk', 'about', 'or', 'nor', 't', 'single', 'one', 'see', 'find', 'could', 'can', 'did', 'saw', 'heard', 'noticed', 'found', 'seen', 'one', 'had', 'mentioning', 'said', 'body', 'thing', 'once', 'she', 'he', 'they', 'we', 'i', 'you', ...terms.flatMap(x => x.term.split(' ').flatMap(w => [w, `${w}s`, `${w}es`]))]);
+                const FILLER = new Set(['the', 'a', 'an', 'any', 'another', 'again', 'further', 'more', 'longer', 'sign', 'sound', 'sight', 'of', 'mention', 'mentioned', 'talk', 'about', 'or', 'nor', 't', 'single', 'one', 'see', 'find', 'could', 'can', 'did', 'saw', 'heard', 'noticed', 'found', 'seen', 'one', 'had', 'mentioning', 'said', 'hear', 'talked', 'spoke', 'refused', 'to', 'body', 'thing', 'once', 'she', 'he', 'they', 'we', 'i', 'you', ...terms.flatMap(x => x.term.split(' ').flatMap(w => [w, `${w}s`, `${w}es`]))]);
                 let governed = false;
                 for (let bi = wi - 1; bi >= Math.max(0, wi - 8); bi--) {
                     if (['no', 'not', 'never', 'without', 'didnt', 'dont', 'wont', 'wasnt', 'isnt', 'couldnt', 'arent', 'neither', 'wasn', 'isn', 'couldn', 'didn', 'don', 'won', 'aren', 'weren', 'hadn', 'hasn', 'nobody', 'nothing'].includes(words[bi])) {
