@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-160 critic fixes (v1.13.65, 2026-12-09): change/switch-
+the-topic, thread-finished, close-matter, you've-decided,
+drop-conversation, contraction-colon, enough-of-that locks;
+thread/chat junk suppression; streamed/logged-on/viral/queues/
+everyone-did/smash-hit reversal. Governance 103/103.
+
 Cycle-159 critic fixes (v1.13.64, 2026-12-09): change-topic-
 colon, chat/thread-done, close-discussion, you-decided, drop-
 discussion, contraction-colon, done-here, enough-of-that locks;
