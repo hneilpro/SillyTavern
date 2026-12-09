@@ -2185,5 +2185,14 @@ ok('L149: buried-for-good locks, tickets-didnt-move governance', () => {
     assert.equal(validateViolations([], { messageText: "Tickets didn't move for the maplewood lantern craft fair.", lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L150: buried-for-good locks, bake-off term, tickets-shift governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('No more willow creek bake off.'), ['willow creek bake off']);
+    const locks = [{ id: 'x', text: 'No more willow creek bake off.' }];
+    assert.equal(validateViolations([], { messageText: 'The willow creek bake off was cancelled.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

@@ -1,5 +1,12 @@
 # Consistent Story — design notes
 
+Cycle-143 critic fixes (v1.13.48, 2026-12-09): off-ending
+topic preserved (bake-off); buried-for-good, different-topic,
+have-spoken, dumped, no-way-holding, full-stop, under-no-
+circumstances, done-settled, voted-down, decision-made,
+let-rest, never-again, enough-no locks; tickets/people/buzz
+governance. Violating 50/50.
+
 Cycle-142 critic fixes (v1.13.47, 2026-12-09): buried-for-good,
 new-topic, he-spoken, they-dumped, no-way-having, never-having,
 full-stop, under-no-circumstances locks; tickets/interest/
