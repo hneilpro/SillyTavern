@@ -1349,10 +1349,10 @@ export function deterministicLockedViolations(messageText, lockedDetails) {
                 if (!termWords.every((tw, k) => words[wi + k] === tw
                     || (k === termWords.length - 1 && (words[wi + k] === `${tw}s` || words[wi + k] === `${tw}es`)))) continue;
                 wordFormFound = true;
-                const FILLER = new Set(['the', 'a', 'an', 'any', 'another', 'again', 'further', 'more', 'longer', 'sign', 'sound', 'sight', 'of', 'mention', 'mentioned', 'talk', 'about', 'or', 'nor', 'and', 't', 'single', 'one', 'see', 'find', 'could', 'can', 'did', 'saw', 'heard', 'noticed', 'found', 'seen', 'one', 'had', 'mentioning', 'talking', 'discussing', 'discuss', 'said', 'want', 'wanted', 'off', 'table', 'out', 'question', 'ruled', 'hear', 'talked', 'spoke', 'refused', 'to', 'avoided', 'word', 'made', 'kept', 'brought', 'up', 'bring', 'sing', 'do', 'gave', 'turned', 'down', 'stayed', 'off', 'quiet', 'silent', 'say', 'was', 'stayed', 'out', 'both', 'cancelled', 'canceled', 'body', 'thing', 'once', 'she', 'he', 'they', 'we', 'i', 'you', ...terms.flatMap(x => x.term.split(' ').flatMap(w => [w, `${w}s`, `${w}es`]))]);
+                const FILLER = new Set(['the', 'a', 'an', 'any', 'another', 'again', 'further', 'more', 'longer', 'sign', 'sound', 'sight', 'of', 'mention', 'mentioned', 'talk', 'about', 'or', 'nor', 'and', 't', 'single', 'one', 'see', 'find', 'could', 'can', 'did', 'saw', 'heard', 'noticed', 'found', 'seen', 'one', 'had', 'mentioning', 'talking', 'would', 'again', 'discussing', 'discuss', 'said', 'want', 'wanted', 'off', 'table', 'out', 'question', 'ruled', 'hear', 'talked', 'spoke', 'refused', 'to', 'avoided', 'word', 'made', 'kept', 'brought', 'up', 'bring', 'sing', 'do', 'gave', 'turned', 'down', 'stayed', 'off', 'quiet', 'silent', 'say', 'was', 'stayed', 'out', 'both', 'cancelled', 'canceled', 'body', 'thing', 'once', 'she', 'he', 'they', 'we', 'i', 'you', ...terms.flatMap(x => x.term.split(' ').flatMap(w => [w, `${w}s`, `${w}es`]))]);
                 let governed = false;
                 for (let bi = wi - 1; bi >= Math.max(0, wi - 8); bi--) {
-                    if (['no', 'not', 'never', 'without', 'didnt', 'dont', 'wont', 'wasnt', 'isnt', 'couldnt', 'arent', 'neither', 'wasn', 'isn', 'couldn', 'didn', 'don', 'won', 'aren', 'weren', 'hadn', 'hasn', 'nobody', 'nothing', 'avoided', 'refused', 'kept', 'stopped', 'quit', 'skipped', 'declined', 'cancelled', 'dropped', 'banned'].includes(words[bi])) {
+                    if (['no', 'not', 'never', 'without', 'didnt', 'dont', 'wont', 'wasnt', 'isnt', 'couldnt', 'arent', 'werent', 'didnt', 'dont', 'wont', 'free', 'rid', 'neither', 'wasn', 'isn', 'couldn', 'didn', 'don', 'won', 'aren', 'weren', 'hadn', 'hasn', 'nobody', 'nothing', 'avoided', 'refused', 'kept', 'stopped', 'quit', 'skipped', 'declined', 'cancelled', 'dropped', 'banned'].includes(words[bi])) {
                         // Sentence-initial "No, ..." is an answer,
                         // not a governing negation.
                         if (bi === 0 && /^\s*no\s*,/i.test(sentence)) break;
@@ -1369,7 +1369,9 @@ export function deterministicLockedViolations(messageText, lockedDetails) {
                     else if (['did', 'does', 'was', 'were', 'is', 'are', 'has', 'have'].includes(after[0])
                         && (after[1] === 'not' || after[1] === 'never') && !['just', 'only', 'cancelled', 'canceled', 'banned', 'over', 'finished', 'ended', 'end'].includes(after[2])) governed = true;
                     else if (['didn', 'doesn', 'wasn', 'isn', 'weren', 'aren', 'hadn', 'hasn', 'won'].includes(after[0])) governed = true;
-                    else if (after[0] === 'never' && ['rang', 'sounded', 'happened', 'came', 'appeared', 'returned', 'occurred'].includes(after[1])) governed = true;
+                    else if (after[0] === 'never' && ['rang', 'sounded', 'happened', 'came', 'appeared', 'returned', 'occurred', 'return', 'darken'].includes(after[1])) governed = true;
+                    else if (after[0] === 'would' && after[1] === 'never') governed = true;
+                    else if (['were', 'was', 'are', 'is'].includes(after[0]) && after[1] === 'gone') governed = true;
                 }
                 if (!governed) { ungoverned = true; break; }
             }

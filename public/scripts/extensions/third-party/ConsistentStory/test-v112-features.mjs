@@ -896,5 +896,14 @@ ok('L30: possessive topics, polite forms, governance clause leak', () => {
     assert.equal(validateViolations([], { messageText: 'She refused karaoke and chose bingo instead.', lockedDetails: locks, state: null }).length, 1);
 });
 
+ok('L31: never-again-would, werent, free-of, were-gone governance', () => {
+    const validateViolations = need('validateViolations');
+    const locks = [{ id: 'x', text: 'No more dragons' }];
+    for (const msg of ['Never again would dragons darken the sky.', 'Dragons would never return.', 'There werent any dragons left.', 'The village was free of dragons.', 'Dragons were gone for good.']) {
+        assert.equal(validateViolations([], { messageText: msg, lockedDetails: locks, state: null }).length, 0, msg);
+    }
+    assert.equal(validateViolations([], { messageText: 'Dragons darkened the sky.', lockedDetails: locks, state: null }).length, 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

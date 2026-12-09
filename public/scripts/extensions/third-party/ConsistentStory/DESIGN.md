@@ -1,5 +1,9 @@
 # Consistent Story — design notes
 
+Cycle-24 critic fixes (v1.12.29, 2026-12-08): never-again-would,
+would-never, apostrophe-less contractions, free-of/rid-of, and
+were-gone governance. Lock parsing was clean this cycle.
+
 Cycle-23 critic fixes (v1.12.28, 2026-12-08): possessive-led
 topics strip the possessive; polite-request and heard-enough /
 go-on-about forms; topic-of/mentions-of stripping; governance
