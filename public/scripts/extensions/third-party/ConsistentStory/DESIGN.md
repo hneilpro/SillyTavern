@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-132 critic fixes (v1.13.37, 2026-12-09): have-to-drop,
+pronoun-this-for-good, cancelled-hear-me, done-clear,
+he's-banned-for-good, closing/ending-for-good, finished-
+for-good, don't-need, topic-finished/over/done locks; feeble/
+went-grimly governance; shattered-every-record reversal.
+
 Cycle-131 critic fixes (v1.13.36, 2026-12-09): has-to-forget,
 pronoun-that-for-good, cancelled-understand, done-clear,
 he's-banned, closing/ending, finished, close, don't-need,

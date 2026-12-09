@@ -2079,5 +2079,16 @@ ok('L138: has-to-forget/close locks, attendance-weak governance, largest-crowd r
     assert.ok(validateViolations([], { messageText: 'The saffron willow puppet brunch had the largest crowd ever.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L139: have-to-drop locks, sales-feeble/went-grimly governance, shattered-every-record reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('All of us have to drop the violet harbor book brunch.'), ['violet harbor book brunch']);
+    const locks = [{ id: 'x', text: 'No more violet harbor book brunch.' }];
+    assert.equal(validateViolations([], { messageText: 'Sales were feeble for the violet harbor book brunch.', lockedDetails: locks, state: null }).length, 0);
+    assert.equal(validateViolations([], { messageText: 'The violet harbor book brunch went grimly.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: 'Attendance at the violet harbor book brunch shattered every record.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
