@@ -1134,6 +1134,10 @@ export function lockedForbiddenTerms(details) {
         /(?:^|[.!?…;]\s*)(?:enough with|we are done with|forget|drop)\s+(?:the\s+)?([^.!?…;]+?)(?:\s+topic)?\s*[.!?…;]/gi,
         /(?:^|[.!?…;]\s*)(?:the\s+)?([^.!?…;]+?)\s+is off limits\b/gi,
         /(?:^|[.!?…;]\s*)never again with\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /(?:^|[.!?…;]\s*)from now on[,\s]+no\s+(?:more\s+)?([^.!?…;,]+)/gi,
+        /(?:^|[.!?…;]\s*)(?:we'?re done with|enough of|let'?s drop)\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bavoid\s+(?:mentioning|talking about|discussing)\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bdo not include\s+(?:the\s+)?([^.!?…;]+)/gi,
     ];
     for (const detail of normalizeLockedDetails(details)) {
         for (const pattern of patterns) {
@@ -1145,11 +1149,12 @@ export function lockedForbiddenTerms(details) {
             // explicit or/and list is present; otherwise it starts
             // a trailing clause ("No more X, pack up and leave")
             // whose fragments must not mint junk terms.
+            if (/^\s*(?:more\s+)?than\b/i.test(m[1])) continue;
             let capture = m[1].replace(/[.!?…;]+$/, '')
                 .replace(/\([^)]*\)/g, '')
                 .replace(/^\s*(?:references? to|discussion of|conversations? about|talk of|mention of)\s+(?:the\s+)?/i, '')
                 .replace(/\s+(?:in|on) this (?:story|scene|trip|chat)\s*$/i, '')
-                .replace(/\s+(?:for now|whatsoever|at all|going forward|here|etc\.?|scenes?|references?)\s*$/i, '')
+                .replace(/\s+(?:for now|whatsoever|at all|going forward|from now on|here|etc\.?|scenes?|references?)\s*$/i, '')
                 .replace(/\s+(?:for the rest of (?:the|this) \w+|in this chapter|in any form|of any kind)\s*$/i, '')
                 .split(/\s+(?:because|since|now that|as)\s+|\s*[—:]\s*|\s+-\s+/i)[0];
             // Post-comma segment is a topic list item only when
@@ -1210,7 +1215,7 @@ export function lockedForbiddenTerms(details) {
             }
         }
     }
-    return out;
+    return out.filter((x, i) => !out.some((y, j) => j !== i && x.term.endsWith(` ${y.term}`)));
 }
 
 // Does text name this forbidden term? Whole-word match on the
@@ -1260,7 +1265,7 @@ export function deterministicLockedViolations(messageText, lockedDetails) {
                 if (!termWords.every((tw, k) => words[wi + k] === tw
                     || (k === termWords.length - 1 && (words[wi + k] === `${tw}s` || words[wi + k] === `${tw}es`)))) continue;
                 wordFormFound = true;
-                const FILLER = new Set(['the', 'a', 'an', 'any', 'another', 'again', 'further', 'more', 'longer', 'sign', 'sound', 'sight', 'of', 'mention', 'mentioned', 'talk', 'about', 'or', 'nor', 't', 'single', 'one', 'see', 'find', 'could', 'can', 'did', ...terms.flatMap(x => x.term.split(' ').flatMap(w => [w, `${w}s`, `${w}es`]))]);
+                const FILLER = new Set(['the', 'a', 'an', 'any', 'another', 'again', 'further', 'more', 'longer', 'sign', 'sound', 'sight', 'of', 'mention', 'mentioned', 'talk', 'about', 'or', 'nor', 't', 'single', 'one', 'see', 'find', 'could', 'can', 'did', 'saw', 'heard', 'noticed', 'found', 'seen', 'one', 'had', ...terms.flatMap(x => x.term.split(' ').flatMap(w => [w, `${w}s`, `${w}es`]))]);
                 let governed = false;
                 for (let bi = wi - 1; bi >= Math.max(0, wi - 8); bi--) {
                     if (['no', 'not', 'never', 'without', 'didnt', 'dont', 'wont', 'wasnt', 'isnt', 'couldnt', 'arent', 'neither', 'wasn', 'isn', 'couldn', 'didn', 'don', 'won', 'aren', 'weren', 'hadn', 'hasn'].includes(words[bi])) {

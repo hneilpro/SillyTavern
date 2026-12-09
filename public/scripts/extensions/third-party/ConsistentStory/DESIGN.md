@@ -1,5 +1,9 @@
 # Consistent Story — design notes
 
+Cycle-12 critic fixes (v1.12.17, 2026-12-08): trailing from-now-on,
+we're-done/enough-of/let's-drop/avoid/do-not-include lock forms,
+perception-verb governance, quantity-cap guard, suffix-junk dedupe.
+
 Cycle-11 critic fixes (v1.12.16, 2026-12-08): -ing nouns
 (wedding/king/ring) survive the gerund strip; weren/hadn/hasn
 and copula no-longer govern; bare no-X, no-further, no-talking,

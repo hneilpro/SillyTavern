@@ -749,5 +749,18 @@ ok('L18: ing-nouns, weren/no-longer-copula, bare-no and done-with locks', () => 
     }
 });
 
+ok('L19: from-now-on, were-done, avoid/include, perception governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('No more submarine from now on.'), ['submarine']);
+    assert.deepEqual(t("We're done with the submarine."), ['submarine']);
+    assert.deepEqual(t('Avoid mentioning the submarine.'), ['submarine']);
+    assert.deepEqual(t('No more than five guests.'), []);
+    const locks = [{ id: 'x', text: 'No more lighthouse beacon.' }];
+    assert.equal(validateViolations([], { messageText: 'She never saw the lighthouse beacon.', lockedDetails: locks, state: null }).length, 0);
+    assert.equal(validateViolations([], { messageText: 'No one saw the lighthouse beacon.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
