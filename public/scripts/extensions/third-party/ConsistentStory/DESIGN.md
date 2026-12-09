@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-36 critic fixes (v1.12.41, 2026-12-08): leave-out-of-it,
+not-to-be-mentioned, done-hearing, talk-needs-to-stop,
+move-past, refuse-to-talk, don't-even-mention, banned-topic,
+don't-raise locks; was-shelved/scrapped, steered-clear,
+did-not-take-place governance.
+
 Cycle-35 critic fixes (v1.12.40, 2026-12-08): not-discussing,
 not-dwell, change-subject-from, stop-going-on, not-X-again,
 don't-start-on locks; forgot/forgotten governance. Core sets

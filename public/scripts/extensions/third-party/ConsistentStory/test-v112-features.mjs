@@ -1037,5 +1037,17 @@ ok('L42: not-discussing/dwell/change-subject locks, forgot governance', () => {
     assert.equal(validateViolations([], { messageText: 'They forgot about the school reunion entirely.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L43: leave-out/not-to-be-mentioned/refuse-talk locks, was-shelved governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t("Let's leave the winter market out of it."), ['winter market']);
+    assert.deepEqual(t('Winter market is not to be mentioned.'), ['winter market']);
+    assert.deepEqual(t('I refuse to talk about the winter market.'), ['winter market']);
+    const locks = [{ id: 'x', text: 'No more winter market.' }];
+    assert.equal(validateViolations([], { messageText: 'The winter market was shelved.', lockedDetails: locks, state: null }).length, 0);
+    assert.equal(validateViolations([], { messageText: 'The winter market did not take place.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
