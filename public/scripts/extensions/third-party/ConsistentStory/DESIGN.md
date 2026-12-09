@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-134 critic fixes (v1.13.39, 2026-12-09): done-ok,
+planning-on, gonna, decided, i-am-for-good, has-finished,
+want-you-cancel, aren't-doing locks; thin/pathetic/mediocre/
+light/venue governance; highest-attendance reversal.
+
 Cycle-133 critic fixes (v1.13.38, 2026-12-09): has-to-call-off/
 drop, wrap-this-up, done-emphatic, we-have-banned, she-took,
 planning/gonna/decided, closing/ending, finished-for-good,

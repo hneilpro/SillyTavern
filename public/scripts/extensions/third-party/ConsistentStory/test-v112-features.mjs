@@ -2097,5 +2097,15 @@ ok('L140: has-to-call-off/topic-finished locks', () => {
     assert.deepEqual(t('That topic is over, the amber creek book fair.'), ['amber creek book fair']);
 });
 
+ok('L141: done-ok/planning-on locks, turnout-thin governance, highest-attendance reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t("They're planning on dropping the willowbrook cider press tour."), ['willowbrook cider press tour']);
+    const locks = [{ id: 'x', text: 'No more willowbrook cider press tour.' }];
+    assert.equal(validateViolations([], { messageText: 'Turnout was thin for the willowbrook cider press tour.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: 'The willowbrook cider press tour had the highest attendance ever.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
