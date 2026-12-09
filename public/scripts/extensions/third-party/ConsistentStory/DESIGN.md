@@ -1,5 +1,9 @@
 # Consistent Story — design notes
 
+Cycle-30 critic fixes (v1.12.35, 2026-12-08): I-am-done/sick,
+bare spare-me, there-will-be-no, bare forbid locks. Governance
+and violation detection were fully clean this cycle.
+
 Cycle-29 critic fixes (v1.12.34, 2026-12-08): forbid-mention
 and cancelled-from-now-on locks; was-off-table, stayed-away,
 won't-be, discussion-avoided governance. Lock parsing 38/40

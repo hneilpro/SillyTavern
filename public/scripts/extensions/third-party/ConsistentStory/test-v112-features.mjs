@@ -969,5 +969,14 @@ ok('L36: forbid/cancelled-from-now locks, was-off/stayed-away governance', () =>
     }
 });
 
+ok('L37: I-am/spare-me/there-will-be-no/forbid locks', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('I am done with guitar lessons.'), ['guitar lesson']);
+    assert.deepEqual(t('Spare me the guitar lessons.'), ['guitar lesson']);
+    assert.deepEqual(t('There will be no guitar lessons.'), ['guitar lesson']);
+    assert.deepEqual(t('I forbid guitar lessons.'), ['guitar lesson']);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
