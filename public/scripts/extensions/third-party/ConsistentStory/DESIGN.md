@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-163 critic fixes (v1.13.68, 2026-12-09): so-then/anyway/
+bottom-line/hold-on/rule lead-ins, should-scrap, everyone-will-
+forget, topic-resolved, never-host-again locks; excitement/
+discussion governance. Violating 77/77.
+
 Cycle-162 critic fixes (v1.13.67, 2026-12-09): shut/wrap-it-
 for-good locks; interest/tickets/hype/chatter governance;
 blew-up/lines/talking-about-it/hit reversal. Locks 602/608.

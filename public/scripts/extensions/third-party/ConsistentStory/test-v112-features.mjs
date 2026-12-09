@@ -2369,5 +2369,14 @@ ok('L169: shut-it-for-good locks, interest-low governance', () => {
     assert.equal(validateViolations([], { messageText: 'Interest was low for the marigold harbor puppet picnic.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L170: so-then lead-in locks, excitement-fizzled governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('So then, no juniper lane puppet show.'), ['juniper lane puppet show']);
+    const locks = [{ id: 'x', text: 'No more juniper lane puppet show.' }];
+    assert.equal(validateViolations([], { messageText: 'Excitement fizzled for the juniper lane puppet show.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
