@@ -1,5 +1,9 @@
 # Consistent Story — design notes
 
+Cycle-75 critic fixes (v1.12.80, 2026-12-09): agreed-is-over,
+never-come-up, let-us-forget/avoid locks; us/come/up strips;
+quietly-lapsed/folded governance.
+
 Cycle-74 critic fixes (v1.12.79, 2026-12-09): is-forgotten/
 no-ever/is-exhausted locks; was-defunct/no-takers/word-order/
 silence/not-a-single governance.

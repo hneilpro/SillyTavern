@@ -1487,5 +1487,16 @@ ok('L81: is-forgotten/no-ever/is-exhausted locks, was-defunct governance', () =>
         assert.equal(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length, 0, m);
 });
 
+ok('L82: agreed-is-over/never-come-up/let-us locks, quietly-lapsed governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('We agreed the brass observatory gala is over.'), ['brass observatory gala']);
+    assert.deepEqual(t('The brass observatory gala must never come up.'), ['brass observatory gala']);
+    assert.deepEqual(t('Let us forget the brass observatory gala.'), ['brass observatory gala']);
+    const locks = [{ id: 'x', text: 'No more brass observatory gala.' }];
+    assert.equal(validateViolations([], { messageText: 'The brass observatory gala quietly lapsed.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
