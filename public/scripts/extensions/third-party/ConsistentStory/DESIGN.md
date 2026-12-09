@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-19 critic fixes (v1.12.24, 2026-12-08): for/from/between
+prepositional tails strip; cancelled/called-off/banned/skipped
+governance; never-wants/should-not-talk/closed-topic/speak-about
+lock forms.
+
 Cycle-18 critic fixes (v1.12.23, 2026-12-08): don't-want-any-more,
 let's-not-do, refrain, topic-closed, comma-so lock forms; pls
 stopword; going-to/showing-up/nights/in-scenes stripping;

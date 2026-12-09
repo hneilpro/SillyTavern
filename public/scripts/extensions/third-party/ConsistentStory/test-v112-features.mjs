@@ -841,5 +841,18 @@ ok('L25: dont-want/refrain/topic-closed forms, stopped/over governance', () => {
     assert.equal(validateViolations([], { messageText: 'He stopped talking about karaoke.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L26: prep tails, cancelled/banned governance, closed topic', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('No more night shifts for her.'), ['night shift']);
+    assert.deepEqual(t('No more emails from work.'), ['email']);
+    assert.deepEqual(t('Money is a closed topic.'), ['money']);
+    const locks = [{ id: 'x', text: 'No more karaoke.' }];
+    for (const msg of ['Karaoke was cancelled, so they watched a film.', "She didn't sing karaoke; nobody did.", 'They skipped karaoke entirely.', 'Karaoke is banned in this house.']) {
+        assert.equal(validateViolations([], { messageText: msg, lockedDetails: locks, state: null }).length, 0, msg);
+    }
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
