@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-171 critic fixes (v1.13.76, 2026-12-09): leave-behind/
+do-without verb locks, topic-toast, no-chatting-about mention
+bans; door/detail/aspect junk suppression; softened/eased
+governance; packed-house reversal.
+
 Cycle-170 critic fixes (v1.13.75, 2026-12-09): scuttle/silence/
 discontinue verb locks, matching predicates, no-questions-about;
 notion/idea/plan junk suppression; slumped/sagged governance.

@@ -2442,5 +2442,14 @@ ok('L177: scuttle locks, interest-slumped governance', () => {
     assert.equal(validateViolations([], { messageText: 'Interest slumped for the velvet comet baking contest.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L178: leave-behind locks, interest-softened governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.ok(t('We should leave behind the copper willow dance recital.').includes('copper willow dance recital'));
+    const locks = [{ id: 'x', text: 'No more copper willow dance recital.' }];
+    assert.equal(validateViolations([], { messageText: 'Interest softened for the copper willow dance recital.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
