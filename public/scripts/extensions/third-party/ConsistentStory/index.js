@@ -1,4 +1,4 @@
-// Consistent Story v1.12.2 — auto-generated continuity ledger for the
+// Consistent Story v1.12.6 — auto-generated continuity ledger for the
 // current chat: who is where, who holds what, conditions, relationships,
 // facts and open threads. See DESIGN.md for the full design and the
 // research behind it. Short version:
@@ -67,8 +67,8 @@ import {
     compactLedgerForPrompt, EXTRACT_LEDGER_TOKEN_BUDGET,
     outfitText, normalizeLockedDetails, renderLockedBlock,
     validateViolations, blockingViolations, userFlagFromViolation,
-    pendingFlagFor, resolveUserFlag, escapeHtml,
-} from './story-core.js?v=1.12.2';
+    pendingFlagFor, resolveUserFlag, escapeHtml, filterLockedOps,
+} from './story-core.js?v=1.12.6';
 
 const MODULE = 'consistent_story';
 const LOG = '[ConsistentStory]';
@@ -237,10 +237,13 @@ function committedSnapshot() {
 function refreshInjection() {
     const s = settings();
     const found = s.enabled ? committedSnapshot() : null;
-    // Locked Details (v1.12.2): owner-authored hard facts take the
-    // FIRST claim on the shared hot-tier budget (capped inside
-    // renderLockedBlock) and render ahead of the ledger — they
-    // outrank model-derived state. They inject even before the
+    // Locked Details (v1.12.2, order fixed v1.12.4): owner-authored
+    // hard facts take the FIRST claim on the shared hot-tier budget
+    // (capped inside renderLockedBlock) but render AFTER the ledger
+    // — recency wins with local models, and on 2026-12-08 a stale
+    // ledger ("before the harbour bell" + open signal-lamp thread) rendered
+    // after the locks simply out-argued them. They inject even
+    // before the
     // first snapshot exists: the owner's facts do not wait for the
     // tracker to catch up.
     const locked = s.enabled
@@ -261,9 +264,12 @@ function refreshInjection() {
     const { hot, cold } = renderState(found.state, {
         hotCap: remainingHot, coldCap: s.coldMaxChars,
         sceneLine: s.sceneEnabled && s.sceneInject,
+        lockedDetails: store().lockedDetails,
     });
-    const header = '[Story state — authoritative continuity ledger. If the reply would contradict it, follow the ledger. This is where everyone is NOW: never move characters back to earlier locations, and never replay an event the ledger marks completed.]';
-    const hotText = [lockedBlock, hot ? `${header}\n${hot}` : ''].filter(Boolean).join('\n');
+    const header = lockedBlock
+        ? '[Story state — continuity ledger, subordinate to the Locked details below. Where the ledger and a Locked detail disagree, the Locked detail is right and the ledger entry is stale: ignore it. This is where everyone is NOW: never move characters back to earlier locations, and never replay an event the ledger marks completed.]'
+        : '[Story state — authoritative continuity ledger. If the reply would contradict it, follow the ledger. This is where everyone is NOW: never move characters back to earlier locations, and never replay an event the ledger marks completed.]';
+    const hotText = [hot ? `${header}\n${hot}` : '', lockedBlock].filter(Boolean).join('\n');
     const coldText = cold ? `[Established facts]\n${cold}` : '';
     setExtensionPrompt(INJECT_HOT, hotText, s.hotPosition, s.hotDepth, s.hotScan, s.hotRole);
     setExtensionPrompt(INJECT_COLD, coldText, s.coldPosition, s.coldDepth, s.coldScan, s.coldRole);
@@ -356,6 +362,8 @@ function buildBatchExtractionPrompt(baseState, entries, { repair = false, scene 
     const lockedBlock = lockedBlockForPrompt(lockedDetails);
     if (lockedBlock) lines.push(lockedBlock);
     lines.push(`CURRENT LEDGER:\n${JSON.stringify(baseState)}`);
+    lines.push('Keep the reply compact so it fits: at most 14 ops total, evidence quotes under 12 words each, and only the changes that matter at the END of the run.');
+    lines.push('These messages are a SEQUENCE: process them in order, and where they disagree the LATER message wins. The delta must describe the state at the END of the last message — scene location/time, outfits, who is present — never the state at the start of the run. If clothing, location or scene time changed at any point in the run, emit the op for its final state.');
     lines.push(`NEW MESSAGES (in order — evidence quotes may come from any of them):\n${entries.map(e => `(${e.speaker}):\n${e.text}`).join('\n\n')}`);
     return lines.join('\n\n');
 }
@@ -484,7 +492,7 @@ async function runExtractionAttempts(promptFor) {
 // delta. A snapshot whose parent is missing restarts at depth 0,
 // which is always a checkpoint, so its state is stored and the chain
 // behind it can never dangle.
-function makeSnapshot({ mesId, swipeId, text, parentKey, parentSnap, delta, state, failed = false, passthrough = false, coalesced = false, error = null, violations = null, userHeld = false }) {
+function makeSnapshot({ mesId, swipeId, text, parentKey, parentSnap, delta, state, failed = false, passthrough = false, coalesced = false, batchTail = null, error = null, violations = null, userHeld = false }) {
     const depth = parentSnap && Number.isInteger(parentSnap.depth) ? parentSnap.depth + 1 : 0;
     const snap = {
         v: SNAPSHOT_VERSION, mesId, swipeId, hash: hashText(text), parent: parentKey,
@@ -493,6 +501,7 @@ function makeSnapshot({ mesId, swipeId, text, parentKey, parentSnap, delta, stat
     if (error) snap.error = String(error).slice(0, 300);
     if (passthrough) snap.passthrough = true;
     if (coalesced) snap.coalesced = true;
+    if (batchTail) snap.batchTail = batchTail;
     // Critic (v1.12.2): a snapshot committed as a pass-through
     // because the critic blocked it (character message) or held it
     // (user message awaiting the owner's answer) says so on its
@@ -712,7 +721,20 @@ async function extractForMessage(mesId, { force = false, epoch = chatEpoch, stor
         if (existing.editedByUser) return 'ok'; // sticky: never overwrite the owner's corrections
         if (!force && !existing.failed) return 'ok'; // a FAILED snapshot retries instead of sticking forever
     }
-    if (existing?.editedByUser) return 'ok';
+    if (existing?.editedByUser) {
+        // Sticky owner state, message text since edited: revalidate
+        // in place (refresh hash, clear stale) instead of leaving a
+        // permanently diverged snapshot that chain repair kept
+        // truncating descendants over (2026-12-08 rebuild loop).
+        if (existing.hash !== hashText(text) || existing.stale) {
+            existing.hash = hashText(text);
+            existing.stale = false;
+            mirrorSnapshot(message, swipeId, existing);
+            persist();
+            refreshInjection();
+        }
+        return 'ok';
+    }
 
     if (mesId > 0 && !parentSnapshotFor(mesId, storeRef)) {
         // Chain gap: extract the parent first (rebuild path).
@@ -850,7 +872,7 @@ async function extractForMessage(mesId, { force = false, epoch = chatEpoch, stor
         }
         persist();
     }
-    const { state, applied, rejected } = applyDelta(base, filterSceneOps(result.ops), text, mesId);
+    const { state, applied, rejected } = applyDelta(base, filterLockedOps(filterSceneOps(result.ops), storeRef.lockedDetails), text, mesId);
     if (rejected.length) console.warn(LOG, `message ${mesId}: ${rejected.length} op(s) rejected`, rejected);
     if (applied.length === 0 && rejected.length > 0) {
         // v1.10.0 audit (defect C2): a reply whose ops were ALL
@@ -977,15 +999,20 @@ async function extractBatch(mesIds, { epoch = chatEpoch, storeRef = store() } = 
         prevSnap = snap;
     };
     if (result.status === 'failed') {
-        const failedBatchTail = snapshotKey(last, entries[entries.length - 1].swipeId);
-        for (const entry of entries.slice(0, -1)) commit(entry, null, base, { coalesced: true, batchTail: failedBatchTail });
-        commit(entries[entries.length - 1], null, base, { failed: true, error: result.lastRaw ?? null });
-        persist();
-        updateStatusLine('extraction failed — keeping previous state');
-        scheduleFailedRetry(last, hashText(entries[entries.length - 1].text));
+        // v1.12.5: a failed BATCH (truncated/unparseable reply for
+        // a multi-message run) falls back to per-message
+        // extraction instead of committing a failed tail. The old
+        // path re-queued the same batch on retry, so a rebuild
+        // looped forever on the same messages and the panel never
+        // caught up. Single-message calls are smaller and parse.
+        console.warn(LOG, `batch ${first}-${last} failed (${String(result.lastRaw ?? '').slice(0, 80)}…) — falling back to per-message extraction`);
+        for (const id of mesIds) {
+            const r = await extractForMessage(id, { epoch, storeRef });
+            if (r !== 'ok') return r;
+        }
         return 'ok';
     }
-    const { state, applied, rejected } = applyDelta(base, filterSceneOps(result.ops), combinedText, last);
+    const { state, applied, rejected } = applyDelta(base, filterLockedOps(filterSceneOps(result.ops), storeRef.lockedDetails), combinedText, last);
     if (rejected.length) console.warn(LOG, `batch ${first}-${last}: ${rejected.length} op(s) rejected`, rejected);
     // Intermediates carry batchTail (defect H9): their recorded state
     // is the batch base, which is only honest while the tail snapshot
@@ -993,14 +1020,16 @@ async function extractBatch(mesIds, { epoch = chatEpoch, storeRef = store() } = 
     // a coalesced snapshot whose batchTail vanished as a divergence.
     const batchTail = snapshotKey(last, entries[entries.length - 1].swipeId);
     if (applied.length === 0 && rejected.length > 0) {
-        // Defect C2, batch path: all ops rejected = failed, not a
-        // successful empty batch.
-        const why = rejected.map(r => r.error).filter(Boolean).slice(0, 3).join('; ');
-        for (const entry of entries.slice(0, -1)) commit(entry, null, base, { coalesced: true, batchTail });
-        commit(entries[entries.length - 1], null, base, { failed: true, error: `all ${rejected.length} op(s) rejected: ${why}` });
-        persist();
-        updateStatusLine('extraction failed — keeping previous state');
-        scheduleFailedRetry(last, hashText(entries[entries.length - 1].text));
+        // Defect C2, batch path: all ops rejected is not a
+        // successful empty batch. v1.12.5: fall back per-message
+        // (evidence pools shrink to one message, which is what
+        // the validator expects) instead of a failed tail that
+        // retries the identical batch.
+        console.warn(LOG, `batch ${first}-${last}: all ${rejected.length} op(s) rejected — falling back to per-message extraction`);
+        for (const id of mesIds) {
+            const r = await extractForMessage(id, { epoch, storeRef });
+            if (r !== 'ok') return r;
+        }
         return 'ok';
     }
     for (const entry of entries.slice(0, -1)) commit(entry, null, base, { coalesced: true, batchTail });
@@ -1591,7 +1620,7 @@ async function openLockDetailPopup(mesId = null) {
     wrap.classList.add('cs_editor');
     const intro = document.createElement('p');
     intro.classList.add('cs_intro');
-    intro.textContent = 'Lock a detail: a fact the story must never contradict. State it as a present fact — the way things ARE now ("The harbour café closes at nine in the evening"), not an instruction ("do not let anyone leave early"). It is sent with every reply, ahead of the tracked state, and outranks it.';
+    intro.textContent = 'Lock a detail: a fact the story must never contradict. State it as a present fact — the way things ARE now ("The harbour café closes at nine in the evening"), not an instruction ("do not let anyone leave early"). It is sent with every reply after the tracked state and outranks it — tracked state naming a topic you lock out ("No more harbour bell") is kept out of the prompt entirely.';
     wrap.appendChild(intro);
     const area = document.createElement('textarea');
     area.classList.add('text_pole', 'wide100p');
@@ -1794,7 +1823,7 @@ async function runAudit() {
 // lockedDraft so a background note update cannot eat typing.
 function renderLockedSection(body) {
     const st = store();
-    const sec = panelSection(body, 'locked', 'Locked Details', 'Your facts — sent first with every reply, they outrank the tracker.', 'fa-lock');
+    const sec = panelSection(body, 'locked', 'Locked Details', 'Your facts — sent last with every reply, they outrank the tracker.', 'fa-lock');
     const details = normalizeLockedDetails(st.lockedDetails);
     if (!details.length) {
         const none = document.createElement('div');
@@ -1817,7 +1846,7 @@ function renderLockedSection(body) {
     }
     const hint = document.createElement('div');
     hint.classList.add('cs_panel_hint');
-    hint.textContent = 'State each as a present fact — the way things ARE now. Up to 12 details, 200 characters each; they are sent first with every reply.';
+    hint.textContent = 'State each as a present fact — the way things ARE now. Up to 12 details, 200 characters each; they are sent last with every reply and outrank the tracked state.';
     sec.appendChild(hint);
     const addRow = document.createElement('div');
     addRow.classList.add('cs_locked_addrow');

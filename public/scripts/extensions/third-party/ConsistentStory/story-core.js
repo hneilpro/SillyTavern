@@ -904,8 +904,11 @@ export function panelSceneView(state) {
 // hotCap chars with line-wise truncation in priority order (scene line
 // first); cold tier (established facts) is relevance-ordered and
 // deterministically compacted into coldCap chars (see renderColdTier).
-export function renderState(state, { hotCap = 2000, coldCap = 1200, sceneLine = false } = {}) {
+export function renderState(state, { hotCap = 2000, coldCap = 1200, sceneLine = false, lockedDetails = [] } = {}) {
     if (!state) return { hot: '', cold: '' };
+    // v1.12.3: ledger fragments naming a topic a locked detail
+    // forbids never reach the prompt (see filterStateForLocked).
+    state = filterStateForLocked(state, lockedDetails);
     const hotLines = [];
     const s = state.scene || {};
     hotLines.push(`Scene: ${s.location || 'unknown'}${s.time ? `, ${s.time}` : ''}${s.present?.length ? ` — present: ${s.present.join(', ')}` : ''}`);
@@ -977,6 +980,13 @@ export function firstMismatchIndex(snapshots, messages) {
         const swipeId = m.swipe_id ?? 0;
         const snap = snapshots[snapshotKey(i, swipeId)];
         if (!snap) continue; // not extracted yet is not a mismatch
+        // Owner-edited snapshots are sticky ground truth: a later
+        // edit to the MESSAGE text diverges the hash, but treating
+        // that as a chain mismatch truncates every descendant,
+        // rebuilds them, then truncates again on the next scan —
+        // the 2026-12-08 rebuild loop, panel frozen at the edited
+        // message forever. The editor save revalidates the hash.
+        if (snap.editedByUser) continue;
         if (snap.hash !== hashText(m.mes ?? '')) return i;
         if (i > 0) {
             // v1.10.0 audit (defect H5): a non-genesis snapshot whose
@@ -1005,7 +1015,8 @@ export function firstMismatchIndex(snapshots, messages) {
 // are NOT extracted, NOT evidence-gated and NOT snapshot-bound:
 // the owner states them, they are stored beside the snapshot
 // index in chat_metadata, and they are injected into EVERY
-// generation ahead of the ledger (they outrank model-derived
+// generation after the ledger (v1.12.3 — recency wins with
+// local models; they outrank model-derived
 // state — when the model and a locked detail disagree, the
 // locked detail is right). Caps keep the block short by design:
 // at most LOCKED_MAX_COUNT details of at most LOCKED_MAX_CHARS
@@ -1066,6 +1077,217 @@ export function renderLockedBlock(details, budget = LOCKED_INJECT_BUDGET) {
     return { text: kept.join('\n'), included: kept.length, dropped };
 }
 
+// ---------- locked supremacy (v1.12.3) ----------
+// Live failure 2026-12-08: locked details said the show was over
+// and "No more harbour bell or foghorn or anything", yet the reply
+// talked about harbour bell/foghorn/signal lamp. The locked block
+// injected FIRST and the ledger after it still said "before
+// harbour bell" with an open signal-lamp thread under a header
+// calling the ledger authoritative — the model followed the later,
+// specific ledger, and the model critic then reported no violation.
+// "Outranks" was only wording. Three deterministic belts now:
+// (1) index.js renders the locked block AFTER the ledger and
+//     subordinates the ledger header to it;
+// (2) ledger state that names a topic a locked detail forbids is
+//     filtered out of the INJECTED render (stored state untouched);
+// (3) a message naming a forbidden topic is a locked violation by
+//     construction in validateViolations — the critic model no
+//     longer gets to miss it. Extraction ops that would re-record a
+//     forbidden topic are likewise dropped/stripped before commit.
+const LOCKED_NEGATION_STOP = new Set([
+    'anything', 'everything', 'something', 'more', 'again', 'now',
+    'today', 'tonight', 'please', 'ever', 'anymore', 'any', 'the',
+    'a', 'an', 'of', 'that', 'this', 'it', 'them', 'those', 'these',
+    'talk', 'talking', 'mention', 'mentioning', 'about', 'discuss',
+    'discussing',
+]);
+
+// Topics a locked detail explicitly forbids, parsed from negation
+// phrasing only ("No more X or Y", "never mention X", "don't talk
+// about X", "no X anymore"). Present-fact locks ("The show is
+// done") yield no terms — they steer through the injection order,
+// not through filtering. Returns [{ term, detail }] with detail
+// the owner's verbatim locked text.
+export function lockedForbiddenTerms(details) {
+    const out = [];
+    const seen = new Set();
+    // Capture stops at the first sentence terminator (v1.12.5,
+    // critic M3): "The show is over. Never mention X again. Pack
+    // up." used to mint the unmatchable term "x pack up". "No
+    // more" must start its sentence (M4): "The crew has no more
+    // rope" is a present fact, not a forbidden topic.
+    const patterns = [
+        /(?:^|[.!?…]\s*)(?:please\s+|and\s+)?no more\s+([^.!?…]+)/i,
+        /\b(?:never|do not|don't|dont|stop|quit)\s+(?:mention|mentioning|talk|talking|discuss|discussing|bring up)\s+(?:about\s+)?([^.!?…]+)/i,
+        /(?:^|[.!?…]\s*)(?:please\s+|and\s+)?no\s+([^.!?…]+?)\s+(?:anymore|again)\b/i,
+    ];
+    for (const detail of normalizeLockedDetails(details)) {
+        for (const pattern of patterns) {
+            const m = pattern.exec(detail.text);
+            if (!m) continue;
+            const parts = m[1].replace(/[.!?…]+$/, '').split(/\s*(?:,|\bor\b|\band\b|\/)\s*/i);
+            for (const part of parts) {
+                const words = normalizeForMatch(part).split(' ')
+                    .filter(w => w && !LOCKED_NEGATION_STOP.has(w));
+                // A long part means a trailing clause began ("No
+                // more X, we are done for the night and leaving
+                // now") — stop, or clause words like "leaving"
+                // become forbidden terms (critic M4).
+                if (words.length > 3) break;
+                if (!words.length) continue;
+                const term = words.join(' ');
+                if (term.length < 3) continue;
+                const key = `${term}\n${detail.text}`;
+                if (seen.has(key)) continue;
+                seen.add(key);
+                out.push({ term, detail: detail.text });
+            }
+        }
+    }
+    return out;
+}
+
+// Does text name this forbidden term? Whole-word match on the
+// normalized text, plus a squashed match for longer terms so
+// "harbour bell" catches "harbourbell" and vice versa.
+function textNamesTerm(text, term) {
+    const norm = normalizeForMatch(text);
+    if (!norm || !term) return false;
+    if (` ${norm} `.includes(` ${term} `)) return true;
+    const squashedTerm = term.replace(/ /g, '');
+    if (squashedTerm.length < 6) return false;
+    // Word-boundary on the squashed form: "harbourbell" and its
+    // plural match, "harbourbellflower" does not (critic minor).
+    return norm.split(' ').some(w => w === squashedTerm || w === `${squashedTerm}s` || w === `${squashedTerm}es`);
+}
+
+// Deterministic locked violations: a message that names a topic a
+// locked detail forbids contradicts it, whatever the critic model
+// said. A negated mention ("no more harbour bell") is compliance,
+// not a violation, and is skipped. One violation per locked
+// detail, quoting the offending sentence verbatim.
+export function deterministicLockedViolations(messageText, lockedDetails) {
+    const terms = lockedForbiddenTerms(lockedDetails);
+    if (!terms.length || !String(messageText ?? '').trim()) return [];
+    const sentences = String(messageText)
+        .split(/(?<=[.!?…])\s+|\n+/)
+        .map(s => s.trim()).filter(Boolean);
+    const out = [];
+    const flagged = new Set();
+    for (const { term, detail } of terms) {
+        if (flagged.has(detail)) continue;
+        for (const sentence of sentences) {
+            if (!textNamesTerm(sentence, term)) continue;
+            const norm = normalizeForMatch(sentence);
+            const at = norm.indexOf(term.split(' ')[0]);
+            // Exempt only when the negation GOVERNS the term —
+            // immediately before it ("no more X", "not X", "never
+            // X") — not merely somewhere earlier in the sentence:
+            // "No, she said, X is next" and "We wont finish before
+            // X" are violations (critic M5).
+            const before = norm.slice(0, Math.max(0, at)).split(' ').filter(Boolean).slice(-2).join(' ');
+            if (/(?:^| )(?:no more|no longer|not|never|without|no)$/.test(before)) continue;
+            let quote = sentence;
+            if (quote.length > 300) {
+                const idx = Math.max(0, quote.toLowerCase().indexOf(term.split(' ')[0]));
+                quote = quote.slice(Math.max(0, idx - 120), Math.max(0, idx - 120) + 300).trim();
+            }
+            out.push({
+                kind: 'locked', detail: quote, conflictsWith: detail,
+                against: { type: 'locked', text: detail },
+                category: 'contradiction', deterministic: true,
+            });
+            flagged.add(detail);
+            break;
+        }
+    }
+    return out;
+}
+
+// A copy of the ledger with every fragment naming a forbidden
+// topic removed — for INJECTION ONLY. Stored snapshots are never
+// rewritten; when the owner removes the lock, the ledger renders
+// whole again. This is what stops a stale scene ("before
+// harbour bell") or open thread ("verify the signal lamp before
+// harbour bell") from out-arguing the owner's lock in the prompt.
+export function filterStateForLocked(state, lockedDetails) {
+    const terms = lockedForbiddenTerms(lockedDetails);
+    if (!state || !terms.length) return state;
+    const has = (v) => typeof v === 'string' && terms.some(t => textNamesTerm(v, t.term));
+    const copy = JSON.parse(JSON.stringify(state));
+    if (copy.scene) {
+        if (has(copy.scene.time)) copy.scene.time = '';
+        if (has(copy.scene.location)) copy.scene.location = '';
+        if (Array.isArray(copy.scene.objects)) copy.scene.objects = copy.scene.objects.filter(o => !has(o));
+        if (Array.isArray(copy.scene.present)) copy.scene.present = copy.scene.present.filter(o => !has(o));
+    }
+    copy.threads = (copy.threads ?? []).filter(t => !has(t?.text));
+    copy.facts = (copy.facts ?? []).filter(f => !has(f?.text));
+    copy.notes = (copy.notes ?? []).filter(n => !has(typeof n === 'string' ? n : n?.text));
+    const removedItemIds = new Set();
+    for (const [id, item] of Object.entries(copy.items ?? {})) {
+        if (item && (has(item.name) || has(item.location) || has(item.holder) || has(id))) {
+            delete copy.items[id];
+            removedItemIds.add(id);
+        }
+    }
+    for (const [name, c] of Object.entries(copy.characters ?? {})) {
+        if (has(name)) { delete copy.characters[name]; continue; }
+        if (!c || typeof c !== 'object') continue;
+        if (has(c.location)) c.location = '';
+        if (has(c.condition)) c.condition = '';
+        // Outfit is the field class that went stale in the
+        // incident — it must filter too (critic M2), in both the
+        // free-text and structured-items forms.
+        if (typeof c.outfit === 'string' && has(c.outfit)) c.outfit = '';
+        if (Array.isArray(c.outfit)) {
+            c.outfit = c.outfit.filter(it => !has(it?.name)
+                && !(Array.isArray(it?.states) && it.states.some(st => has(st))));
+        }
+        if (Array.isArray(c.holding)) {
+            c.holding = c.holding.filter(h => !removedItemIds.has(h) && !has(h));
+        }
+        if (c.relationships) {
+            for (const [k, v] of Object.entries(c.relationships)) if (has(k) || has(v)) delete c.relationships[k];
+        }
+    }
+    return copy;
+}
+
+// Extraction ops that would re-record a forbidden topic never
+// commit: the extractor regressing the scene back to "before
+// harbour bell" (2026-12-08) must not resurrect what the owner
+// locked out. set_scene keeps its clean fields (present/objects)
+// and loses only the offending time/location; resolve ops are
+// exempt — closing a forbidden thread is exactly right.
+export function filterLockedOps(ops, lockedDetails) {
+    const terms = lockedForbiddenTerms(lockedDetails);
+    const list = Array.isArray(ops) ? ops : [];
+    if (!terms.length) return list;
+    const has = (v) => typeof v === 'string' && terms.some(t => textNamesTerm(v, t.term));
+    const out = [];
+    for (const op of list) {
+        if (!op || typeof op !== 'object') { out.push(op); continue; }
+        if (op.op === 'resolve_thread' || op.op === 'resolve_fact') { out.push(op); continue; }
+        if (op.op === 'set_scene') {
+            const clean = { ...op };
+            if (has(clean.time)) delete clean.time;
+            if (has(clean.location)) delete clean.location;
+            if (Array.isArray(clean.objects)) clean.objects = clean.objects.filter(o => !has(o));
+            if (Array.isArray(clean.present)) clean.present = clean.present.filter(o => !has(o));
+            out.push(clean);
+            continue;
+        }
+        // Whole op minus evidence (critic M1): outfit/items/item/
+        // to/with/holder all re-record the topic just as surely as
+        // text does — a field list will always miss the next one.
+        const { evidence: _evidence, ...rest } = op;
+        if (has(JSON.stringify(rest))) continue;
+        out.push(op);
+    }
+    return out;
+}
+
 // HTML-escape for any surface that must use innerHTML with
 // owner- or model-authored text (the panel renders with
 // textContent wherever it can; this is the belt for the braces).
@@ -1098,7 +1320,10 @@ export const VIOLATION_KINDS = new Set(['locked', 'state', 'unevidenced-change']
 // when present, must be a single short sentence — it is only
 // ever OFFERED as a fix, never applied silently.
 export function validateViolations(raw, { messageText = '', lockedDetails = [], state = null } = {}) {
-    const out = [];
+    // v1.12.3: deterministic locked violations lead — a message
+    // naming a forbidden topic is flagged even when the critic
+    // model returned nothing (the 2026-12-08 locked-topic miss).
+    const out = deterministicLockedViolations(messageText, lockedDetails);
     if (!Array.isArray(raw)) return out;
     const msgNorm = normalizeForEvidence(messageText);
     const lockedTexts = normalizeLockedDetails(lockedDetails).map(d => d.text);
@@ -1163,6 +1388,8 @@ export function validateViolations(raw, { messageText = '', lockedDetails = [], 
             && typeof eb.quote === 'string' && eb.quote.trim().length >= 3 && eb.quote.trim().length <= 300) {
             entry.establishedBy = { mesId: eb.mesId, quote: eb.quote.trim() };
         }
+        if (out.some(v => v.conflictsWith === entry.conflictsWith
+            && normalizeForEvidence(v.detail) === normalizeForEvidence(entry.detail))) continue;
         out.push(entry);
         if (out.length >= 5) break;
     }
@@ -1294,6 +1521,38 @@ export function parseDeltaResponse(raw) {
             if (ops) return { ops: ops.map(normalizeOp), violations: Array.isArray(parsed?.violations) ? parsed.violations : [] };
         } catch { /* try the next candidate shape */ }
     }
+    // Truncated reply salvage (v1.12.5): a batch extraction whose
+    // JSON was cut off at the response-length cap used to fail the
+    // whole batch, and the failed tail then re-queued forever —
+    // the rebuild looped on the same messages. Recover every
+    // COMPLETE op object from the ops array; applyDelta still
+    // validates each one, so a salvaged prefix is safe.
+    const opsAt = text.indexOf('"ops"');
+    if (opsAt !== -1) {
+        const salvaged = [];
+        let i = text.indexOf('[', opsAt);
+        if (i !== -1) {
+            i++;
+            while (i < text.length) {
+                while (i < text.length && /[\s,]/.test(text[i])) i++;
+                if (text[i] !== '{') break;
+                let depth = 0; let inStr = false; let esc = false; const start = i;
+                for (; i < text.length; i++) {
+                    const ch = text[i];
+                    if (inStr) {
+                        if (esc) esc = false;
+                        else if (ch === '\\') esc = true;
+                        else if (ch === '"') inStr = false;
+                    } else if (ch === '"') inStr = true;
+                    else if (ch === '{') depth++;
+                    else if (ch === '}' && --depth === 0) { i++; break; }
+                }
+                if (depth !== 0) break;
+                try { salvaged.push(JSON.parse(text.slice(start, i))); } catch { break; }
+            }
+        }
+        if (salvaged.length) return { ops: salvaged.map(normalizeOp), violations: [], salvaged: true };
+    }
     return null;
 }
 
@@ -1362,20 +1621,28 @@ export function sortedSnapshotKeys(snapshots) {
 export function baseSnapshotKey(snapshots, messages, { excludeTail = false } = {}) {
     if (!snapshots || !messages?.length) return null;
     const start = messages.length - 1 - (excludeTail ? 1 : 0);
+    // Structural validity (chain intact) is separate from
+    // eligibility (this snapshot may govern the next reply). A
+    // failed or stale snapshot mid-chain used to poison every
+    // descendant: extraction built on it, but selection fell back
+    // to before it, so the panel/injection froze messages in the
+    // past while snapshots kept landing (2026-12-08).
     const pathValid = new Array(messages.length).fill(false);
+    const eligible = new Array(messages.length).fill(false);
     for (let i = 0; i <= start; i++) {
         const key = snapshotKey(i, messages[i].swipe_id ?? 0);
         const snap = snapshots[key];
-        if (!snap || snap.failed || snap.stale) continue;
-        if (typeof snap.hash === 'string' && snap.hash !== hashText(messages[i].mes ?? '')) continue;
+        if (!snap) continue;
+        if (!snap.editedByUser && typeof snap.hash === 'string' && snap.hash !== hashText(messages[i].mes ?? '')) continue;
         if (i > 0 && snap.parent != null) {
             if (snap.parent !== snapshotKey(i - 1, messages[i - 1].swipe_id ?? 0)) continue;
             if (!pathValid[i - 1]) continue;
         }
         pathValid[i] = true;
+        eligible[i] = !snap.failed && !snap.stale;
     }
     for (let i = start; i >= 0; i--) {
-        if (pathValid[i]) return snapshotKey(i, messages[i].swipe_id ?? 0);
+        if (pathValid[i] && eligible[i]) return snapshotKey(i, messages[i].swipe_id ?? 0);
     }
     return null;
 }
@@ -1645,6 +1912,20 @@ export function compactLedgerForPrompt(state) {
 // empty texts (no-op), owner-edited snapshots (sticky, never
 // overwritten) — and any non-contiguous index becomes a 'single'
 // step that the caller runs through the classic per-message path.
+// v1.12.4: batches are BOUNDED. Live failure 2026-12-08 (same
+// session as the locked-supremacy fix): extraction fell behind,
+// 16 settled messages (~45k chars) were planned as ONE batch
+// call, and the extractor summarised the opening of the run —
+// scene time, outfit ("grey coat") and threads froze ~15 messages
+// in the past while every intermediate snapshot read
+// "coalesced", so the panel and the injection kept serving the
+// old setup. A run is split so one call never carries more
+// than MAX_BATCH_MESSAGES messages or MAX_BATCH_CHARS of
+// message text; later groups extract against the state the
+// earlier groups committed, so the ledger actually advances.
+export const MAX_BATCH_MESSAGES = 8;
+export const MAX_BATCH_CHARS = 12000;
+
 export function planExtractionBatches(pendingMesIds, messages, snapshots) {
     const sorted = [...new Set(pendingMesIds ?? [])].sort((a, b) => a - b);
     const groups = [];
@@ -1664,6 +1945,12 @@ export function planExtractionBatches(pendingMesIds, messages, snapshots) {
             continue;
         }
         if (run.length && mesId !== run[run.length - 1] + 1) flush();
+        if (run.length >= MAX_BATCH_MESSAGES) flush();
+        if (run.length) {
+            const chars = run.reduce((n, id) => n + String(messages?.[id]?.mes ?? '').length, 0)
+                + String(message.mes ?? '').length;
+            if (chars > MAX_BATCH_CHARS) flush();
+        }
         run.push(mesId);
     }
     flush();
@@ -1696,7 +1983,7 @@ export const HELP_TEXTS = {
     sceneTracking: 'Also track outfits and the objects in the scene, and show them in the Consistent Story panel. Default: on. Turn it off to keep only the older notes (positions, items, facts) — outfits and scene objects stop being recorded.',
     sceneInject: 'Add one compact "Right now" line — current outfits, location and key objects — at the top of the Current state text sent to the model, so the model itself knows what everyone is wearing. Default: on. It counts against the Current state size cap.',
     scenePanelBtn: 'The Consistent Story panel shows the current scene at a glance — location, time, outfits, items in the room — from the same snapshot the status line names, following swipes. It never opens by itself: toggle it here or in the wand menu. It stays as you leave it across messages and reloads, and the data keeps updating while it is closed. The toggles appear only while Consistent Story and scene tracking are on.',
-    lockedDetails: 'Locked details are facts YOU state that the story must never contradict — they are not extracted, they are yours. They are sent with every reply ahead of the tracked state and outrank it. Write each one as a present fact, the way things ARE now ("The harbour café closes at nine in the evening"), not as an instruction ("do not let anyone leave early"). At most 12 details, 200 characters each; they share the Current state size budget and are served first.',
+    lockedDetails: 'Locked details are facts YOU state that the story must never contradict — they are not extracted, they are yours. They are sent with every reply after the tracked state and outrank it — and tracked state that names a topic you lock out ("No more harbour bell") is kept out of the prompt entirely. Write each one as a present fact, the way things ARE now ("The harbour café closes at nine in the evening"), not as an instruction ("do not let anyone leave early"). At most 12 details, 200 characters each; they share the Current state size budget and are served first.',
     critic: 'While the tracker reads each new message it also checks it against your locked details and the tracked state. A character message that contradicts them is not recorded — the conflict is shown in the panel and on the message, with a one-click way to regenerate that reply as a new swipe. Your OWN messages are never blocked: a contradiction there becomes a question (change or slip?) and nothing from that message is recorded until you answer.',
     auditNow: 'Runs one check over the recent messages against the locked details and the tracked state, and lists anything that contradicts them. It changes nothing by itself.',
 };

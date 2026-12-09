@@ -436,5 +436,164 @@ ok('E2E-2: second chat — character violation blocks, user slip flags with pinp
     ), null);
 });
 
+
+// ---------- Layer 5: locked supremacy (v1.12.3) ----------
+// Regression for 2026-12-08: locks said the event was over and
+// "No more <topic> or <topic> or anything", but the stale ledger
+// (scene time + open thread naming the topic) rendered after the
+// locks and won; the critic then reported no violation.
+
+const SUP_LOCKS = [
+    { id: 'ld1', text: 'The café is closed it is time to pack up and leave.' },
+    { id: 'ld2', text: 'No more harbour bell or foghorn or anything' },
+];
+const SUP_STATE = () => normalizeState({
+    scene: { location: 'inside the harbour café', time: 'before the harbour bell', present: ['Ada'], objects: ['couches'] },
+    characters: { Ada: { location: 'inside the harbour café', outfit: 'grey coat', condition: '', holding: [], relationships: {} } },
+    items: {},
+    facts: [{ id: 'f1', text: 'Ada is trying to enter before the harbour bell to check the foghorn', status: 'active' }],
+    threads: [{ id: 't1', text: "Ada needs to verify the sound engineer's signal lamp before the harbour bell begins", status: 'open' }],
+    notes: [],
+});
+
+ok('L5: lockedForbiddenTerms parses negation locks, ignores present-fact locks', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    assert.deepEqual(lockedForbiddenTerms(SUP_LOCKS).map(t => t.term), ['harbour bell', 'foghorn']);
+    assert.deepEqual(lockedForbiddenTerms([{ id: 'x', text: 'The café closes at nine.' }]), []);
+});
+
+ok('L5: renderState with locks drops stale scene time, thread and fact naming the forbidden topic', () => {
+    const state = SUP_STATE();
+    const { hot, cold } = renderState(state, { sceneLine: true, lockedDetails: SUP_LOCKS });
+    assert.doesNotMatch(hot, /harbour bell/i);
+    assert.doesNotMatch(hot, /signal lamp/i);
+    assert.doesNotMatch(cold, /harbour bell|foghorn/i);
+    assert.match(hot, /inside the harbour café/);
+    // Stored state is untouched — filtering is injection-only.
+    assert.equal(state.scene.time, 'before the harbour bell');
+    assert.equal(state.threads.length, 1);
+    // Without locks the same state renders whole (old behaviour).
+    assert.match(renderState(SUP_STATE(), { sceneLine: true }).hot, /before the harbour bell/);
+});
+
+ok('L5: validateViolations flags a forbidden-topic reply even when the critic returns nothing', () => {
+    const validateViolations = need('validateViolations');
+    const msg = 'Ada whispered, "Harbour bell..." She should go check the foghorn and the signal lamp.';
+    const out = validateViolations([], { messageText: msg, lockedDetails: SUP_LOCKS, state: SUP_STATE() });
+    assert.equal(out.length, 1);
+    assert.equal(out[0].kind, 'locked');
+    assert.equal(out[0].conflictsWith, SUP_LOCKS[1].text);
+    assert.equal(need('blockingViolations')(out).length, 1);
+    // "harbourbell" spelling is caught too; a negated mention is not.
+    assert.equal(validateViolations([], {
+        messageText: 'Time for the harbourbell, Ada said.', lockedDetails: SUP_LOCKS, state: null,
+    }).length, 1);
+    assert.equal(validateViolations([], {
+        messageText: 'No more harbour bell, Ada said. Time to pack up.', lockedDetails: SUP_LOCKS, state: null,
+    }).length, 0);
+});
+
+ok('L5: filterLockedOps strips a regressed scene time and drops forbidden-topic ops, keeps resolves', () => {
+    const filterLockedOps = need('filterLockedOps');
+    const ops = filterLockedOps([
+        { op: 'set_scene', location: 'inside the harbour café', time: 'before the harbour bell', present: ['Ada'], evidence: 'x' },
+        { op: 'add_thread', text: 'Ada must check the foghorn', evidence: 'x' },
+        { op: 'resolve_thread', text: 'verify the signal lamp before the harbour bell', evidence: 'x' },
+        { op: 'add_fact', text: 'Ada is packing up to leave', evidence: 'x' },
+    ], SUP_LOCKS);
+    assert.equal(ops.length, 3);
+    assert.equal(ops[0].time, undefined);
+    assert.equal(ops[0].location, 'inside the harbour café');
+    assert.equal(ops[1].op, 'resolve_thread');
+    assert.equal(ops[2].op, 'add_fact');
+});
+
+
+ok('L6: planExtractionBatches bounds a long pending run by message count and chars (v1.12.4)', () => {
+    const planExtractionBatches = need('planExtractionBatches');
+    const messages = Array.from({ length: 20 }, () => ({ mes: 'x'.repeat(2800), swipe_id: 0 }));
+    const plan = planExtractionBatches(messages.map((_, i) => i), messages, {});
+    assert.ok(plan.length > 1, JSON.stringify(plan));
+    for (const g of plan) {
+        const ids = g.type === 'batch' ? g.mesIds : [g.mesId];
+        assert.ok(ids.length <= 8, `group too large: ${ids.length}`);
+        const chars = ids.reduce((n, id) => n + messages[id].mes.length, 0);
+        assert.ok(ids.length === 1 || chars <= 12000, `group too long: ${chars}`);
+    }
+    assert.deepEqual(plan.flatMap(g => g.type === 'batch' ? g.mesIds : [g.mesId]),
+        messages.map((_, i) => i));
+});
+
+// ---------- Layer 7: critic majors + truncation salvage (v1.12.5) ----------
+
+ok('L7: multi-sentence and trailing-clause locks parse to the real topic only', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    assert.deepEqual(lockedForbiddenTerms([{ id: 'a', text: 'The café is closed. Never mention harbour bell again. Pack up.' }]).map(t => t.term), ['harbour bell']);
+    assert.deepEqual(lockedForbiddenTerms([{ id: 'b', text: 'No more harbour bell, we are done for the night and leaving now' }]).map(t => t.term), ['harbour bell']);
+    assert.deepEqual(lockedForbiddenTerms([{ id: 'c', text: 'The crew has no more rope.' }]), []);
+});
+
+ok('L7: negation exemption requires the negation to govern the term', () => {
+    const validateViolations = need('validateViolations');
+    const locks = [{ id: 'x', text: 'No more harbour bell or foghorn or anything' }];
+    assert.equal(validateViolations([], { messageText: 'No, she said, harbour bell is next.', lockedDetails: locks, state: null }).length, 1);
+    assert.equal(validateViolations([], { messageText: 'We wont finish before harbour bell.', lockedDetails: locks, state: null }).length, 1);
+    assert.equal(validateViolations([], { messageText: 'No more harbour bell, Ada said.', lockedDetails: locks, state: null }).length, 0);
+});
+
+ok('L7: filterLockedOps drops outfit/item/move ops naming the topic', () => {
+    const filterLockedOps = need('filterLockedOps');
+    const locks = [{ id: 'x', text: 'No more harbour bell or foghorn or anything' }];
+    const ops = filterLockedOps([
+        { op: 'set_outfit', entity: 'Ada', outfit: 'harbour bell crew shirt', evidence: 'x' },
+        { op: 'set_outfit', entity: 'Ada', items: [{ name: 'harbour bell shirt', states: ['worn'] }], evidence: 'x' },
+        { op: 'give_item', item: 'harbour bell badge', holder: 'Ada', evidence: 'x' },
+        { op: 'move', entity: 'Ada', to: 'harbour bell booth', evidence: 'x' },
+        { op: 'add_fact', text: 'Ada is packing up', evidence: 'harbour bell' },
+    ], locks);
+    assert.deepEqual(ops.map(o => o.op), ['add_fact']);
+});
+
+ok('L7: filterStateForLocked strips outfit, present, relationships, dangling holding', () => {
+    const filterStateForLocked = need('filterStateForLocked');
+    const locks = [{ id: 'x', text: 'No more harbour bell or foghorn or anything' }];
+    const state = normalizeState({
+        scene: { location: 'harbour café', time: 'evening', present: ['Ada', 'Harbour Bell Sam'], objects: [] },
+        characters: { Ada: { location: 'harbour café', outfit: [{ name: 'harbour bell shirt', states: ['worn'] }, { name: 'grey coat', states: [] }], condition: '', holding: ['harbour-bell-poster', 'mug'], relationships: { 'Harbour Bell Sam': 'owes him', Ben: 'friend' } } },
+        items: { 'harbour-bell-poster': { name: 'harbour bell poster', location: '', holder: 'Ada' }, mug: { name: 'mug', location: '', holder: 'Ada' } },
+        facts: [], threads: [], notes: [],
+    });
+    const f = filterStateForLocked(state, locks);
+    assert.deepEqual(f.scene.present, ['Ada']);
+    assert.deepEqual(f.characters.Ada.outfit.map(i => i.name), ['grey coat']);
+    assert.deepEqual(f.characters.Ada.holding, ['mug']);
+    assert.deepEqual(Object.keys(f.characters.Ada.relationships), ['Ben']);
+    assert.ok(!JSON.stringify(f).toLowerCase().includes('harbour bell'));
+});
+
+ok('L7: parseDeltaResponse salvages complete ops from truncated JSON', () => {
+    const parseDeltaResponse = need('parseDeltaResponse');
+    const raw = '```json\n{"ops": [{"op": "set_scene", "evidence": "inside the café", "location": "harbour café"}, {"op": "add_fact", "evidence": "the bell", "text": "Ada heard it"}, {"op": "add_thread", "evidence": "cut off mid';
+    const parsed = parseDeltaResponse(raw);
+    assert.equal(parsed.ops.length, 2);
+    assert.equal(parsed.ops[0].op, 'set_scene');
+    assert.equal(parseDeltaResponse('no json here'), null);
+});
+
+ok('L8: stale owner-edited snapshot does not poison descendants or mismatch-scan', () => {
+    const baseSnapshotKey = need('baseSnapshotKey');
+    const firstMismatchIndex = need('firstMismatchIndex');
+    const hashText = need('hashText');
+    const msgs = [{ mes: 'one', swipe_id: 0 }, { mes: 'two edited', swipe_id: 0 }, { mes: 'three', swipe_id: 0 }, { mes: 'four', swipe_id: 0 }];
+    const snaps = {
+        '0:0': { mesId: 0, swipeId: 0, hash: hashText('one'), parent: null },
+        '1:0': { mesId: 1, swipeId: 0, hash: hashText('two original'), parent: '0:0', editedByUser: true, stale: true },
+        '2:0': { mesId: 2, swipeId: 0, hash: hashText('three'), parent: '1:0', failed: true },
+        '3:0': { mesId: 3, swipeId: 0, hash: hashText('four'), parent: '2:0' },
+    };
+    assert.equal(firstMismatchIndex(snaps, msgs), -1);
+    assert.equal(baseSnapshotKey(snaps, msgs), '3:0');
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

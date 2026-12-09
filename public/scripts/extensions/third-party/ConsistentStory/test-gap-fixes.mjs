@@ -1,0 +1,223 @@
+// Gap-fix tests for Consistent Story — written 2026-12-05 for the
+// five lower-severity items the v1.10.0 audit left open:
+//   G1 note-ID collisions after the 20-note cap,
+//   G2 char-vs-token accounting in the extraction-prompt ledger cap,
+//   G3 stale snapshot mirrors on write paths that never mirrored,
+//   G4 the shared sampler-strip flag touching the owner's own
+//      generations when an extraction overlaps one,
+//   G5 the assumption that GENERATION_STARTED fires before prompt
+//      assembly (verified against core; robustness re-assert added).
+// G1/G2 are pure tests against story-core.js. G3/G4/G5 concern
+// index.js, which cannot be imported in node (SillyTavern host
+// modules + DOM) — same documented seam as the audit regression
+// file: source-level checks on the exact handler/commit bodies.
+// Run: node test-gap-fixes.mjs   (exit 0 = all pass)
+
+import assert from 'node:assert';
+import { readFileSync } from 'node:fs';
+import {
+    emptyState, applyDelta, normalizeState, NOTE_MAX_COUNT,
+} from './story-core.js';
+
+let passed = 0;
+const failures = [];
+const test = async (name, fn) => {
+    try { await fn(); passed++; console.log('ok   -', name); }
+    catch (err) { failures.push({ name, err }); console.log('FAIL -', name, '\n       ', String(err.message).split('\n').join('\n        ')); }
+};
+
+// One grounded add_note op: the note text appears verbatim in the
+// message, and the evidence quote is that same sentence.
+function noteOp(text) {
+    return { op: 'add_note', text, evidence: text };
+}
+function noteMessage(text) {
+    return `The evening wore on. ${text} Nobody commented on it.`;
+}
+
+// Fill a state to the note cap, one note per message.
+function stateAtNoteCap() {
+    let state = emptyState();
+    for (let i = 1; i <= NOTE_MAX_COUNT; i++) {
+        const text = `Detail number ${i} worth remembering`;
+        const r = applyDelta(state, [noteOp(text)], noteMessage(text), i);
+        assert.equal(r.rejected.length, 0, `setup note ${i} rejected: ${JSON.stringify(r.rejected)}`);
+        state = r.state;
+    }
+    assert.equal(state.notes.length, NOTE_MAX_COUNT);
+    return state;
+}
+
+// ------------------------------------------------------------------
+// G1 — note IDs are minted as n<mesId>-(notes.length + 1). At the
+// cap, eviction pins length at NOTE_MAX_COUNT, so a second note in
+// the SAME message mints the SAME id as the first.
+// ------------------------------------------------------------------
+await test('G1: two notes in one message at the 20-note cap get unique ids', () => {
+    const state = stateAtNoteCap();
+    const t1 = 'A promise made under the ash tree';
+    const t2 = 'The lantern motif appears again';
+    const msg = `${t1}. Later, ${t2}.`;
+    const r = applyDelta(state, [noteOp(t1), noteOp(t2)], msg, 99);
+    assert.equal(r.rejected.length, 0, `notes rejected: ${JSON.stringify(r.rejected)}`);
+    const ids = r.state.notes.map(n => n.id);
+    assert.equal(new Set(ids).size, ids.length, `duplicate note ids after cap eviction: ${ids.join(', ')}`);
+});
+
+await test('G1: note ids stay unique across sustained eviction (30 notes, cap 20)', () => {
+    let state = emptyState();
+    const seen = new Set();
+    for (let i = 1; i <= 30; i++) {
+        const text = `Eviction detail ${i} for the ledger`;
+        const r = applyDelta(state, [noteOp(text)], noteMessage(text), i);
+        state = r.state;
+        for (const n of state.notes) {
+            assert.ok(!seen.has(n.id) || state.notes.filter(x => x.id === n.id).length === 1, `id ${n.id} duplicated in live state`);
+        }
+        const ids = state.notes.map(n => n.id);
+        assert.equal(new Set(ids).size, ids.length, `duplicate ids at message ${i}: ${ids.join(', ')}`);
+        ids.forEach(id => seen.add(id));
+    }
+});
+
+await test('G1: normalizeState repairs duplicate note ids in legacy stored states', () => {
+    const state = emptyState();
+    state.notes = [
+        { id: 'n5-21', text: 'first', evidenceMsg: 5 },
+        { id: 'n5-21', text: 'second', evidenceMsg: 5 },
+        { id: 'n6-3', text: 'third', evidenceMsg: 6 },
+    ];
+    const out = normalizeState(state);
+    const ids = out.notes.map(n => n.id);
+    assert.equal(new Set(ids).size, ids.length, `normalizeState left duplicate ids: ${ids.join(', ')}`);
+    assert.deepEqual(out.notes.map(n => n.text), ['first', 'second', 'third'], 'repair must not drop or reorder notes');
+});
+
+// ------------------------------------------------------------------
+// G2 — the extraction prompt's ledger cap was 12000 CHARACTERS of
+// JSON, but the resource it protects is the model's TOKEN context.
+// JSON is punctuation-dense (~3 chars/token), so a ledger can sit
+// under the char cap while blowing the intended token budget; and
+// the old compaction never re-checked its own result. The cap now
+// lives in story-core, denominated in estimated tokens, with staged
+// compaction until the prompt copy fits.
+// ------------------------------------------------------------------
+const core = await import('./story-core.js');
+
+function bigState(factCount, { resolvedFacts = 0 } = {}) {
+    const state = emptyState();
+    for (let i = 1; i <= factCount; i++) {
+        state.facts.push({ id: `f1-${i}`, text: `Fact ${i}: the archive vault door code rotated again`, evidenceMsg: 1, status: 'active' });
+    }
+    for (let i = 1; i <= resolvedFacts; i++) {
+        state.facts.push({ id: `f2-${i}`, text: `Old fact ${i}: settled long ago`, evidenceMsg: 2, status: 'resolved' });
+    }
+    return state;
+}
+
+await test('G2: compactLedgerForPrompt is exported from story-core with a token budget', () => {
+    assert.equal(typeof core.compactLedgerForPrompt, 'function', 'compactLedgerForPrompt missing from story-core.js');
+    assert.equal(typeof core.estimateLedgerTokens, 'function', 'estimateLedgerTokens missing from story-core.js');
+    assert.ok(Number.isInteger(core.EXTRACT_LEDGER_TOKEN_BUDGET) && core.EXTRACT_LEDGER_TOKEN_BUDGET > 0, 'EXTRACT_LEDGER_TOKEN_BUDGET missing');
+});
+
+await test('G2: a ledger under the old 12000-char cap but over the token budget gets compacted to budget', () => {
+    const state = bigState(105);
+    const chars = JSON.stringify(state).length;
+    assert.ok(chars < 12000, `fixture must sit under the old char cap (got ${chars})`);
+    assert.ok(core.estimateLedgerTokens(JSON.stringify(state)) > core.EXTRACT_LEDGER_TOKEN_BUDGET,
+        'fixture must exceed the token budget');
+    const r = core.compactLedgerForPrompt(state);
+    assert.ok(r.stage >= 1, `expected staged compaction, got stage ${r.stage}`);
+    assert.ok(r.tokensAfter <= core.EXTRACT_LEDGER_TOKEN_BUDGET,
+        `compacted ledger still over budget: ${r.tokensAfter} > ${core.EXTRACT_LEDGER_TOKEN_BUDGET}`);
+});
+
+await test('G2: a small ledger passes through uncompacted and the input state is never mutated', () => {
+    const state = bigState(3, { resolvedFacts: 2 });
+    const before = JSON.stringify(state);
+    const r = core.compactLedgerForPrompt(state);
+    assert.equal(r.stage, 0);
+    assert.deepEqual(r.state, state);
+    assert.equal(JSON.stringify(state), before, 'compaction mutated the stored ledger');
+    const big = bigState(300);
+    const bigBefore = JSON.stringify(big);
+    core.compactLedgerForPrompt(big);
+    assert.equal(JSON.stringify(big), bigBefore, 'compaction of a big ledger mutated the stored ledger');
+});
+
+await test('G2: a monster ledger (active facts alone over budget) still ends within budget', () => {
+    const state = bigState(400);
+    const r = core.compactLedgerForPrompt(state);
+    assert.ok(r.tokensAfter <= core.EXTRACT_LEDGER_TOKEN_BUDGET,
+        `monster ledger ended at ${r.tokensAfter} tokens (stage ${r.stage})`);
+    assert.ok(r.state.facts.length < state.facts.length, 'monster ledger was not trimmed at all');
+    assert.ok(r.state.facts.every(f => f.status === 'active'), 'prompt copy kept non-active facts at the final stage');
+});
+
+// ------------------------------------------------------------------
+// G3/G4/G5 — index.js wiring (source seam, as documented above).
+// ------------------------------------------------------------------
+const indexSrc = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+function bodyBetween(startMarker, endMarker) {
+    const a = indexSrc.indexOf(startMarker);
+    assert.notEqual(a, -1, `marker not found: ${startMarker}`);
+    const b = indexSrc.indexOf(endMarker, a);
+    assert.notEqual(b, -1, `end marker not found: ${endMarker}`);
+    return indexSrc.slice(a, b);
+}
+
+await test('G3: every extractForMessage commit path mirrors its snapshot (passthrough, failed, all-rejected, success)', () => {
+    const body = bodyBetween('async function extractForMessage', 'async function extractBatch');
+    const mirrors = (body.match(/mirrorSnapshot\(/g) || []).length;
+    assert.ok(mirrors >= 4, `extractForMessage has ${mirrors} mirrorSnapshot call(s); the passthrough, failed and all-rejected commits leave stale mirrors`);
+});
+
+await test('G3: chain repair purges mirrors of snapshots that no longer exist', () => {
+    const body = bodyBetween('function validateChainAndRepair', '// ---------- UI');
+    assert.match(body, /purgeStaleMirrors\(/, 'validateChainAndRepair truncates/prunes snapshots without purging their message mirrors');
+});
+
+await test('G3: the snapshot editor save path re-mirrors the edited snapshot', () => {
+    const body = bodyBetween("saveBtn.addEventListener('click'", 'const rebuildBtn');
+    assert.match(body, /mirrorSnapshot\(/, 'editor save mutates the stored snapshot but never refreshes its message mirror');
+});
+
+await test('G4: the sampler strip never fires while a real generation is in progress', () => {
+    const body = bodyBetween('TEXT_COMPLETION_SETTINGS_READY', 'MESSAGE_RECEIVED');
+    assert.match(body, /generationInProgress/, 'sampler-strip handler checks only extractionInFlight — an extraction overlapping the owner\'s generation strips the owner\'s sampler params too');
+});
+
+await test('G5: injection is re-asserted on GENERATION_AFTER_COMMANDS as well as GENERATION_STARTED', () => {
+    assert.match(indexSrc, /GENERATION_AFTER_COMMANDS/, 'no GENERATION_AFTER_COMMANDS hook: injection freshness rests solely on the GENERATION_STARTED ordering assumption');
+    const body = bodyBetween('GENERATION_AFTER_COMMANDS', 'GENERATION_ENDED');
+    assert.match(body, /validateChainAndRepair\(/, 'GENERATION_AFTER_COMMANDS hook does not re-validate/re-assert the injection');
+});
+
+// ------------------------------------------------------------------
+// Fresh-hunt finds from the same pass (2026-12-05):
+//   G6 a failed-extraction retry timer fires 20s later with no
+//      epoch check — switch chats inside the window and it enqueues
+//      that message INDEX in the new chat, a different message.
+//   G7 Story Handoff's ledger export rendered with renderState's
+//      DEFAULT caps, while Consistent Story injects with the
+//      owner's configured caps + scene line — the handoff file
+//      could silently differ from what the model actually sees.
+// ------------------------------------------------------------------
+await test('G6: a scheduled failed-extraction retry does not fire into a different chat', () => {
+    const body = bodyBetween('function scheduleFailedRetry', 'function enqueue');
+    assert.match(body, /chatEpoch/, 'scheduleFailedRetry never captures/compares the chat epoch');
+    assert.match(body, /epoch === chatEpoch|chatEpoch === epoch/, 'the retry timer does not verify the chat is unchanged before enqueueing');
+});
+
+await test('G7: Story Handoff renders the exported ledger with Consistent Story\'s configured caps', () => {
+    const shSrc = readFileSync(new URL('../StoryHandoff/index.js', import.meta.url), 'utf8');
+    const a = shSrc.indexOf('async function gatherLedger');
+    assert.notEqual(a, -1, 'gatherLedger not found in StoryHandoff/index.js');
+    const body = shSrc.slice(a, shSrc.indexOf('async function gatherWorldEntries', a));
+    assert.match(body, /hotMaxChars/, 'gatherLedger does not read Consistent Story\'s hotMaxChars — export uses default caps');
+    assert.match(body, /coldMaxChars/, 'gatherLedger does not read Consistent Story\'s coldMaxChars — export uses default caps');
+});
+
+console.log(`\n${passed} passed, ${failures.length} failed`);
+if (failures.length) process.exit(1);

@@ -1,5 +1,47 @@
 # Consistent Story — design notes
 
+Stale owner-edited snapshot poisoning (v1.12.6, 2026-12-08): an
+owner-edited snapshot whose message text was later edited kept a
+diverged hash + stale flag forever. Chain repair treated it as a
+mismatch and truncated every descendant, extraction rebuilt them
+on top of it, selection then rejected the whole descendant chain
+as path-invalid and fell back to before the edited message — so
+the panel/injection froze there while snapshots kept landing,
+and each repair scan re-truncated the rebuild. Fixes:
+firstMismatchIndex skips owner-edited snapshots (sticky ground
+truth), baseSnapshotKey separates structural chain validity from
+base eligibility (failed/stale mid-chain no longer poisons
+descendants), and extraction revalidates an edited snapshot in
+place (hash refreshed, stale cleared, owner state kept).
+
+Locked supremacy hardening + batch-failure loop fix (v1.12.5,
+2026-12-08): harsh-critic review of v1.12.4 found the forbidden-
+topic machinery leaky at the edges — extraction ops could
+re-record the topic via outfit/item/move fields, the injected
+render leaked outfit/present/relationships and dangling holding
+ids, multi-sentence locks minted unmatchable terms, trailing
+clauses minted junk terms, and the negation exemption was
+sentence-wide. All fixed with adversarial L7 fixtures. Same pass:
+a batch extraction reply truncated at the response-length cap
+failed the whole batch and the failed tail re-queued the
+identical batch forever, so a chain rebuild looped on the same
+messages. parseDeltaResponse now salvages complete ops from
+truncated JSON, the batch prompt demands compact output, and a
+failed/all-rejected batch falls back to per-message extraction.
+
+Bounded extraction batches (v1.12.4, 2026-12-08, same live
+session): the panel still showed a grey coat / "before the harbour bell"
+scene long after the story moved on because extraction batches
+were UNBOUNDED — a 16-message / ~45k-char pending run planned
+as one call and the extractor summarised its opening, freezing
+scene/outfit/threads ~15 messages back (intermediates all
+"coalesced"). planExtractionBatches now caps a batch at
+MAX_BATCH_MESSAGES (8) and MAX_BATCH_CHARS (12000); the batch
+prompt states later messages supersede earlier ones and the
+delta must describe the END state; makeSnapshot preserves
+batchTail (the H9 flag was passed but dropped). Regression
+test: L6 in test-v112-features.mjs.
+
 Story notes (v1.7.0, 2026-12-04, owner's ask): the ledger gains
 ONE deliberately simple extra capability — a capped list of
 short free-form notes (notes[] alongside facts/threads) for
@@ -822,3 +864,296 @@ doNavbarIconClick — so v1.8.0 migrates the panel into it:
   from the top bar (a native drawer has no disabled state);
   turning the feature back on rebuilds it and restores the
   persisted open state.
+
+## v1.10.0 — full audit pass: swipe isolation at the selection seam, extraction honesty, native right drawer restored (2026-12-04)
+
+Ordered by the owner after a live failure night: the last character reply
+was poor, story details were wrong, and the scene panel had been
+moved into the extensions drawer by v1.9.0. A three-track audit
+(live-chat forensics, harsh code review, test-coverage audit) ran
+against the live install. Headline forensic result, stated plainly
+because the owner's report said otherwise: for THAT generation the
+injected snapshot (11:0) was on the selected swipe path — no
+cross-swipe contamination occurred. What actually failed:
+
+- The injected ledger itself was wrong: a thread ("will change in
+  the back room") was resolved at msg 8 on evidence that only
+  showed agreement to start, so the prompt ordered "Completed — do
+  not replay" while the scene was mid-change, and the reply rushed
+  the whole change into one message. Thread t0-1 (entry denied)
+  stayed open forever (see C2 below for one mechanism).
+- Extraction of msg 12 then FAILED on all attempts (failed=true,
+  delta=null) and left no trace of the model's raw reply anywhere,
+  so the ledger froze at the msg-10 state through both msg-12
+  variants. Extraction of msgs 9–11 had earlier lagged 40+ minutes.
+
+Defects fixed (audit ids from the review):
+
+- C1 (critical): the evidence gate never bound an op's PAYLOAD to
+  the message — an invented fact passed behind a 3-char quote.
+  add_fact / add_note payloads must now be lexically grounded in
+  the message (≥40% significant-word overlap; threads exempt —
+  they are interpretations by design).
+- C2 (critical): an extraction whose ops were ALL rejected
+  committed as a successful empty delta and was never retried.
+  It now commits as FAILED with the rejection reasons recorded,
+  on both the single and batch paths. The matching core half:
+  resolve_fact / resolve_thread that match nothing are REJECTED
+  (they used to count as applied while changing nothing — one
+  reason t0-1 never closed), resolve matching accepts normalized /
+  containment text (models paraphrase), and set_item_status on an
+  unknown item is rejected.
+- C3 (critical): a parent snapshot that exists but cannot be
+  reconstructed silently rebased extraction onto an EMPTY ledger.
+  Extraction now fails closed (nothing written, error surfaced),
+  and committedSnapshot falls back to older reconstructable
+  snapshots instead of injecting nothing.
+- C1-selection (critical): baseSnapshotKey returned snapshots
+  purely on existence — after swiping an earlier message, a later
+  snapshot built on the ABANDONED swipe was injected (the real
+  cross-swipe leak, proven by failing tests before the fix). Base
+  selection now verifies hash + parent linkage + ancestor path
+  validity. MESSAGE_SWIPED also runs the chain validation before
+  refreshing injection (H8/C3-wiring), and pruneDeadSwipes runs on
+  every validation, not only on clean chains (H6).
+- H1: tombstoned items could be resurrected by drop_item /
+  set_item_status; only give_item may re-activate a gone item.
+- H2: GENERATION_STOPPED never reset excludeTailForGeneration —
+  after stopping a swipe/continue/regenerate, injection stayed one
+  message behind until an unrelated generation ended.
+- H3: owner edits were not sticky against in-flight extraction;
+  both commit paths re-check editedByUser at commit time.
+- H4: the snapshot editor accepted any JSON (including null, which
+  wedged the message forever); saves now require a plain object
+  and are schema-normalized.
+- H5: the hash scan now treats a missing parent, a null parent on
+  a non-genesis snapshot, as divergence.
+- H7: empty-text messages get pass-through snapshots (the B4 trap,
+  second copy).
+- H9: batch intermediates record batchTail; if the batch tail is
+  deleted, the intermediates count as diverged and rebuild.
+- H10: the extraction prompt's embedded ledger is compacted past
+  12k chars (resolved facts dropped, resolved threads trimmed).
+- M1: move requires `to`, set_relationship requires `text`,
+  set_scene must change something.
+- M2: duplicate active facts / open threads are rejected.
+- M5: resolved threads render capped at the 3 most recent in the
+  hot tier (they were crowding open threads out of the budget).
+- M6: a disabled extension no longer prunes/truncates (repairs are
+  gated on enabled), and chats backfill missing snapshots on open.
+- M7/M8: disabling mid-drain drops the queue; the generation gate
+  has a 10-minute watchdog against a generation that never ends.
+- C5/C6/C7 (extraction honesty): a hung generateRaw times out at
+  240s and takes the aborted (re-queue) path instead of wedging
+  the processor; failed snapshots record the last raw response /
+  rejection summary in `error`; failed extractions re-queue
+  themselves up to twice instead of waiting for a manual retry.
+- L4: snapshotState hands out copies of checkpoint states.
+
+Scene panel: the v1.8.0 native RIGHT drawer is restored from the
+2249 backup. The v1.9.0 complaint that motivated the move — a
+clapperboard icon in the top bar — is solved inside the restore:
+the drawer's .drawer-toggle stays in the DOM (core's
+doNavbarIconClick operates on it) but is display:none; the wand
+entry and the settings button drive it. The pin works again
+(scenePanelPinned is live once more). Story Handoff v1.6.0 got the
+mirror restore (native LEFT drawer, hidden toggle, v1.5.1
+spellcheck kept).
+
+Tests: core suite 55 → 63 (grounding, tombstone permanence,
+mismatch-scan H5/H9 cases, resolved-thread cap, resolve matching,
+duplicate rejection, unknown-item rejection, cross-swipe base
+selection). The audit's separate regression file (7 tests: 3 pure
+swipe/one-behind, 2 wiring, 2 controls) failed 5/7 before the fix
+and passes 7/7 after; it is kept with the audit evidence. Existing
+fixtures that themselves violated the new grounding rule (facts
+asserted with no basis in their fixture message) were re-grounded;
+no assertion was weakened.
+
+NOT fixed / residual, honestly: extraction QUALITY is still the
+model's — a thread can still be resolved early on weak-but-verbatim
+evidence (t6-3's failure mode); the code now makes such mistakes
+visible and correctable, it cannot make the extractor wise. The
+12:1 zero-op extraction (a reply full of condition changes yielding
+{"ops": []}) is likewise a model-side give-up the code cannot
+distinguish from a correct empty delta.
+
+## Mobile (v1.10.1)
+
+The v1.10.0 verification was desktop-only (1570px viewport) and
+mobile was never rendered — the gap the owner hit. Core's mobile
+stylesheet (public/css/mobile-styles.css, max-width: 1000px)
+gives its own side panels their mobile geometry BY ID
+(#left-nav-panel, #right-nav-panel, #floatingPrompt, #cfgConfig,
+#logprobsViewer): width 100dvw, height calc(100dvh - 45px),
+top var(--topBarBlockSize), border-radius 0 0 20px 20px, blur x2.
+This drawer is not in that list, and the desktop .fillRight
+height:100% does not resolve to a usable height in the mobile
+layout: measured at 390x844 the open panel was 390x100 — the
+100px min-height sliver — vs the native panels' 390x799. Only
+the head row and one content line were visible; the panel was
+functionally dead on mobile. Fix (style.css only): a
+max-width:1000px block restating core's own mobile rule for
+#cs_scene_panel, plus the pin hidden on mobile exactly as core
+hides the native pins (#rm_button_panel_pin_div,
+#lm_button_panel_pin_div display:none in the same stylesheet).
+Desktop docking is byte-identical in behavior. Verified at
+390x844 (CDP device emulation) before/after, with desktop
+geometry re-verified in the same pass.
+
+## Gap fixes (v1.11.0, 2026-12-05)
+
+The five lower-severity items the v1.10.0 audit left open, plus
+two fresh-hunt finds, closed in one pass. Tests:
+test-gap-fixes.mjs (14 tests — pure tests for G1/G2, the audit's
+source-seam wiring checks for the index.js items). Every test
+failed on the pre-fix code for the stated reason before it passed.
+
+- G1 (note-ID collisions after the 20-note cap): note ids were
+  minted n<mesId>-(notes.length + 1); cap eviction pins the
+  length at 20, so a second note in the same message at the cap
+  re-minted the first note's id exactly (reproduced: n99-21
+  twice). Minting now derives the suffix from the largest suffix
+  live in the state (eviction drops the smallest, so the max
+  survives), and normalizeState re-mints duplicates in legacy
+  stored states without touching texts or order.
+- G2 (char-vs-token cap accounting): the extraction prompt's
+  ledger cap was 12000 characters of JSON guarding a token
+  context, and its single-pass compaction never re-checked the
+  result. compactLedgerForPrompt now lives in story-core.js,
+  denominated in estimated tokens (EXTRACT_LEDGER_TOKEN_BUDGET
+  = 3000, at a JSON-appropriate ~3 chars/token), compacting in
+  stages — resolved facts out / resolved threads trimmed, then
+  resolved threads out / notes to 5, then notes out / active
+  facts to the 40 highest-priority — until the prompt copy fits.
+  A copy still over budget after the last stage logs a warning
+  with its size instead of passing silently. The stored ledger
+  is never mutated (proven by test), and applyDelta validates
+  against the real state, so a prompt-trimmed fact cannot be
+  duplicated back in.
+- G3 (stale snapshot mirrors): the pass-through, failed and
+  all-rejected commit paths in extractForMessage wrote snapshots
+  without mirroring them (only the success path did), the
+  snapshot editor's save mutated stored states (edited snapshot
+  + materialised descendants) without refreshing mirrors, and
+  pruned/truncated snapshots left their mirrors behind in
+  message.extra / swipe_info forever. All commit paths mirror
+  now; the editor mirrors its writes; purgeStaleMirrors() drops
+  every mirror whose key has left the index, called from
+  validateChainAndRepair after repairs and from the editor's
+  Rebuild action.
+- G4 (shared sampler-strip flag): TEXT_COMPLETION_SETTINGS_READY
+  fires from core's getTextGenGenerationData for the owner's
+  main generations too, with no caller identity — an extraction
+  in flight when the owner hit send stripped the OWNER's sampler
+  params as they were prepared. The strip now also requires
+  !generationInProgress: in an overlap the settings are treated
+  as the owner's. The overlapped extraction may fail unstripped
+  and retry; an altered owner generation would be invisible.
+- G5 (GENERATION_STARTED ordering): verified against this fork's
+  core — script.js Generate() awaits the GENERATION_STARTED emit
+  at its entry, before slash commands and before any prompt
+  assembly, so the handler's re-assert is the one that ships.
+  Defence in depth added anyway: the same validate-and-refresh
+  now also runs on GENERATION_AFTER_COMMANDS (later in the same
+  Generate() call, still before prompt assembly), so a future
+  core reorder cannot silently strand the injection.
+- G6 (fresh hunt): scheduleFailedRetry's 20s timer enqueued
+  blindly — switching chats inside the window queued that
+  message index in the NEW chat. The timer now captures the
+  chat epoch and fires only if it is unchanged.
+- G7 is Story Handoff's (see its DESIGN.md): its ledger export
+  rendered with renderState's default caps instead of this
+  extension's configured ones.
+
+Still honestly open (not code-fixable): extraction QUALITY —
+the model can still resolve a thread early on weak-but-verbatim
+evidence, or return a zero-op delta for a busy message; the code
+makes both visible and correctable, it cannot make the extractor
+wise. Also named, not fixed: failedRetryCounts grows by one
+small entry per failed message per chat epoch (bounded by the
+chat's own failure count; a session-length memory tidiness, not
+a correctness issue).
+
+Wand label (owner's request, 2026-12-05): the wand entry and
+the settings-panel button now read "Show Consistent Story" /
+"Hide Consistent Story" (was "Show scene panel") — labels only;
+internal names and stored data unchanged.
+
+Click-away persistence (owner's explicit preference, 2026-12-05):
+core autocloses any UNPINNED drawer when a click lands outside it
+(script.js document handler — "This autocloses open drawers that
+are not pinned"), and opening another drawer closes unpinned ones
+too. The owner wants both panels to stay active until HE closes
+them, so scenePanelPinned now defaults to true (v1.11.0): the
+panel carries core's pinnedOpen exemption, exactly like a pinned
+native panel. Unpinning in the panel remains available and
+restores core's autoclose by his own explicit act. Verified live:
+chat clicks, send-area clicks and mobile send-strip taps leave
+both panels open with state intact, pins persisted on.
+
+## Responsive verification (2026-12-05, with v1.11.0)
+
+The v1.10.1 mobile fix was verified at exactly two widths
+(390 and 1570). The owner asked whether the panels look right
+at EVERY width — phone full screen, half-screen/split view,
+and everything between. Full sweep (CDP device emulation,
+both panels + both native panels measured at each width):
+360, 390, 480, 600, 768, 900, 1000, 1001, 1100, 1280, 1570
+at 900px height, plus 390x420 for split view.
+
+Result: at every width the two extension panels' geometry is
+identical to the native panel on the same side — full-viewport
+overlays at and below 1000px (height calc(100dvh - 45px);
+the 390x420 split view correctly yields a 375px panel that
+scrolls), and core's gutter-width drawers above it (249px at
+1001px, 274 at 1100, 319 at 1280, 392 at 1570). Pins and the
+Story Handoff popout match native visibility at every width;
+no horizontal overflow anywhere; no 100px-sliver recurrence.
+The narrow gutter band is core's own design (its panels are
+the same 249px), not a defect.
+
+The one real defect the sweep found was content-level, inside
+Story Handoff: in the 1001–1280 band its nowrap button rows
+and include-heading count were clipped by the panel edge.
+Fixed in Story Handoff v1.6.2 (rows wrap, count stays whole)
+and the same latent pattern in this extension's settings
+button row (v1.11.0). Verified after the fix at 1001px:
+buttons stack full-width and readable, count whole.
+390/480/1570 re-verified unchanged after all v1.11.0 changes.
+
+## v1.11.1 (2026-12-05) — panel naming + header standard
+
+- Naming (owner's decision, classification (a) INTENTIONAL):
+  the panel is called "Consistent Story" in every user-facing
+  place — the header title (was "Scene right now"), the drawer
+  icon tooltip, the pin and close tooltips, and the
+  sceneTracking / scenePanelBtn help texts (trimmed to stay
+  inside the 420-char tooltip limit the core suite enforces).
+  "Scene state / scene tracking" wording for the tracking
+  FEATURE is unchanged — only the panel's name moved. Internal
+  ids (#cs_scene_panel), folder and data keys are unchanged.
+- Header standard (owner's explicit standard, same day): both
+  extensions' panel headers follow the native Author's Note
+  pattern — title left, window controls grouped top-right,
+  content below. This panel already had its close X in that
+  position; Story Handoff gained its missing X in v1.7.0.
+  The UI regression suite's `headers` group pins title,
+  control placement and close function in docked, maximized
+  and mobile states for both panels.
+
+## Cache-busting rule (2026-12-05, owner's hard-reset requirement)
+
+Every change to any of the three custom extensions (Consistent
+Story, AI Story Helper, Tools) MUST ship with a manifest version
+bump, and the bump is what busts the cache: the manifest `js`/`css`
+fields and every internal `./` import in the entry file carry
+`?v=<version>` stamps, so a bumped version changes every asset URL
+and no browser or intermediary cache can serve the old code. Core's
+loader (public/scripts/extensions.js) concatenates the manifest
+fields into the URL verbatim, which is what makes the stamp work.
+The UI regression suite's `cachebust` group asserts the stamps
+against the live server for all three extensions — an edit that
+forgets the bump fails the suite. This section is the standing
+instruction for future passes; see the Tools extension's DESIGN.md
+(v2.1.0) for the full audit that produced the rule.

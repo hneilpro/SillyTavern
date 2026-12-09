@@ -58,12 +58,12 @@ ok('render produces hot tier with scene + holding, facts in cold tier', () => {
     const { state } = applyDelta(emptyState(), [
         { op: 'set_scene', location: 'library', evidence: 'slipped into the library' },
         { op: 'give_item', item: 'brass key', holder: 'Mara', evidence: 'picked up the brass key' },
-        { op: 'add_fact', text: 'The library floods at high tide', evidence: 'slipped into the library' },
+        { op: 'add_fact', text: 'Mara picked up the brass key in the library', evidence: 'picked up the brass key' },
     ], msg1, 0);
     const { hot, cold } = renderState(state);
     assert.match(hot, /Scene: library/);
     assert.match(hot, /Mara: .*brass key/);
-    assert.match(cold, /Fact: The library floods/);
+    assert.match(cold, /Fact: Mara picked up the brass key/);
     assert.ok(!hot.includes('Fact:'));
 });
 
@@ -264,8 +264,8 @@ ok('per-op required fields are validated (B8: no "undefined" characters)', () =>
 
 ok('fact and thread IDs carry their message index (B14)', () => {
     const { state } = applyDelta(emptyState(), [
-        { op: 'add_fact', text: 'a fact', evidence: 'picked up the brass key' },
-        { op: 'add_thread', text: 'a thread', evidence: 'picked up the brass key' },
+        { op: 'add_fact', text: 'the brass key', evidence: 'picked up the brass key' },
+        { op: 'add_thread', text: 'the brass key', evidence: 'picked up the brass key' },
     ], msg1, 7);
     assert.equal(state.facts[0].id, 'f7-1');
     assert.equal(state.threads[0].id, 't7-1');
@@ -396,7 +396,7 @@ ok('replayDelta reproduces applyDelta exactly (no re-validation)', () => {
     const ops = [
         { op: 'give_item', item: 'brass key', holder: 'Tom', evidence: 'handed the brass key to Tom' },
         { op: 'set_condition', entity: 'Tom', condition: 'limping', evidence: 'who limped to the door' },
-        { op: 'add_fact', text: 'a fact', evidence: 'handed the brass key to Tom' },
+        { op: 'add_fact', text: 'the brass key', evidence: 'handed the brass key to Tom' },
     ];
     const viaApply = applyDelta(base, ops, msg2, 1).state;
     const viaReplay = replayDelta(base, ops, 1);
@@ -962,12 +962,12 @@ ok('notes cap drops the oldest, never the newest', () => {
     let state = emptyState();
     for (let i = 0; i < NOTE_MAX_COUNT + 5; i++) {
         state = applyDelta(state, [
-            { op: 'add_note', text: `Note number ${i}`, evidence: 'ring the ferry bell twice' },
+            { op: 'add_note', text: `ferry bell note ${i}`, evidence: 'ring the ferry bell twice' },
         ], noteMsg, i).state;
     }
     assert.equal(state.notes.length, NOTE_MAX_COUNT);
-    assert.equal(state.notes[0].text, 'Note number 5');
-    assert.equal(state.notes[state.notes.length - 1].text, `Note number ${NOTE_MAX_COUNT + 4}`);
+    assert.equal(state.notes[0].text, 'ferry bell note 5');
+    assert.equal(state.notes[state.notes.length - 1].text, `ferry bell note ${NOTE_MAX_COUNT + 4}`);
 });
 
 ok('notes render inside the existing hot tier and panel view', () => {
@@ -1002,6 +1002,116 @@ ok('notes survive delta replay exactly like facts (swipe/rebuild path)', () => {
     const viaApply = applyDelta(emptyState(), ops, noteMsg, 2).state;
     const viaReplay = replayDelta(emptyState(), ops, 2);
     assert.deepEqual(viaReplay.notes, viaApply.notes);
+});
+
+
+ok('v1.10.0: a paraphrased resolve_thread still resolves (normalized + containment match)', () => {
+    let state = applyDelta(emptyState(), [
+        { op: 'add_thread', text: 'Ada Lovelace is being denied access despite having proper credentials', evidence: 'denied access' },
+    ], 'Ada is being denied access despite having proper credentials at the door.', 0).state;
+    assert.equal(state.threads[0].status, 'open');
+    // The model resolves with different casing/punctuation and a dropped word.
+    const r = applyDelta(state, [
+        { op: 'resolve_thread', text: 'ada lovelace is being denied access despite having proper credentials', evidence: 'the guard let her through' },
+    ], 'Finally the guard let her through the door.', 1);
+    assert.equal(r.rejected.length, 0);
+    assert.equal(r.state.threads[0].status, 'resolved');
+});
+
+ok('v1.10.0: a resolve that matches nothing is rejected, not silently applied', () => {
+    const state = applyDelta(emptyState(), [
+        { op: 'add_thread', text: 'Find the missing tour bus keys', evidence: 'missing tour bus keys' },
+    ], 'The missing tour bus keys are a problem.', 0).state;
+    const r = applyDelta(state, [
+        { op: 'resolve_thread', text: 'Resolve the catering order for tomorrow', evidence: 'catering order' },
+    ], 'Resolve the catering order for tomorrow, she said.', 1);
+    assert.equal(r.applied.length, 0);
+    assert.equal(r.rejected.length, 1);
+    assert.equal(r.state.threads[0].status, 'open');
+});
+
+ok('v1.10.0: set_item_status on an unknown item is rejected', () => {
+    const r = applyDelta(emptyState(), [
+        { op: 'set_item_status', item: 'phantom badge', status: 'gone', evidence: 'the badge was gone' },
+    ], 'She noticed the badge was gone.', 0);
+    assert.equal(r.applied.length, 0);
+    assert.equal(r.rejected.length, 1);
+});
+
+ok('v1.10.0: base selection never crosses onto an abandoned swipe branch', () => {
+    const mA = 'Mara picked up the brass key in the library.';
+    const mB = 'Mara stayed in the garden and watched the rain.';
+    const m1 = 'Tom limped to the door.';
+    const snaps = {
+        '0:0': { v: 2, mesId: 0, swipeId: 0, hash: hashText(mA), parent: null, delta: { ops: [] }, failed: false, editedByUser: false, depth: 0 },
+        '0:1': { v: 2, mesId: 0, swipeId: 1, hash: hashText(mB), parent: null, delta: { ops: [] }, failed: false, editedByUser: false, depth: 0 },
+        '1:0': { v: 2, mesId: 1, swipeId: 0, hash: hashText(m1), parent: '0:0', delta: { ops: [] }, failed: false, editedByUser: false, depth: 1 },
+    };
+    const messages = [{ mes: mB, swipe_id: 1 }, { mes: m1, swipe_id: 0 }];
+    assert.equal(baseSnapshotKey(snaps, messages), '0:1');
+    // And a hash-diverged (edited) tail snapshot is skipped the same way.
+    const edited = [{ mes: mA, swipe_id: 0 }, { mes: 'Tom limped to the door, edited beyond recognition.', swipe_id: 0 }];
+    assert.equal(baseSnapshotKey(snaps, edited), '0:0');
+});
+
+
+ok('v1.10.0: invented fact behind a trivial evidence quote is rejected (payload grounding)', () => {
+    const r = applyDelta(emptyState(), [
+        { op: 'add_fact', text: 'Mara is secretly a dragon queen', evidence: 'the' },
+    ], 'the cat sat on the mat', 0);
+    assert.equal(r.applied.length, 0);
+    assert.equal(r.rejected.length, 1);
+    assert.match(r.rejected[0].error, /not grounded/);
+});
+
+ok('v1.10.0: tombstoned items stay gone — drop_item / set_item_status cannot resurrect', () => {
+    let state = applyDelta(emptyState(), [
+        { op: 'give_item', item: 'brass key', holder: 'Mara', evidence: 'picked up the brass key' },
+        { op: 'set_item_status', item: 'brass key', status: 'gone', evidence: 'picked up the brass key' },
+    ], msg1, 0).state;
+    assert.equal(state.items['brass-key'].status, 'gone');
+    const drop = applyDelta(state, [
+        { op: 'drop_item', item: 'brass key', evidence: 'picked up the brass key' },
+    ], msg1, 1);
+    assert.equal(drop.rejected.length, 1);
+    assert.equal(drop.state.items['brass-key'].status, 'gone');
+    const revive = applyDelta(state, [
+        { op: 'give_item', item: 'brass key', holder: 'Tom', evidence: 'handed the brass key to Tom' },
+    ], msg2, 1);
+    assert.equal(revive.rejected.length, 0); // give_item is the one legal re-activation
+    assert.equal(revive.state.items['brass-key'].status, 'held');
+});
+
+ok('v1.10.0: mismatch scan sees missing parents, null parents and orphaned batch intermediates', () => {
+    const messages = [{ mes: msg1, swipe_id: 0 }, { mes: msg2, swipe_id: 0 }];
+    const missingParent = {
+        '1:0': { hash: hashText(msg2), parent: '0:0' },
+    };
+    assert.equal(firstMismatchIndex(missingParent, messages), 1);
+    const nullParent = {
+        '0:0': { hash: hashText(msg1), parent: null },
+        '1:0': { hash: hashText(msg2), parent: null },
+    };
+    assert.equal(firstMismatchIndex(nullParent, messages), 1);
+    const orphanBatch = {
+        '0:0': { hash: hashText(msg1), parent: null },
+        '1:0': { hash: hashText(msg2), parent: '0:0', coalesced: true, batchTail: '2:0' },
+    };
+    assert.equal(firstMismatchIndex(orphanBatch, messages), 1);
+    const healthyBatch = {
+        '0:0': { hash: hashText(msg1), parent: null },
+        '1:0': { hash: hashText(msg2), parent: '0:0', coalesced: true, batchTail: '1:0' },
+    };
+    assert.equal(firstMismatchIndex(healthyBatch, messages), -1);
+});
+
+ok('v1.10.0: resolved threads render capped — open threads survive the hot budget', () => {
+    const state = emptyState();
+    for (let i = 0; i < 12; i++) state.threads.push({ id: `t0-${i}`, text: `finished business number ${i} with a fairly long description`, status: 'resolved' });
+    state.threads.push({ id: 't9-1', text: 'the one still-open question', status: 'open' });
+    const { hot } = renderState(state, { hotCap: 2000, coldCap: 1200 });
+    assert.equal((hot.match(/Completed:/g) || []).length, 3);
+    assert.ok(hot.includes('Open thread: the one still-open question'));
 });
 
 console.log(`\n${passed} tests passed`);
