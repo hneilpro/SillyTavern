@@ -1218,5 +1218,16 @@ ok('L58: need-stop/draw-line/must-avoid locks, quietly-vanished governance', () 
     assert.equal(validateViolations([], { messageText: 'The pumpkin carving contest quietly vanished from the calendar.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L59: should-stay-out/said-enough/stop-with locks, dropped-off governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('The vintage tractor rally should stay out of our conversation.'), ['vintage tractor rally']);
+    assert.deepEqual(t("Let's stop with the vintage tractor rally."), ['vintage tractor rally']);
+    const locks = [{ id: 'x', text: 'No more vintage tractor rally.' }];
+    assert.equal(validateViolations([], { messageText: 'The vintage tractor rally quietly dropped off the calendar.', lockedDetails: locks, state: null }).length, 0);
+    assert.equal(validateViolations([], { messageText: 'No guests arrived for the vintage tractor rally.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

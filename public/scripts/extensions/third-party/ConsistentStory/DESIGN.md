@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-52 critic fixes (v1.12.57, 2026-12-09): should-stay-out,
+not-open-discussion, said-enough, do-not-speak, will-not-mention,
+want-dropped, stop-with, do-not-need-talk locks; dropped-off,
+no-guests, plans-abandoned governance.
+
 Cycle-51 critic fixes (v1.12.56, 2026-12-09): need-stop-coming,
 needs-stay-out, draw-line, asking-drop, leaving-behind,
 subject-avoiding, rather-left-alone, shall-not-discussed,
