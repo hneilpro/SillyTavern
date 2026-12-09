@@ -1,4 +1,4 @@
-// Consistent Story v1.12.95 — auto-generated continuity ledger for the
+// Consistent Story v1.12.96 — auto-generated continuity ledger for the
 // current chat: who is where, who holds what, conditions, relationships,
 // facts and open threads. See DESIGN.md for the full design and the
 // research behind it. Short version:

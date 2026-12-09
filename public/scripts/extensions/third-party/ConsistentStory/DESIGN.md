@@ -1,5 +1,9 @@
 # Consistent Story — design notes
 
+Cycle-91 critic fixes (v1.12.96, 2026-12-09): consider/
+treat/regard/count/think-of history locks; then-was/became
+reversal. Governance fully clean.
+
 Cycle-90 critic fixes (v1.12.95, 2026-12-09): colon
 infinitive, hint/trace/word-of, bare outlaw, mum-on locks;
 drew-blanks/nothing, crickets-met, made-zero, bought-

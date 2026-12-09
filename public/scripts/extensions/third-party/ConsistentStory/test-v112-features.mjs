@@ -1658,5 +1658,14 @@ ok('L97: colon-infinitive/hint/outlaw/mum-on locks, drew-blanks governance', () 
     assert.equal(validateViolations([], { messageText: 'The amber clocktower bazaar drew blanks.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L98: consider-history locks, then-was-mentioned reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Consider the ivory banjo pageant history.'), ['ivory banjo pageant']);
+    const locks = [{ id: 'x', text: 'No more ivory banjo pageant.' }];
+    assert.ok(validateViolations([], { messageText: 'The ivory banjo pageant went unmentioned, then was mentioned.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
