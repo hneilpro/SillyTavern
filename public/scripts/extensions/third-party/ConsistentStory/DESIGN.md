@@ -1,5 +1,9 @@
 # Consistent Story — design notes
 
+Cycle-139 critic fixes (v1.13.44, 2026-12-09): done-and-final,
+should-we-scrap, they're-canceling locks; interest/tickets/
+handful/reviews governance; strong-attendance guard.
+
 Cycle-138 critic fixes (v1.13.43, 2026-12-09): done-and-final,
 should-we-forget, will-we, canceling, subject-closed,
 doesn't-want, this-is-it, forever-no, no-ok locks; arguments
