@@ -1637,5 +1637,16 @@ ok('L95: verb-particle up/away locks', () => {
     assert.deepEqual(t('Box the marigold puppet matinee up.'), ['marigold puppet matinee']);
 });
 
+ok('L96: record/eschew/ties/mum/whisper/unnamed/outside/dismiss locks, washout governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Eschew the pearl violin showcase.'), ['pearl violin showcase']);
+    assert.deepEqual(t('Cut ties with the pearl violin showcase.'), ['pearl violin showcase']);
+    assert.deepEqual(t('Dismiss the pearl violin showcase.'), ['pearl violin showcase']);
+    const locks = [{ id: 'x', text: 'No more pearl violin showcase.' }];
+    assert.equal(validateViolations([], { messageText: 'The pearl violin showcase was a washout.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

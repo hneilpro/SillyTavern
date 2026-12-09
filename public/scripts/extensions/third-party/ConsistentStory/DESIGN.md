@@ -1,5 +1,12 @@
 # Consistent Story — design notes
 
+Cycle-89 critic fixes (v1.12.94, 2026-12-09): record/away-
+from, eschew/forgo, ties/door/curtain, done-with, mum/mouth,
+whisper/murmur, breathe/utter/say/name, unnamed, nobody-
+names, unspeakable, here/house colon, outside/take-away,
+out/off particle locks; junk strips; washout/crickets/
+failed/nothing/abolished governance.
+
 Cycle-88 critic fixes (v1.12.93, 2026-12-09): verb-particle
 up/away locks both word orders; leave strip (pack-up-and-
 leave present fact). Governance/reversal fully clean.
