@@ -2351,5 +2351,14 @@ ok('L167: change-topic-comma locks, millions-streamed reversal', () => {
     assert.ok(validateViolations([], { messageText: 'Only twenty people came to the violet meadow puppet supper, but millions streamed it.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L168: switching-the-topic locks, attendance-feeble governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Switching the topic, no cobalt willow puppet market.'), ['cobalt willow puppet market']);
+    const locks = [{ id: 'x', text: 'No more cobalt willow puppet market.' }];
+    assert.equal(validateViolations([], { messageText: 'Attendance was feeble for the cobalt willow puppet market.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

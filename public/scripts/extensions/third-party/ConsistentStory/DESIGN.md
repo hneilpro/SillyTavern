@@ -1,5 +1,12 @@
 # Consistent Story — design notes
 
+Cycle-161 critic fixes (v1.13.66, 2026-12-09): switching-the-
+topic, chat-finished, contraction-colon, done-with-conversation,
+close/drop/end/kill-topic, shut/wrap-topic, honestly-colon,
+pronoun-for-good locks; for-good junk suppression; attendance/
+interest/seats governance; tuned-in/logged-on/viral/queues/
+everybody-did/hit reversal.
+
 Cycle-160 critic fixes (v1.13.65, 2026-12-09): change/switch-
 the-topic, thread-finished, close-matter, you've-decided,
 drop-conversation, contraction-colon, enough-of-that locks;
