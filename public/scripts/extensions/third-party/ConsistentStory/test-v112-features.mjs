@@ -720,5 +720,20 @@ ok('L16: governed list walk-back uses actual lock terms, not fixtures', () => {
     assert.equal(validateViolations([], { messageText: 'The drum beat sounded.', lockedDetails: locks, state: null }).length, 1);
 });
 
+ok('L17: e-plurals, plural list governance, post-term tightening, scope', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('No more winter tires.'), ['winter tire']);
+    assert.deepEqual(t('No more big red paper lanterns.'), ['big red paper lantern']);
+    assert.deepEqual(t('No more paper lanterns in the garden.'), ['paper lantern']);
+    assert.deepEqual(t('No paper lanterns, please.'), ['paper lantern']);
+    const locks = [{ id: 'x', text: 'No more paper lanterns or violin practice or rooftop gardens.' }];
+    assert.equal(validateViolations([], { messageText: 'Neither paper lanterns nor violin practice came up.', lockedDetails: locks, state: null }).length, 0);
+    assert.equal(validateViolations([], { messageText: 'Paper lanterns glowed, not candles.', lockedDetails: locks, state: null }).length, 1);
+    assert.equal(validateViolations([], { messageText: 'Paper lanterns were nowhere to be seen.', lockedDetails: locks, state: null }).length, 0);
+    assert.equal(validateViolations([], { messageText: 'She could not see any paper lanterns.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

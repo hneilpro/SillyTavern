@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-10 critic fixes (v1.12.15, 2026-12-08): e-plural
+singularization, plural list governance, post-term negation
+tightened against over-exemption, nowhere/no-longer/could-not-see
+governance, four-word topics, possessives, in/on/for scope, and
+no-X-please / let's-not-mention / never-X-again lock forms.
+
 Cycle-9 critic fix (v1.12.14, 2026-12-08): governed-negation
 walk-back filler is built from the lock's actual terms, not
 hardcoded fixture words — a compliant reply naming two real

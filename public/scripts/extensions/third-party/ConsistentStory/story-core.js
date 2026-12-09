@@ -1104,7 +1104,7 @@ const LOCKED_NEGATION_STOP = new Set([
     'today', 'tonight', 'please', 'ever', 'anymore', 'any', 'the',
     'a', 'an', 'of', 'that', 'this', 'it', 'them', 'those', 'these',
     'talk', 'talking', 'mention', 'mentioning', 'about', 'discuss',
-    'discussing', 'else', 'whatever', 'stuff', 'like', 'too', 'either',
+    'discussing', 'else', 'whatever', 'stuff', 'like', 'too', 'either', 'already',
 ]);
 
 // Topics a locked detail explicitly forbids, parsed from negation
@@ -1125,6 +1125,9 @@ export function lockedForbiddenTerms(details) {
         /(?:^|[.!?…;]\s*)(?:(?:okay|right|so|well|and|please|from now on|absolutely|starting now|i said|seriously|enough)[,\s]+)*no more\s+([^.!?…;]+)/gi,
         /\b(?:never|do not|don't|dont|stop|quit)(?:\s+ever)?\s+(?:mention|mentioning|talk|talking|discuss|discussing|bring up)\s+(?:about\s+)?([^.!?…;]+)/gi,
         /(?:^|[.!?…;]\s*)(?:(?:okay|right|so|well|and|please|from now on|absolutely|starting now|i said|seriously|enough)[,\s]+)*no\s+([^.!?…;]+?)\s+(?:anymore|again)\b/gi,
+        /(?:^|[.!?…;]\s*)no\s+([^.!?…;,]+?)(?:,\s*please|\s+please)\b/gi,
+        /\blet'?s not\s+(?:mention|talk about|discuss)\s+([^.!?…;]+)/gi,
+        /(?:^|[.!?…;]\s*)never\s+([^.!?…;]+?)\s+again\b/gi,
     ];
     for (const detail of normalizeLockedDetails(details)) {
         for (const pattern of patterns) {
@@ -1165,19 +1168,19 @@ export function lockedForbiddenTerms(details) {
                 // Strip a trailing prepositional clause ("harbour
                 // bell at dawn" -> "harbour bell") and a repeated
                 // negation ("and no more foghorn" split residue).
-                const cleaned = part.replace(/\s+(?:at|during|before|after)\s+.*$/i, '')
+                const cleaned = part.replace(/\s+(?:at|during|before|after)\s+.*$/i, '').replace(/\s+(?:in|on|for)\s+(?:the|this|that)\s+.*$/i, '')
                     .replace(/^\s*(?:no more|also)\s+/i, '')
                     .replace(/\s+\w+ing\s*$/i, '');
                 // Hyphenated topics keep their stopwords
                 // ("state-of-the-art rig" must not collapse to
                 // "state art rig" — cycle-4).
-                const words = normalizeForMatch(cleaned).split(' ')
+                const words = normalizeForMatch(cleaned.replace(/'s\b/gi, '')).split(' ')
                     .filter(w => w && (cleaned.includes('-') || !LOCKED_NEGATION_STOP.has(w)));
                 // A long part means a trailing clause began ("No
                 // more X, we are done for the night and leaving
                 // now") — stop, or clause words like "leaving"
                 // become forbidden terms (critic M4).
-                if (words.length > (cleaned.includes('-') ? 6 : 3)) break;
+                if (words.length > (cleaned.includes('-') ? 6 : 4)) break;
                 if (!words.length) continue;
                 // Singularize the last word so a plural lock
                 // ("No more harbour bells") also catches the
@@ -1189,7 +1192,7 @@ export function lockedForbiddenTerms(details) {
                 if (IRREGULAR[last]) words[words.length - 1] = IRREGULAR[last];
                 else if (last.length > 4 && /ies$/.test(last)) words[words.length - 1] = `${last.slice(0, -3)}y`;
                 else if (last.length > 3 && /s$/.test(last) && !/ss$/.test(last) && !['news', 'series', 'species'].includes(last)) {
-                    words[words.length - 1] = last.replace(/es$/, '').replace(/s$/, '');
+                    words[words.length - 1] = /(?:s|x|z|ch|sh)es$/.test(last) ? last.slice(0, -2) : last.slice(0, -1);
                 }
                 const term = words.join(' ');
                 if (term.length < 3) continue;
@@ -1251,7 +1254,7 @@ export function deterministicLockedViolations(messageText, lockedDetails) {
                 if (!termWords.every((tw, k) => words[wi + k] === tw
                     || (k === termWords.length - 1 && (words[wi + k] === `${tw}s` || words[wi + k] === `${tw}es`)))) continue;
                 wordFormFound = true;
-                const FILLER = new Set(['the', 'a', 'an', 'any', 'another', 'again', 'further', 'more', 'longer', 'sign', 'sound', 'sight', 'of', 'mention', 'mentioned', 'talk', 'about', 'or', 'nor', 't', 'single', 'one', ...terms.flatMap(x => x.term.split(' '))]);
+                const FILLER = new Set(['the', 'a', 'an', 'any', 'another', 'again', 'further', 'more', 'longer', 'sign', 'sound', 'sight', 'of', 'mention', 'mentioned', 'talk', 'about', 'or', 'nor', 't', 'single', 'one', 'see', 'find', 'could', 'can', 'did', ...terms.flatMap(x => x.term.split(' ').flatMap(w => [w, `${w}s`, `${w}es`]))]);
                 let governed = false;
                 for (let bi = wi - 1; bi >= Math.max(0, wi - 8); bi--) {
                     if (['no', 'not', 'never', 'without', 'didnt', 'dont', 'wont', 'wasnt', 'isnt', 'couldnt', 'arent', 'neither', 'wasn', 'isn', 'couldn', 'didn', 'don', 'won', 'aren'].includes(words[bi])) {
@@ -1265,8 +1268,12 @@ export function deterministicLockedViolations(messageText, lockedDetails) {
                 // Post-term negation governs too ("The harbour
                 // bell did not ring", "never rang" — cycle-8).
                 if (!governed) {
-                    const after = words.slice(wi + termWords.length, wi + termWords.length + 3);
-                    if (after.some(w => ['not', 'never', 'didn', 'doesn', 'wasn', 'isn'].includes(w))) governed = true;
+                    const after = words.slice(wi + termWords.length, wi + termWords.length + 4);
+                    if (after[0] === 'nowhere' || after[1] === 'nowhere' || (after[0] === 'no' && after[1] === 'longer')) governed = true;
+                    else if (['did', 'does', 'was', 'were', 'is', 'are', 'has', 'have'].includes(after[0])
+                        && (after[1] === 'not' || after[1] === 'never') && !['just', 'only'].includes(after[2])) governed = true;
+                    else if (['didn', 'doesn', 'wasn', 'isn', 'weren', 'aren'].includes(after[0])) governed = true;
+                    else if (after[0] === 'never' && ['rang', 'sounded', 'happened', 'came', 'appeared', 'returned', 'occurred'].includes(after[1])) governed = true;
                 }
                 if (!governed) { ungoverned = true; break; }
             }
