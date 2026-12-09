@@ -1303,5 +1303,22 @@ ok('L66: consider-closed/retire/dredge locks, waned governance, revived reversal
     assert.ok(validateViolations([], { messageText: 'The maple syrup festival was cancelled last year but revived today.', lockedDetails: locks, state: null }).length > 0);
 });
 
+ok('L67: cycle-60 clusters, absence governance, broad reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t("I don't want to discuss the saffron dumpling supper."), ['saffron dumpling supper']);
+    assert.deepEqual(t('Omit the saffron dumpling supper from conversation.'), ['saffron dumpling supper']);
+    assert.deepEqual(t('Speaking of the saffron dumpling supper is forbidden.'), ['saffron dumpling supper']);
+    assert.deepEqual(t('Nobody mention the saffron dumpling supper.'), ['saffron dumpling supper']);
+    assert.deepEqual(t('Bury the saffron dumpling supper.'), ['saffron dumpling supper']);
+    assert.deepEqual(t('The saffron dumpling supper has been cancelled.'), ['saffron dumpling supper']);
+    const locks = [{ id: 'x', text: 'No more saffron dumpling supper.' }];
+    for (const m of ['Nobody came to the saffron dumpling supper.', 'The saffron dumpling supper withered away.', 'No tickets were sold for the saffron dumpling supper.', 'Talk about the saffron dumpling supper stopped.'])
+        assert.equal(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length, 0, m);
+    for (const m of ['The saffron dumpling supper was shelved, then revived.', 'The saffron dumpling supper was banned, so they held it in secret.', 'No mention of the saffron dumpling supper, apart from the posters on every wall.'])
+        assert.ok(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length > 0, m);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

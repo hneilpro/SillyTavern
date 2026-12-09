@@ -1,5 +1,13 @@
 # Consistent Story — design notes
 
+Cycle-60 critic fixes (v1.12.65, 2026-12-09): wide lock sweep
+(don't-want-discuss, cease-mention, shall-not-spoken,
+omit-from, taboo, veil, forgotten, off-agenda, on-ice,
+discussion-stop verbs, nobody-mention, never/may-not,
+needs-to-go, silence, another-word, conversation-away,
+dead-subject, bury/axe, cancelled/happen/called-off);
+absence governance sweep; broad reversal guard.
+
 Cycle-59 critic fixes (v1.12.64, 2026-12-09): consider-closed,
 closed-book, move-beyond, bring-into, shelved/retire,
 belongs-past, wide-berth, shall-remain, buried, dredge-up,
