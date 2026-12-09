@@ -701,5 +701,16 @@ ok('L14: more lock prefixes/scope/nor, filler segments, governed both ways', () 
     assert.equal(validateViolations([], { messageText: "It wasn't the harbour bell.", lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L15: post-term negation, neither-articles, either, unclothed', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    assert.deepEqual(lockedForbiddenTerms([{ id: 'a', text: 'No more foghorn either' }]).map(x => x.term), ['foghorn']);
+    const locks = [{ id: 'x', text: 'No more harbour bell or foghorn or anything' }];
+    for (const msg of ['The harbour bell did not ring.', 'The harbour bell never rang.', 'Neither a harbour bell nor a foghorn sounded.', 'Not a single harbour bell rang.']) {
+        assert.equal(validateViolations([], { messageText: msg, lockedDetails: locks, state: null }).length, 0, msg);
+    }
+    assert.equal(validateViolations([], { messageText: 'The harbour bell rang.', lockedDetails: locks, state: null }).length, 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

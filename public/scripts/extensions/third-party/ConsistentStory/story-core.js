@@ -477,7 +477,7 @@ function applyOpUnchecked(state, op, mesId) {
             // was already rejected by validation.
             if (Array.isArray(op.items)) {
                 const items = normalizeOutfitItems(op.items)
-                    .filter(i => !/^(?:completely |fully |totally |stark )?(naked|none|nothing|nude|bare)(?: at all)?$/i.test(i.name.trim()));
+                    .filter(i => !/^(?:completely |fully |totally |stark )?(naked|none|nothing|nude|bare|unclothed)(?: at all)?$/i.test(i.name.trim()));
                 ensureCharacter(state, op.entity).outfit = items;
                 break;
             }
@@ -491,7 +491,7 @@ function applyOpUnchecked(state, op, mesId) {
             // message never mentions clothing. A hedge is not a fact —
             // drop the op instead of storing prose as an outfit.
             if (/^(not specified|unspecified|unknown|not mentioned|not stated)\b/i.test(outfit)) break;
-            ensureCharacter(state, op.entity).outfit = /^(?:completely |fully |totally |stark )?(naked|none|nothing|nude|bare)(?: at all)?$/i.test(outfit) ? [] : outfit;
+            ensureCharacter(state, op.entity).outfit = /^(?:completely |fully |totally |stark )?(naked|none|nothing|nude|bare|unclothed)(?: at all)?$/i.test(outfit) ? [] : outfit;
             break;
         }
         case 'set_condition':
@@ -1104,7 +1104,7 @@ const LOCKED_NEGATION_STOP = new Set([
     'today', 'tonight', 'please', 'ever', 'anymore', 'any', 'the',
     'a', 'an', 'of', 'that', 'this', 'it', 'them', 'those', 'these',
     'talk', 'talking', 'mention', 'mentioning', 'about', 'discuss',
-    'discussing', 'else', 'whatever', 'stuff', 'like', 'too',
+    'discussing', 'else', 'whatever', 'stuff', 'like', 'too', 'either',
 ]);
 
 // Topics a locked detail explicitly forbids, parsed from negation
@@ -1251,9 +1251,9 @@ export function deterministicLockedViolations(messageText, lockedDetails) {
                 if (!termWords.every((tw, k) => words[wi + k] === tw
                     || (k === termWords.length - 1 && (words[wi + k] === `${tw}s` || words[wi + k] === `${tw}es`)))) continue;
                 wordFormFound = true;
-                const FILLER = new Set(['the', 'a', 'an', 'any', 'another', 'again', 'further', 'more', 'longer', 'sign', 'sound', 'sight', 'of', 'mention', 'mentioned', 'talk', 'about', 'or', 'nor', 't', 'harbour', 'bell', 'foghorn']);
+                const FILLER = new Set(['the', 'a', 'an', 'any', 'another', 'again', 'further', 'more', 'longer', 'sign', 'sound', 'sight', 'of', 'mention', 'mentioned', 'talk', 'about', 'or', 'nor', 't', 'single', 'one', 'harbour', 'bell', 'foghorn']);
                 let governed = false;
-                for (let bi = wi - 1; bi >= Math.max(0, wi - 5); bi--) {
+                for (let bi = wi - 1; bi >= Math.max(0, wi - 8); bi--) {
                     if (['no', 'not', 'never', 'without', 'didnt', 'dont', 'wont', 'wasnt', 'isnt', 'couldnt', 'arent', 'neither', 'wasn', 'isn', 'couldn', 'didn', 'don', 'won', 'aren'].includes(words[bi])) {
                         // Sentence-initial "No, ..." is an answer,
                         // not a governing negation.
@@ -1261,6 +1261,12 @@ export function deterministicLockedViolations(messageText, lockedDetails) {
                         governed = true; break;
                     }
                     if (!FILLER.has(words[bi])) break;
+                }
+                // Post-term negation governs too ("The harbour
+                // bell did not ring", "never rang" — cycle-8).
+                if (!governed) {
+                    const after = words.slice(wi + termWords.length, wi + termWords.length + 3);
+                    if (after.some(w => ['not', 'never', 'didn', 'doesn', 'wasn', 'isn'].includes(w))) governed = true;
                 }
                 if (!governed) { ungoverned = true; break; }
             }

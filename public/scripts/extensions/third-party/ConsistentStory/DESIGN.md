@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-8 critic fixes (v1.12.13, 2026-12-08): post-term negation
+governs ("did not ring"); neither/nor with articles and
+not-a-single forms exempt; "either" is a stopword; unclothed
+clears outfit.
+
 Cycle-7 critic fixes (v1.12.12, 2026-12-08): more lock prefixes
 and scope suffixes parse; nor/& split topics; filler segments
 (okay/thanks/period) mint nothing; governed negation handles
