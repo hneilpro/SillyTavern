@@ -1568,5 +1568,16 @@ ok('L88: modal-forget/stay-silent/topic-closed-colon locks', () => {
     assert.deepEqual(t('Topic closed: the purple accordion bazaar.'), ['purple accordion bazaar']);
 });
 
+ok('L89: taboo-colon/ought-forget/over-colon locks, halted governance, then-held reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Taboo: the silver meadow orchestra.'), ['silver meadow orchestra']);
+    assert.deepEqual(t('We ought to forget the silver meadow orchestra.'), ['silver meadow orchestra']);
+    const locks = [{ id: 'x', text: 'No more silver meadow orchestra.' }];
+    assert.equal(validateViolations([], { messageText: 'The silver meadow orchestra was halted indefinitely.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: 'The silver meadow orchestra was deferred, then held.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

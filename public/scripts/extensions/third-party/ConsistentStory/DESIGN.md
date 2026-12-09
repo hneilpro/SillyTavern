@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-82 critic fixes (v1.12.87, 2026-12-09): taboo colon,
+ought/need/have/do-forget, tell-everyone, ensure-nobody,
+over/finished colon, clam/hush-up locks; halted/paused/
+attendance/welcomed governance; then-held/recalled reversal.
+
 Cycle-81 critic fixes (v1.12.86, 2026-12-09): modal/subject
 forget-drop-avoid, stay-silent, closed-colon locks.
 Governance/reversal fully clean.
