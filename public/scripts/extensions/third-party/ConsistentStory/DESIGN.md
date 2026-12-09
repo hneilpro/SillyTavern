@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-32 critic fixes (v1.12.37, 2026-12-08): had-it-with,
+end-of-story, talk-stops, not-mentioning, closed-subject,
+will-not-hear, has-to-go, behind-us, not-up-for-discussion
+locks; disbanded/axed/abandoned/came-to-nothing governance.
+
 Cycle-31 critic fixes (v1.12.36, 2026-12-08): ban/veto/scratch,
 stop-X-talk, keep-quiet, brought-up, through-with, not-allowed,
 forbidden-topic, cease/refrain, not-a-peep, spare-us locks;

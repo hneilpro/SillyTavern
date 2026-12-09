@@ -991,5 +991,18 @@ ok('L38: ban/keep-quiet/through-with locks, scratched/shelved governance', () =>
     }
 });
 
+ok('L39: had-it/closed-subject/not-up-for-discussion locks, disbanded governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t("I've had it with the book club."), ['book club']);
+    assert.deepEqual(t('Book club is not up for discussion.'), ['book club']);
+    assert.deepEqual(t('We shall not speak of the book club.'), ['book club']);
+    const locks = [{ id: 'x', text: 'No more book club.' }];
+    for (const msg of ['The book club was disbanded.', 'Nobody breathed a word about the book club.', 'The book club came to nothing.']) {
+        assert.equal(validateViolations([], { messageText: msg, lockedDetails: locks, state: null }).length, 0, msg);
+    }
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
