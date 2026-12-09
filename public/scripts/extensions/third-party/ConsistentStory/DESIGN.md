@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-44 critic fixes (v1.12.49, 2026-12-08): keep-off-table,
+bring-into, insist-drop, forbidden-subject, stop-bringing-up,
+avoid-entirely, prohibited, will-not-be-discussed, dwell,
+needn't, rule-out locks; scoped cancelled/banned guards;
+forgotten/ignored/not-held governance.
+
 Cycle-43 critic fixes (v1.12.48, 2026-12-08): need-not and
 no-need-to-discuss locks. 69/72 locks, 44/44 compliant, 12/12
 violating clean this cycle.

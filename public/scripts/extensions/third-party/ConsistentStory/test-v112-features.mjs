@@ -1128,5 +1128,18 @@ ok('L50: need-not/no-need-discuss locks', () => {
     assert.deepEqual(t('There is no need to discuss the harvest parade.'), ['harvest parade']);
 });
 
+ok('L51: keep-off-table/insist-drop locks, scoped-cancel guard, forgotten governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Please keep the lantern festival off the table.'), ['lantern festival']);
+    assert.deepEqual(t('I insist we drop the lantern festival.'), ['lantern festival']);
+    assert.deepEqual(t("Don't dwell on the lantern festival."), ['lantern festival']);
+    const locks = [{ id: 'x', text: 'No more lantern festival.' }];
+    assert.equal(validateViolations([], { messageText: 'The lantern festival was cancelled on Tuesday, so they held it on Wednesday.', lockedDetails: locks, state: null }).length, 1);
+    assert.equal(validateViolations([], { messageText: 'The lantern festival was forgotten.', lockedDetails: locks, state: null }).length, 0);
+    assert.equal(validateViolations([], { messageText: 'The lantern festival was not held.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
