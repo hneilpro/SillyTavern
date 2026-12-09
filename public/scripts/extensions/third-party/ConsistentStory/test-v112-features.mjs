@@ -1977,5 +1977,16 @@ ok('L128: just-cancel/want locks, storytelling term, sales-pitiful governance, a
     assert.ok(validateViolations([], { messageText: 'Attendance at the amberfield lantern walk was stellar.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L129: want-drop/please-cancel locks, did-awfully governance, record-breaking reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('I want to drop the marigold lane orchard tour.'), ['marigold lane orchard tour']);
+    assert.deepEqual(t('Please cancel the marigold lane orchard tour.'), ['marigold lane orchard tour']);
+    const locks = [{ id: 'x', text: 'No more marigold lane orchard tour.' }];
+    assert.equal(validateViolations([], { messageText: 'The marigold lane orchard tour did awfully.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: 'Attendance at the marigold lane orchard tour was record-breaking.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

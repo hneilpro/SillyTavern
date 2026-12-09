@@ -1,5 +1,13 @@
 # Consistent Story — design notes
 
+Cycle-122 critic fixes (v1.13.27, 2026-12-09): can't-talked,
+want-drop, new-rule-comma, have/ought/need, gonna/planning-on,
+'d, lead-ins, questions, told-you, from-now-cancel, for-good,
+off-schedule, please/said/seriously/look-cancel, modal-cancel,
+all-of-us-drop, pronoun-topic, cancelled-period, banned,
+took-off-calendar locks; did/went-awfully, no-cheers
+governance; record-breaking reversal. Governance 157/160.
+
 Cycle-121 critic fixes (v1.13.26, 2026-12-09): just/simply/
 kindly-cancel, enough-talking, must-not-talked, want, rule,
 need/have/ought, gonna/planning-on, 'd, lead-ins, let's/can/
