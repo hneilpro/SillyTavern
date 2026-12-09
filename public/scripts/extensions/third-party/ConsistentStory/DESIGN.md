@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-58 critic fixes (v1.12.63, 2026-12-09): want-no-further-
+mention, putting-to-bed, hereby-forbidden, dead-to-us,
+no-one-is-to-mention, not-going-back, park-permanently locks;
+no-invitations governance.
+
 Cycle-57 critic fixes (v1.12.62, 2026-12-09): leave-alone
 variants, entirely strip, can't-hear-anymore,
 not-discussed-here locks. Governance 48/48 clean.

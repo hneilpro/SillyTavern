@@ -1274,5 +1274,18 @@ ok('L64: leave-alone variants, entirely strip, cant-hear locks', () => {
     assert.deepEqual(t("I can't hear about the cobalt kettle parade anymore."), ['cobalt kettle parade']);
 });
 
+ok('L65: no-further-mention/putting-to-bed/dead-to-us locks, no-invitations governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('I want no further mention of the marigold seed swap.'), ['marigold seed swap']);
+    assert.deepEqual(t('We are putting the marigold seed swap to bed.'), ['marigold seed swap']);
+    assert.deepEqual(t('The marigold seed swap is dead to us.'), ['marigold seed swap']);
+    assert.deepEqual(t("Let's park the marigold seed swap permanently."), ['marigold seed swap']);
+    const locks = [{ id: 'x', text: 'No more marigold seed swap.' }];
+    assert.equal(validateViolations([], { messageText: 'No invitations were sent for the marigold seed swap.', lockedDetails: locks, state: null }).length, 0);
+    assert.equal(validateViolations([], { messageText: 'No guests arrived for the marigold seed swap.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
