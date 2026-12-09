@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-131 critic fixes (v1.13.36, 2026-12-09): has-to-forget,
+pronoun-that-for-good, cancelled-understand, done-clear,
+he's-banned, closing/ending, finished, close, don't-need,
+topic-finished/over locks; chapter suffix strip; weak/
+modest/went-grimly governance; largest-crowd reversal.
+
 Cycle-130 critic fixes (v1.13.35, 2026-12-09): everybody-
 has-to-drop, pronoun-for-good, cancelled-clear, closing/
 ending, done-right, don't-need-bring-up, we-finished,

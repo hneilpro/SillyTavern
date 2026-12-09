@@ -2068,5 +2068,16 @@ ok('L137: everybody-has-to-drop/decided-forget locks', () => {
     assert.deepEqual(t('We decided to forget the maplewood harvest gala.'), ['maplewood harvest gala']);
 });
 
+ok('L138: has-to-forget/close locks, attendance-weak governance, largest-crowd reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Everybody has to forget the saffron willow puppet brunch.'), ['saffron willow puppet brunch']);
+    assert.deepEqual(t('Close the saffron willow puppet brunch.'), ['saffron willow puppet brunch']);
+    const locks = [{ id: 'x', text: 'No more saffron willow puppet brunch.' }];
+    assert.equal(validateViolations([], { messageText: 'Attendance was weak at the saffron willow puppet brunch.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: 'The saffron willow puppet brunch had the largest crowd ever.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
