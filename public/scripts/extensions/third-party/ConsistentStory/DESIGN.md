@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-130 critic fixes (v1.13.35, 2026-12-09): everybody-
+has-to-drop, pronoun-for-good, cancelled-clear, closing/
+ending, done-right, don't-need-bring-up, we-finished,
+decided-forget, imperative-for-good locks. Governance
+53/53, violating 35/35.
+
 Cycle-129 critic fixes (v1.13.34, 2026-12-09): modal
 call-off subjects, pronoun-for-good, cancelled-clear,
 banned-for-good, closing/ending, done-emphatic, don't-need-

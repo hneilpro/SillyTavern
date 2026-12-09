@@ -2061,5 +2061,12 @@ ok('L136: everybody-has-to/pronoun-for-good locks', () => {
     assert.deepEqual(t('Shut it down for good, the copper willow kite fair.'), ['copper willow kite fair']);
 });
 
+ok('L137: everybody-has-to-drop/decided-forget locks', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Everybody has to drop the maplewood harvest gala.'), ['maplewood harvest gala']);
+    assert.deepEqual(t('We decided to forget the maplewood harvest gala.'), ['maplewood harvest gala']);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
