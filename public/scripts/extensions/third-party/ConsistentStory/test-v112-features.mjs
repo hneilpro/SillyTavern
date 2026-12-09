@@ -2469,5 +2469,14 @@ ok('L180: turn-backs locks, fervour-fizzled governance', () => {
     assert.equal(validateViolations([], { messageText: 'Fervour fizzled for the tangerine lighthouse puppet regatta.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L181: kibosh locks, interest-petered-away governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.ok(t('We should put the kibosh on the quilted otter parade.').includes('quilted otter parade'));
+    const locks = [{ id: 'x', text: 'No more quilted otter parade.' }];
+    assert.equal(validateViolations([], { messageText: 'Interest petered away for the quilted otter parade.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

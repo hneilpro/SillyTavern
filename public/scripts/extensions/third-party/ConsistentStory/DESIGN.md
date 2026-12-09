@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-174 critic fixes (v1.13.79, 2026-12-09): kibosh/
+leave-in-dust/break-ties verb locks, topic-moot predicates,
+no-going-over mention bans; predicament junk suppression;
+petered-away/fanfare governance; crowds-loved-it reversal.
+
 Cycle-173 critic fixes (v1.13.78, 2026-12-09): turn-backs/
 wide-berth verb locks, topic-done-for predicates, no-alluding
 mention bans; curtain/situation junk suppression; fervour/
