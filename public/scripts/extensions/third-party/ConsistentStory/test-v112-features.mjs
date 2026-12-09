@@ -2010,5 +2010,16 @@ ok('L131: look-forget/shall-call-off locks, sales-shocking governance, record-at
     assert.ok(validateViolations([], { messageText: 'The saffron meadow lantern parade had record attendance.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L132: everyone-cancel locks, sales-horrible governance, broke-records reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Everyone should cancel the willowbrook farmers market.'), ['willowbrook farmers market']);
+    assert.deepEqual(t('That topic is done: the willowbrook farmers market.'), ['willowbrook farmers market']);
+    const locks = [{ id: 'x', text: 'No more willowbrook farmers market.' }];
+    assert.equal(validateViolations([], { messageText: 'Sales were horrible for the willowbrook farmers market.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: 'Attendance at the willowbrook farmers market broke records.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
