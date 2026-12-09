@@ -1384,5 +1384,19 @@ ok('L72: cycle-65 clusters, fading governance, reversal verbs', () => {
         assert.ok(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length > 0, m);
 });
 
+ok('L73: refuse-all/should-not-discussed/to-rest locks, unsold governance, until reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Refuse all discussion of the silver birch picnic.'), ['silver birch picnic']);
+    assert.deepEqual(t('Put the silver birch picnic to rest.'), ['silver birch picnic']);
+    assert.deepEqual(t('No one must mention the silver birch picnic.'), ['silver birch picnic']);
+    const locks = [{ id: 'x', text: 'No more silver birch picnic.' }];
+    for (const m of ['The silver birch picnic went by unnoticed.', 'Tickets for the silver birch picnic went unsold.', 'No bookings came in for the silver birch picnic.', 'The silver birch picnic amounted to nothing.'])
+        assert.equal(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length, 0, m);
+    for (const m of ['Nobody mentioned the silver birch picnic until noon.', 'The silver birch picnic was banned, but everyone went anyway.', 'The silver birch picnic was cancelled, yet it happened.'])
+        assert.ok(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length > 0, m);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

@@ -1,5 +1,12 @@
 # Consistent Story — design notes
 
+Cycle-66 critic fixes (v1.12.71, 2026-12-09): refuse-all,
+should-not-discussed/brought-up, put/lay-to-rest,
+further-banned, bar/barred, stop-X-discussion,
+forbidden-topic, must-mention, won't-be-discussed locks;
+unnoticed/unsold/no-interest/no-bookings/amounted governance;
+until/went-anyway/relaunched/started-again reversal.
+
 Cycle-65 critic fixes (v1.12.70, 2026-12-09): leave/stays-out,
 talk-stop verbs, keep-away/hands-off/verboten, unmentioned,
 resurrect/revive, lid/anything-but, comments, save-breath,
