@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-151 critic fixes (v1.13.56, 2026-12-09): direction/thread
+lead-ins, say-colon, never-conducting, no-way-discussing,
+under-no-circumstances-speak-of, decided-colon, then-no locks;
+junk-term suppression (subject/topic/decision/book/word);
+people/tickets/momentum governance. Violating 61/61.
+
 Cycle-150 critic fixes (v1.13.55, 2026-12-09): thread/direction
 lead-ins, moving-ahead, word-on-this, had-our-say, no-way-
 conducting, never-holding, under-no-circumstances-bring-up,

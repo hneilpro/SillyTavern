@@ -2258,5 +2258,15 @@ ok('L157: new-thread locks, seventy-people governance', () => {
     assert.equal(validateViolations([], { messageText: 'Seventy people attended the lavender pier puppet gala.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L158: fresh-direction locks, ninety-people governance, junk suppression', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Fresh direction: no maple creek lantern market.'), ['maple creek lantern market']);
+    assert.deepEqual(t('Drop the subject, no maple creek lantern market.'), ['maple creek lantern market']);
+    const locks = [{ id: 'x', text: 'No more maple creek lantern market.' }];
+    assert.equal(validateViolations([], { messageText: 'Ninety people attended the maple creek lantern market.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
