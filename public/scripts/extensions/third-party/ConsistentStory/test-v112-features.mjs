@@ -944,5 +944,18 @@ ok('L34: not-doing/off-table locks, were-cancelled governance', () => {
     }
 });
 
+ok('L35: for-the-last-time/refuse locks, has-been governance, scoped ban', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('For the last time, no chess tournament.'), ['chess tournament']);
+    assert.deepEqual(t('I refuse to discuss the chess tournament.'), ['chess tournament']);
+    assert.deepEqual(t('Please stop with the chess tournament.'), ['chess tournament']);
+    const locks = [{ id: 'x', text: 'No more chess tournament.' }];
+    assert.equal(validateViolations([], { messageText: 'The chess tournament has been called off.', lockedDetails: locks, state: null }).length, 0);
+    assert.equal(validateViolations([], { messageText: 'The chess tournament got cancelled.', lockedDetails: locks, state: null }).length, 0);
+    assert.equal(validateViolations([], { messageText: 'The chess tournament was banned from the hall, so they held it outside.', lockedDetails: locks, state: null }).length, 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

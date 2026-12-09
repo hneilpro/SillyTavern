@@ -1233,6 +1233,21 @@ export function lockedForbiddenTerms(details) {
         /\bcan we please drop\s+(?:the subject of\s+)?(?:the\s+)?([^.!?…;?]+)/gi,
         /(?:^|[.!?…;]\s*)(?:the\s+)?([^.!?…;,]+?)\s+shouldn'?t be mentioned\b/gi,
         /(?:^|[.!?…;]\s*)no\s+([^.!?…;,]+),\s*period\b/gi,
+        /\bfor the last time,\s*no\s+([^.!?…;]+)/gi,
+        /\bseriously,\s*drop\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /(?:^|[.!?…;]\s*)no\s+([^.!?…;,]+?)\s+talk,\s*okay\b/gi,
+        /\bcan we just not do\s+(?:the\s+)?([^.!?…;?]+)/gi,
+        /\blet'?s give\s+(?:the\s+)?([^.!?…;]+?)\s+a miss\b/gi,
+        /(?:^|[.!?…;]\s*)(?:the\s+)?([^.!?…;,]+?)\s+is (?:out|a no-go|off)\b/gi,
+        /\bnot going to\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\brefuse to discuss\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bdon'?t even think about\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /(?:^|[.!?…;]\s*)([^.!?…;,]+),\s*never again\b/gi,
+        /\bdon'?t want any\s+([^.!?…;,]+?)\s+talk\b/gi,
+        /\bdon'?t want to hear another word about\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bnot another\s+([^.!?…;,]+?)\s+story\b/gi,
+        /\bplease stop with\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bquit it with\s+(?:the\s+)?([^.!?…;]+)/gi,
         /\bcan we please not\s+(?:talk about|mention|discuss)\s+(?:the\s+)?([^.!?…;?]+)/gi,
         /\bcould we not\s+(?:talk about|mention|discuss)\s+(?:the\s+)?([^.!?…;?]+)/gi,
         /\bthat is enough of\s+(?:the\s+)?([^.!?…;]+)/gi,
@@ -1376,7 +1391,7 @@ export function deterministicLockedViolations(messageText, lockedDetails) {
                 const FILLER = new Set(['the', 'a', 'an', 'any', 'another', 'again', 'further', 'more', 'longer', 'sign', 'sound', 'sight', 'of', 'mention', 'mentioned', 'talk', 'about', 'or', 'nor', 'and', 't', 'single', 'one', 'see', 'find', 'could', 'can', 'did', 'saw', 'heard', 'noticed', 'found', 'seen', 'one', 'had', 'mentioning', 'talking', 'would', 'again', 'discussing', 'discuss', 'discussed', 'said', 'want', 'wanted', 'off', 'table', 'out', 'question', 'ruled', 'hear', 'talked', 'spoke', 'refused', 'to', 'avoided', 'word', 'made', 'kept', 'brought', 'up', 'bring', 'sing', 'do', 'gave', 'turned', 'down', 'stayed', 'off', 'done', 'left', 'with', 'alone', 'away', 'been', 'quiet', 'silent', 'done', 'say', 'was', 'stayed', 'out', 'both', 'cancelled', 'canceled', 'body', 'thing', 'once', 'she', 'he', 'they', 'we', 'i', 'you', ...terms.flatMap(x => x.term.split(' ').flatMap(w => [w, `${w}s`, `${w}es`]))]);
                 let governed = false;
                 for (let bi = wi - 1; bi >= Math.max(0, wi - 8); bi--) {
-                    if (['no', 'not', 'never', 'without', 'didnt', 'dont', 'wont', 'wasnt', 'isnt', 'couldnt', 'arent', 'werent', 'didnt', 'dont', 'wont', 'free', 'rid', 'neither', 'wasn', 'isn', 'couldn', 'didn', 'don', 'won', 'aren', 'weren', 'hadn', 'hasn', 'nobody', 'nothing', 'avoided', 'refused', 'stopped', 'quiet', 'silent', 'done', 'quit', 'skipped', 'declined', 'cancelled', 'dropped', 'banned', 'vetoed', 'scrapped', 'ruled', 'called', 'silent', 'avoided'].includes(words[bi])) {
+                    if (['no', 'not', 'never', 'without', 'didnt', 'dont', 'wont', 'wasnt', 'isnt', 'couldnt', 'arent', 'werent', 'didnt', 'dont', 'wont', 'free', 'rid', 'neither', 'wasn', 'isn', 'couldn', 'didn', 'don', 'won', 'aren', 'weren', 'hadn', 'hasn', 'nobody', 'nothing', 'avoided', 'refused', 'stopped', 'quiet', 'silent', 'done', 'quit', 'skipped', 'declined', 'cancelled', 'dropped', 'banned', 'vetoed', 'scrapped', 'ruled', 'called', 'silent', 'avoided', 'steered', 'wont'].includes(words[bi])) {
                         // Sentence-initial "No, ..." is an answer,
                         // not a governing negation.
                         if (bi === 0 && /^\s*no\s*,/i.test(sentence)) break;
@@ -1388,7 +1403,7 @@ export function deterministicLockedViolations(messageText, lockedDetails) {
                 // bell did not ring", "never rang" — cycle-8).
                 if (!governed) {
                     const after = words.slice(wi + termWords.length, wi + termWords.length + 4);
-                    if (['over', 'ended', 'finished', 'cancelled', 'canceled', 'banned', 'vanished', 'absent'].includes(after[0]) || (after[0] === 'had' && after[1] === 'vanished') || (after[0] === 'failed' && after[1] === 'to') || (after[0] === 'stayed' && after[1] === 'away') || (after[0] === 'could' && after[1] === 'not') || (after[0] === 'topic' && after[2] === 'closed') || ['undiscussed', 'unmentioned'].includes(after[0]) || ['undiscussed', 'unmentioned'].includes(after[1]) || ['over', 'ended'].includes(after[1]) || (['was', 'were', 'is', 'are'].includes(after[0]) && ['called', 'cancelled', 'canceled', 'banned'].includes(after[1])) || (after[0] === 'have' && after[1] === 'been') || (after[0] === 'were' && after[1] === 'off') || (after[0] === 'was' && after[1] === 'ruled') || (after[0] === 'is' && after[1] === 'banned') || after[0] === 'gone' || (after[0] === 'was' && after[1] === 'gone') || after[0] === 'nowhere' || after[1] === 'nowhere' || (after[0] === 'no' && after[1] === 'longer')
+                    if (['over', 'ended', 'finished', 'cancelled', 'canceled', 'banned', 'vanished', 'absent'].includes(after[0]) || (after[0] === 'had' && after[1] === 'vanished') || (after[0] === 'failed' && after[1] === 'to') || (after[0] === 'stayed' && after[1] === 'away') || (after[0] === 'could' && after[1] === 'not') || (after[0] === 'topic' && after[2] === 'closed') || ['undiscussed', 'unmentioned'].includes(after[0]) || ['undiscussed', 'unmentioned'].includes(after[1]) || ['over', 'ended'].includes(after[1]) || (['was', 'were', 'is', 'are'].includes(after[0]) && ['called', 'cancelled', 'canceled', 'banned'].includes(after[1]) && !(after[1] === 'banned' && after[2] === 'from')) || (['have', 'has', 'had'].includes(after[0]) && after[1] === 'been') || (after[0] === 'got' && ['cancelled', 'canceled', 'banned'].includes(after[1])) || (after[0] === 'talk' && after[2] === 'banned') || (after[0] === 'was' && ['removed', 'out'].includes(after[1])) || (after[0] === 'died' && after[1] === 'down') || (after[0] === 'were' && after[1] === 'off') || (after[0] === 'was' && after[1] === 'ruled') || (after[0] === 'is' && after[1] === 'banned') || after[0] === 'gone' || (after[0] === 'was' && after[1] === 'gone') || after[0] === 'nowhere' || after[1] === 'nowhere' || (after[0] === 'no' && after[1] === 'longer')
                         || (['was', 'is', 'were', 'are'].includes(after[0]) && after[1] === 'no' && after[2] === 'longer')) governed = true;
                     else if (['did', 'does', 'was', 'were', 'is', 'are', 'has', 'have'].includes(after[0])
                         && (after[1] === 'not' || after[1] === 'never')

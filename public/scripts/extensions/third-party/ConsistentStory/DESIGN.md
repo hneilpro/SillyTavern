@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-28 critic fixes (v1.12.33, 2026-12-08): for-the-last-time,
+seriously-drop, give-a-miss, is-out/no-go, not-going, refuse,
+don't-even-think, never-again-suffix, please-stop-with locks;
+has-been/got-cancelled/removed governance; scoped ban no longer
+exempts.
+
 Cycle-27 critic fixes (v1.12.32, 2026-12-08): not-doing,
 off-the-table, not-happening, I'm-over, enough-already,
 don't-want-to-talk, please-drop, shouldn't-be-mentioned,
