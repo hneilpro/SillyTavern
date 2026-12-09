@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-31 critic fixes (v1.12.36, 2026-12-08): ban/veto/scratch,
+stop-X-talk, keep-quiet, brought-up, through-with, not-allowed,
+forbidden-topic, cease/refrain, not-a-peep, spare-us locks;
+scratched/taken-off/shelved/fell-through/unspoken governance.
+
 Cycle-30 critic fixes (v1.12.35, 2026-12-08): I-am-done/sick,
 bare spare-me, there-will-be-no, bare forbid locks. Governance
 and violation detection were fully clean this cycle.

@@ -978,5 +978,18 @@ ok('L37: I-am/spare-me/there-will-be-no/forbid locks', () => {
     assert.deepEqual(t('I forbid guitar lessons.'), ['guitar lesson']);
 });
 
+ok('L38: ban/keep-quiet/through-with locks, scratched/shelved governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('I ban the neighborhood barbecue.'), ['neighborhood barbecue']);
+    assert.deepEqual(t('Keep quiet about the neighborhood barbecue.'), ['neighborhood barbecue']);
+    assert.deepEqual(t("We're through with the neighborhood barbecue."), ['neighborhood barbecue']);
+    const locks = [{ id: 'x', text: 'No more neighborhood barbecue.' }];
+    for (const msg of ['The neighborhood barbecue was scratched from the agenda.', 'They shelved the neighborhood barbecue.', 'The neighborhood barbecue fell through.', 'Nobody uttered a word about the neighborhood barbecue.']) {
+        assert.equal(validateViolations([], { messageText: msg, lockedDetails: locks, state: null }).length, 0, msg);
+    }
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
