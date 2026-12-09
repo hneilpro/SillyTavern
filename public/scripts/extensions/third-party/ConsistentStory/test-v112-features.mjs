@@ -1845,5 +1845,15 @@ ok('L115: have-cancelled/decision/frankly locks, handful governance, put-on reve
     assert.ok(validateViolations([], { messageText: 'The maple street bake sale was cancelled, then put on anyway.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L116: have-called-off/going-forward locks, barely-anyone governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('We have called off the cedar porch book fair.'), ['cedar porch book fair']);
+    assert.deepEqual(t('Going forward, no cedar porch book fair.'), ['cedar porch book fair']);
+    const locks = [{ id: 'x', text: 'No more cedar porch book fair.' }];
+    assert.equal(validateViolations([], { messageText: 'Barely anyone came to the cedar porch book fair.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

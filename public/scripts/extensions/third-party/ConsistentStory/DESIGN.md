@@ -1,5 +1,14 @@
 # Consistent Story — design notes
 
+Cycle-109 critic fixes (v1.13.14, 2026-12-09): have-called-
+off, decision variants, basically/going-forward/right-now
+lead-ins, don't-want-anyone, bring-that-up, rather-not-
+talk, new-topic-please, said-drop, nobody-say, will-not-
+talk, chapter-closed, not-reviving, cancelled-for-good,
+wind-up, bring-halt locks; barely/couple/handful/hardly/
+almost/seemed/really/nearly/little-buzz/reviews/tickets
+governance. Violating 52/52 clean.
+
 Cycle-108 critic fixes (v1.13.13, 2026-12-09): have/I/she-
 cancelled, got/has-been-called-off, voted/chose/against
 decision, frankly/today/here lead-ins, don't-want-anyone,
