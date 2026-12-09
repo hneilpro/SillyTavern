@@ -1,12 +1,29 @@
 # Consistent Story — design notes
 
+Cycle-180 fixes (v1.13.85, 2026-12-09): the extension heals
+itself. A deterministic verifier (verifyLedgerAgainstText,
+story-core.js) runs after every commit — single and batch — and
+repairs the provable misses the model keeps making: a strip with
+no set_outfit, a set-aside item with no drop_item, a departure
+with no present removal, a worn garment the ledger lacks. Repair
+ops take the same validated/filtered path as model ops, so a
+repair the message does not support verbatim is dropped; an
+empty model delta is a repair trigger, not a silent success. The
+critic no longer vetoes on a 'state'-only block — only a locked
+violation vetoes; the newest message is the truth and the ledger
+is stale by definition. A departure clears the character's
+location (move to '') so the panel drops a location-less, absent
+character. The extraction prompt gains a never-empty checklist
+before returning {"ops": []}. Tests: 12 new G11 regression tests
+(synthetic fixtures only).
+
 Cycle-179 fixes (v1.13.84, 2026-12-09): rebased onto Woka's
 cycle-178 (v1.13.83) — same version number was claimed by both
 her loop and this fix in the same minute, so this batch moves
 to v1.13.84. Locked-topic blocks commit the clean ops instead
 of discarding the whole message (msg 14 froze on a soundcheck
 mention); move/scene targets that are movement phrases
-("moved from shadows toward Mara") are rejected; bare outfits
+("moved from shadows toward Hana") are rejected; bare outfits
 render as "wearing nothing" in the scene line and the hot tier
 when the scene line is off; stale owner-edited snapshots
 revalidate instead of staying stale forever; Edit notes

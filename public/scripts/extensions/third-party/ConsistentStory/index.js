@@ -1,4 +1,4 @@
-// Consistent Story v1.13.84 — auto-generated continuity ledger for the
+// Consistent Story v1.13.85 — auto-generated continuity ledger for the
 // current chat: who is where, who holds what, conditions, relationships,
 // facts and open threads. See DESIGN.md for the full design and the
 // research behind it. Short version:
@@ -68,7 +68,8 @@ import {
     outfitText, normalizeLockedDetails, renderLockedBlock,
     validateViolations, blockingViolations, userFlagFromViolation,
     pendingFlagFor, resolveUserFlag, escapeHtml, filterLockedOps,
-} from './story-core.js?v=1.13.84';
+    verifyLedgerAgainstText,
+} from './story-core.js?v=1.13.85';
 
 const MODULE = 'consistent_story';
 const LOG = '[ConsistentStory]';
@@ -288,6 +289,7 @@ const EXTRACTION_RULES = [
     'Rules: every op needs "evidence": a verbatim quote copied exactly from the message. Only record durable facts: scene location/time, who is present, character locations, conditions/injuries, who holds which item, item state changes, relationship changes, hard facts, and plot threads opened or resolved. No style, no dialogue summaries, no guesses. If nothing durable changed, return {"ops": []}.',
     'Op shapes: set_scene {location?, time?, present?[], objects?[]}; move {entity, to}; set_outfit {entity, outfit}; set_condition {entity, condition}; set_relationship {entity, with, text}; give_item {item, holder}; drop_item {item, location?}; set_item_status {item, status: intact|damaged|lost|gone}; add_fact {text}; resolve_fact {id or text}; add_thread {text}; resolve_thread {id or text}; add_note {text}.',
     'When an item stops being held, worn or carried — taken away, removed, set aside, put down, dropped, or replaced by something else — record it with drop_item or set_item_status (set_outfit when it was worn), never only as a condition or a fact. A condition saying an item was removed does not remove it from the ledger.',
+    'Before returning {"ops": []}, check the message once more for exactly four things: anyone undressing, stripping, or left bare; any item set aside, put down, dropped, or taken away; anyone leaving, gone, or no longer present; anyone changing clothes. If any of them happened, emit the op for it — an empty delta for such a message is a failure, not a success.',
     'Story notes (add_note): RARELY, when the message holds a small storytelling detail that fits NO other op — the exact wording of a promise, a recurring motif or symbol, a mood beat clearly meant to pay off later — record it as ONE short add_note (a single sentence, under 240 characters). Never use add_note for facts, locations, items or threads (those have their own ops), never summarise the message, and never add more than one note per message. Most messages need no note at all.',
     'Output format: ONLY a JSON object {"ops": [ ... ]}. Every op is a JSON object with "op" set to the op name and "evidence" set to its verbatim quote, plus the fields shown for that op.',
     'Location transitions are the highest-priority change in any message: when anyone enters or leaves a place, goes indoors or outdoors, passes a checkpoint, guard, gate or door, or arrives somewhere new, emit set_scene with the location where the action ENDS (never a place that is only mentioned, faced, or looked at), the FULL updated present list (anyone left behind — a guard at his post, someone who stayed outside — is REMOVED from present), and a move op for each character whose place changed.',
@@ -377,6 +379,39 @@ function buildBatchExtractionPrompt(baseState, entries, { repair = false, scene 
 // ledger, not scene extras, and keep working). Stored deltas from
 // when tracking was on are untouched: history stays history, and
 // reconstruction replays them as recorded.
+
+// v1.13.85 (cycle 180): self-healing commit — the model ops go
+// through the normal filters + validation, then the deterministic
+// verifier reads the same message text against the resulting
+// ledger and repairs the provable misses (a strip with no outfit
+// op, a set-aside item with no drop, a departure with no present
+// removal). Repair ops take the same filtered + validated path as
+// model ops, so a repair the message does not support verbatim is
+// dropped like any invalid op. The call sites keep passing the
+// already-filtered model ops, so this helper only filters the
+// REPAIR ops. Returns { state, applied, rejected, repaired } —
+// `repaired` counts the applied repair ops, so the snapshot can
+// say the fix came from the verifier. An empty model delta is a
+// repair trigger here, not a silent success.
+function applyDeltaVerified(base, ops, fullText, mesId, { lockedDetails = [], segments = null } = {}) {
+    const first = applyDelta(base, ops, fullText, mesId);
+    const segs = segments ?? [{ text: fullText, speaker: '' }];
+    const repair = verifyLedgerAgainstText(first.state, segs);
+    let state = first.state;
+    let applied = [...first.applied];
+    let rejected = [...first.rejected];
+    let repaired = 0;
+    if (repair.ops.length) {
+        const second = applyDelta(state, filterLockedOps(filterSceneOps(repair.ops), lockedDetails), fullText, mesId);
+        state = second.state;
+        applied = [...applied, ...second.applied];
+        rejected = [...rejected, ...second.rejected];
+        repaired = second.applied.length;
+        if (repaired) console.log(LOG, `message ${mesId}: verifier repaired ${repaired} op(s)`, second.applied.map(o => o.op));
+    }
+    return { state, applied, rejected, repaired };
+}
+
 function filterSceneOps(ops) {
     if (settings().sceneEnabled) return ops;
     return (Array.isArray(ops) ? ops : []).filter(op => op?.op !== 'set_outfit')
@@ -501,7 +536,7 @@ async function runExtractionAttempts(promptFor) {
 // delta. A snapshot whose parent is missing restarts at depth 0,
 // which is always a checkpoint, so its state is stored and the chain
 // behind it can never dangle.
-function makeSnapshot({ mesId, swipeId, text, parentKey, parentSnap, delta, state, failed = false, passthrough = false, coalesced = false, batchTail = null, error = null, violations = null, userHeld = false }) {
+function makeSnapshot({ mesId, swipeId, text, parentKey, parentSnap, delta, state, failed = false, passthrough = false, coalesced = false, batchTail = null, error = null, violations = null, userHeld = false, repaired = false }) {
     const depth = parentSnap && Number.isInteger(parentSnap.depth) ? parentSnap.depth + 1 : 0;
     const snap = {
         v: SNAPSHOT_VERSION, mesId, swipeId, hash: hashText(text), parent: parentKey,
@@ -516,6 +551,7 @@ function makeSnapshot({ mesId, swipeId, text, parentKey, parentSnap, delta, stat
     // (user message awaiting the owner's answer) says so on its
     // face, with the validated violations attached.
     if (Array.isArray(violations) && violations.length) snap.violations = violations;
+    if (repaired) snap.repaired = true;
     if (userHeld) snap.userHeld = true;
     if (isCheckpointDepth(depth)) snap.state = state;
     return snap;
@@ -880,11 +916,12 @@ async function extractForMessage(mesId, { force = false, epoch = chatEpoch, stor
     }
     if (violations.length && !message.is_user) {
         const blocking = blockingViolations(violations);
+        const lockedBlocking = blocking.filter(v => v.kind === 'locked');
         recordViolations(storeRef, mesId, swipeId, violations, {
-            advisory: !blocking.length,
+            advisory: !lockedBlocking.length,
             speaker: message.name || 'Character',
         });
-        if (blocking.length) {
+        if (lockedBlocking.length) {
             // v1.13.84 (cycle 179): a locked-TOPIC block used to
             // discard the whole message — one mentioned word froze
             // every state change in the reply (live: msg 14, Hana
@@ -892,15 +929,22 @@ async function extractForMessage(mesId, { force = false, epoch = chatEpoch, stor
             // the message: commit the ops that do not re-record the
             // forbidden topic (filterLockedOps drops those), keep
             // the violation surfaced, and only fall back to the
-            // pass-through when nothing clean remains. A 'state'
-            // block still vetoes the whole message — a reply that
-            // contradicts established facts is not partially trusted.
+            // pass-through when nothing clean remains.
+            // v1.13.85 (cycle 180): ONLY a locked violation still
+            // vetoes. A 'state'-only block no longer does — a state
+            // violation means the newest message changed tracked
+            // state, and the newest message is the truth; the ledger
+            // is stale by definition. Vetoing froze the ledger on
+            // legitimate change (live: the strip message's outfit
+            // change never landed). State-only blocks fall through
+            // to the normal commit below (model ops + verifier),
+            // with the violation recorded as advisory.
             if (blocking.every(v => v.kind === 'locked')) {
-                const { state, applied, rejected } = applyDelta(base, filterLockedOps(filterSceneOps(result.ops), storeRef.lockedDetails), text, mesId);
+                const { state, applied, rejected, repaired } = applyDeltaVerified(base, filterLockedOps(filterSceneOps(result.ops), storeRef.lockedDetails), text, mesId, { lockedDetails: storeRef.lockedDetails, segments: [{ text, speaker: message.name || '' }] });
                 if (rejected.length) console.warn(LOG, `message ${mesId}: ${rejected.length} op(s) rejected`, rejected);
                 if (applied.length) {
                     const snapshot = makeSnapshot({
-                        mesId, swipeId, text, parentKey, parentSnap, delta: { ops: applied }, state, violations: blocking,
+                        mesId, swipeId, text, parentKey, parentSnap, delta: { ops: applied }, state, violations: blocking, repaired: repaired > 0,
                     });
                     storeRef.snapshots[key] = snapshot;
                     mirrorSnapshot(message, swipeId, snapshot);
@@ -910,11 +954,11 @@ async function extractForMessage(mesId, { force = false, epoch = chatEpoch, stor
                     return 'ok';
                 }
             }
-            // Character message contradicting a locked detail or
-            // tracked state: the snapshot does NOT commit — the
-            // pre-message state stays current, and the violation
-            // is surfaced in the panel and on the message with a
-            // regenerate-as-new-swipe fix path.
+            // Character message contradicting a locked detail: the
+            // snapshot does NOT commit — the pre-message state stays
+            // current, and the violation is surfaced in the panel
+            // and on the message with a regenerate-as-new-swipe fix
+            // path.
             const snap = makeSnapshot({
                 mesId, swipeId, text, parentKey, parentSnap, delta: null, state: base, passthrough: true, violations: blocking,
             });
@@ -927,7 +971,7 @@ async function extractForMessage(mesId, { force = false, epoch = chatEpoch, stor
         }
         persist();
     }
-    const { state, applied, rejected } = applyDelta(base, filterLockedOps(filterSceneOps(result.ops), storeRef.lockedDetails), text, mesId);
+    const { state, applied, rejected, repaired } = applyDeltaVerified(base, filterLockedOps(filterSceneOps(result.ops), storeRef.lockedDetails), text, mesId, { lockedDetails: storeRef.lockedDetails, segments: [{ text, speaker: message.name || '' }] });
     if (rejected.length) console.warn(LOG, `message ${mesId}: ${rejected.length} op(s) rejected`, rejected);
     if (applied.length === 0 && rejected.length > 0) {
         // v1.10.0 audit (defect C2): a reply whose ops were ALL
@@ -948,7 +992,7 @@ async function extractForMessage(mesId, { force = false, epoch = chatEpoch, stor
         return 'ok';
     }
     const snapshot = makeSnapshot({
-        mesId, swipeId, text, parentKey, parentSnap, delta: { ops: applied }, state,
+        mesId, swipeId, text, parentKey, parentSnap, delta: { ops: applied }, state, repaired: repaired > 0,
     });
     storeRef.snapshots[key] = snapshot;
     mirrorSnapshot(message, swipeId, snapshot);
@@ -1071,7 +1115,7 @@ async function extractBatch(mesIds, { epoch = chatEpoch, storeRef = store() } = 
         }
         return 'ok';
     }
-    const { state, applied, rejected } = applyDelta(base, filterLockedOps(filterSceneOps(result.ops), storeRef.lockedDetails), combinedText, last);
+    const { state, applied, rejected, repaired } = applyDeltaVerified(base, filterLockedOps(filterSceneOps(result.ops), storeRef.lockedDetails), combinedText, last, { lockedDetails: storeRef.lockedDetails, segments: entries.map(e => ({ text: e.text, speaker: e.speaker })) });
     if (rejected.length) console.warn(LOG, `batch ${first}-${last}: ${rejected.length} op(s) rejected`, rejected);
     // Intermediates carry batchTail (defect H9): their recorded state
     // is the batch base, which is only honest while the tail snapshot
@@ -1092,7 +1136,7 @@ async function extractBatch(mesIds, { epoch = chatEpoch, storeRef = store() } = 
         return 'ok';
     }
     for (const entry of entries.slice(0, -1)) commit(entry, null, base, { coalesced: true, batchTail });
-    commit(entries[entries.length - 1], { ops: applied }, state);
+    commit(entries[entries.length - 1], { ops: applied }, state, { repaired: repaired > 0 });
     persist();
     refreshInjection();
     return 'ok';

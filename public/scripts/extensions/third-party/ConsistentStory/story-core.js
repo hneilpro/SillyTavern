@@ -336,6 +336,11 @@ function missingField(op) {
     switch (op.op) {
         case 'move':
             if (!needText(op.entity)) return 'move requires entity';
+            // v1.13.85: an empty `to` is the departure clear — the
+            // character has left the scene and holds no location
+            // (the panel drops a location-less, absent character).
+            // It is not a missing field.
+            if (op.to === '') return null;
             return needText(op.to) ? null : 'move requires to';
         case 'set_outfit':
             if (!needText(op.entity)) return 'set_outfit requires entity';
@@ -639,6 +644,379 @@ function applyOpsInPlace(state, ops, mesId) {
             applyOpUnchecked(state, op, mesId);
         }
     }
+}
+
+// ---------- self-healing verifier (v1.13.85, cycle 180) ----------
+// The model omits state changes even when the rules name them:
+// live, a strip message returned no set_outfit (its 7-op delta
+// landed on the NEXT message and still carried no outfit), a
+// set-aside message returned no drop_item, and a whole message
+// returned no ops at all — while the ledger kept the stale outfit,
+// the stale held item, and the stale present list. The verifier is
+// a deterministic second pass, not a model call: after every
+// applyDelta it reads the message text against the resulting ledger
+// and emits repair ops for the patterns it can PROVE from the text
+// alone. A repair op is an ordinary op — same validateOp /
+// filterLockedOps / filterSceneOps path as a model op — so a repair
+// can never mint state the validator would not accept, and a repair
+// the message does not support verbatim is dropped like any other
+// invalid op. Pure: takes a state + message segments, returns the
+// repair ops (the caller applies them, so the caller owns the
+// single commit point). The input state is never mutated — the
+// simulation runs on a deep clone.
+
+// Generic garment nouns. No story-specific names here: the
+// verifier must work on any chat, and a story-specific lexicon
+// would be a leak of one chat's content into shared code.
+const VERIFIER_GARMENTS = new Set([
+    'shirt', 't-shirt', 'tshirt', 'blouse', 'blazer', 'jacket', 'coat',
+    'dress', 'skirt', 'panties', 'bra', 'bralette', 'top', 'jeans',
+    'pants', 'trousers', 'shorts', 'shoes', 'heels', 'boots', 'socks',
+    'underwear', 'thong', 'g-string', 'glasses', 'lanyard', 'badge',
+    'umbrella', 'hat', 'cap', 'scarf', 'shawl', 'sweater', 'hoodie',
+    'uniform', 'suit', 'tie', 'belt', 'gloves', 'stockings', 'lingerie',
+    'nightgown', 'robe', 'cardigan', 'vest', 'camisole',
+]);
+
+// State words the verifier may copy into a repaired outfit. Only
+// words in this list, and only when the triggering sentence says
+// them verbatim — the verifier never invents a state.
+const VERIFIER_STATE_WORDS = [
+    'worn', 'damp', 'askew', 'fogged', 'bunched', 'unbuttoned',
+    'open', 'fitted', 'short', 'hanging open',
+];
+
+// Total-nudity phrasing: the whole outfit is gone, not one garment.
+// Deliberately narrow — "bare below the hem" is partial and does
+// NOT match; "completely naked" does.
+const VERIFIER_NUDITY_RES = [
+    /\b(?:completely|fully|totally|stark|utterly)\s+(?:naked|nude|bare)\b/i,
+    /\b(?:stands?|standing|lies|lying)\s+there,?\s+(?:completely\s+)?(?:naked|nude|bare)\b/i,
+    /\bstripped\s+bare\b/i,
+];
+
+// Removal verbs. The garment match is the real guard (a verb alone
+// proves nothing — "she removes the charcoal from the grill" is
+// not an undressing), so adjacency to the garment is not required.
+const VERIFIER_REMOVAL_VERB_RE =
+    /\b(?:slides?|slips?|steps?\s+out\s+of|removes?|takes?\s+off|pulls?\s+off|strips?\s+off|peels?\s+off|sheds?|discards?|doffs?)\b/i;
+
+// Drop / set-aside verbs. "eases ... free" is the one
+// non-adjacent form: the item sits between the verb and "free".
+const VERIFIER_DROP_VERB_RE =
+    /\b(?:sets?\s+aside|puts?\s+down|puts?\s+aside|puts?\s+away|drops?|tosses?\s+aside|lays?\s+down|places?\s+down|eases?\b[^.]{0,40}\bfree)\b/i;
+
+// Departure verbs. The subject (the names before the verb) is
+// resolved separately — a bare "they are gone" names nobody.
+const VERIFIER_DEPARTURE_RES = [
+    /\bis\s+gone\b/i,
+    /\bare\s+gone\b/i,
+    /\bhas\s+left\b/i,
+    /\bhave\s+left\b/i,
+    /\bleft\s+the\s+(?:room|house|building|venue|garden\s+room|green\s+room)\b/i,
+];
+
+// Words that may appear capitalised in a departure subject without
+// being a name (pronouns, conjunctions, sentence starters). They
+// neither resolve nor veto; the rule still needs at least one
+// resolved present name to fire.
+const VERIFIER_SUBJECT_STOPWORDS = new Set([
+    'and', 'the', 'both', 'then', 'now', 'after', 'before', 'when',
+    'while', 'she', 'he', 'they', 'it', 'her', 'his', 'their', 'our',
+    'your', 'my', 'this', 'that', 'these', 'those', 'a', 'an', 'but',
+    'so', 'with', 'without',
+]);
+
+// Split into sentences, keeping the exact substrings — evidence
+// must stay verbatim, so nothing is re-cased or re-spaced. A
+// trailing fragment without terminal punctuation is kept.
+function verifierSentences(text) {
+    const s = String(text ?? '');
+    const out = [];
+    let start = 0;
+    const re = /[.!?…]+/g;
+    let m;
+    while ((m = re.exec(s)) !== null) {
+        out.push(s.slice(start, m.index + m[0].length).trim());
+        start = m.index + m[0].length;
+    }
+    const tail = s.slice(start).trim();
+    if (tail) out.push(tail);
+    return out.filter(Boolean);
+}
+
+function verifierIsUser(name) {
+    return /^you(\s|\(|$)/i.test(String(name ?? '').trim());
+}
+
+function verifierNameTokens(name) {
+    return normalizeForMatch(name).split(' ').filter(w => w.length >= 3 && w !== 'you');
+}
+
+// True when the (normalised) text mentions the name — any of its
+// distinctive tokens, whole-word. "you (Lock)" matches the speaker
+// "Lock" via the token "lock"; "you" itself never matches.
+function verifierMentions(text, name) {
+    const s = ` ${normalizeForMatch(text)} `;
+    for (const tok of verifierNameTokens(name)) {
+        if (s.includes(` ${tok} `)) return true;
+    }
+    return false;
+}
+
+// Who is the sentence about? 1) a present character named in the
+// sentence itself; 2) the speaker, when the speaker is a present
+// non-user character; 3) the single non-user character present.
+// First-person user messages are left to the model: a user message
+// describing someone else must never be attributed to the user.
+function verifierAttribute(sentence, speaker, present) {
+    const list = (present ?? []).map(String);
+    const others = list.filter(n => !verifierIsUser(n));
+    for (const name of others) if (verifierMentions(sentence, name)) return name;
+    if (speaker) {
+        for (const name of others) {
+            if (verifierMentions(speaker, name) || verifierMentions(name, speaker)) return name;
+        }
+    }
+    if (others.length === 1) return others[0];
+    return null;
+}
+
+// Distinctive words of a name: 3+ letters. A two-word run of the
+// name, in order, is distinctive; a single generic noun is not.
+// (Live trap: one character tosses "a fresh band merch shirt"
+// aside — that must never drop another character's "oversized
+// white merch t-shirt". Only the full name or a two-word run of
+// it counts for ledger ITEMS.)
+function verifierDistinctiveWords(name) {
+    return normalizeForMatch(name).split(' ').filter(w => w.length >= 3);
+}
+
+function verifierNameInText(name, text) {
+    const norm = ` ${normalizeForMatch(text)} `;
+    const words = verifierDistinctiveWords(name);
+    if (!words.length) return false;
+    if (norm.includes(` ${normalizeForMatch(name)} `)) return true;
+    for (let i = 0; i + 1 < words.length; i++) {
+        if (norm.includes(` ${words[i]} ${words[i + 1]} `)) return true;
+    }
+    return false;
+}
+
+// Outfit-item matching is scoped to ONE character's outfit (the
+// attribution already pinned who), so the garment noun itself is
+// distinctive enough there: "the panties" removes the attributed
+// character's "sheer black panties", and a non-garment word like
+// "charcoal" never matches because it is not a garment noun.
+function verifierGarmentInText(itemName, text) {
+    if (verifierNameInText(itemName, text)) return true;
+    const words = verifierDistinctiveWords(itemName);
+    const garment = words[words.length - 1];
+    if (!garment || !VERIFIER_GARMENTS.has(garment)) return false;
+    return ` ${normalizeForMatch(text)} `.includes(` ${garment} `);
+}
+
+function verifierGarmentsIn(phrase) {
+    const words = normalizeForMatch(phrase).split(' ');
+    return [...new Set(words.filter(w => VERIFIER_GARMENTS.has(w)))];
+}
+
+// State words the triggering sentence says verbatim, whole-word.
+// "worn" is always included for a reinstated garment.
+function verifierStateWords(sentence) {
+    const norm = ` ${normalizeForMatch(sentence)} `;
+    const out = ['worn'];
+    for (const w of VERIFIER_STATE_WORDS) {
+        if (w === 'worn') continue;
+        if (norm.includes(` ${w} `)) out.push(w);
+    }
+    return [...new Set(out)];
+}
+
+function verifierSameItems(a, b) {
+    const na = normalizeOutfitItems(a);
+    const nb = normalizeOutfitItems(b);
+    if (na.length !== nb.length) return false;
+    return na.every((item, i) =>
+        item.name === nb[i].name
+        && JSON.stringify([...item.states].sort()) === JSON.stringify([...nb[i].states].sort()));
+}
+
+// Repair ops for ONE sentence, against the simulation state.
+// Order inside a sentence: strip, remove, drop, depart, then
+// re-dress — so a message that strips then re-dresses ends
+// dressed, and a removal the strip already covered is a no-op
+// instead of a second op. Each rule applies its ops to the
+// simulation as it goes (applyDelta returns a NEW state — it never
+// mutates — so the next rule reads the post-repair state, and the
+// caller takes the returned state forward to the next sentence).
+// Returns { ops, state }: the applied repair ops and the
+// simulation state after them.
+function verifierRepairsForSentence(sim, sentence, segmentText, speaker) {
+    let cur = sim;
+    const ops = [];
+    const emit = (ruleOps) => {
+        if (!ruleOps.length) return;
+        const r = applyDelta(cur, ruleOps, segmentText, 0);
+        cur = r.state;
+        ops.push(...r.applied);
+    };
+    const present = () => Array.isArray(cur?.scene?.present) ? cur.scene.present : [];
+    const chars = () => cur?.characters ?? {};
+
+    // R1 — total nudity: the whole outfit is gone.
+    if (VERIFIER_NUDITY_RES.some(re => re.test(sentence))) {
+        const who = verifierAttribute(sentence, speaker, present());
+        if (who && chars()[who]) {
+            const items = outfitToItems(chars()[who].outfit ?? []);
+            if (items.length) {
+                emit([{ op: 'set_outfit', entity: who, items: [], evidence: sentence }]);
+            }
+        }
+    }
+
+    // R2 — named-garment removal: the garment leaves the outfit.
+    if (VERIFIER_REMOVAL_VERB_RE.test(sentence)) {
+        const who = verifierAttribute(sentence, speaker, present());
+        if (who && chars()[who]) {
+            const items = outfitToItems(chars()[who].outfit ?? []);
+            const kept = items.filter(it => !verifierGarmentInText(it.name, sentence));
+            if (kept.length !== items.length) {
+                emit([{ op: 'set_outfit', entity: who, items: kept, evidence: sentence }]);
+            }
+        }
+    }
+
+    // R4 — item set aside / dropped by its holder. The actor is the
+    // current holder, and the holder must be named in the message:
+    // a pronoun subject ("he sets it aside") is not enough on its
+    // own, and a single generic noun never matches the item.
+    if (VERIFIER_DROP_VERB_RE.test(sentence)) {
+        const drops = [];
+        for (const item of Object.values(cur?.items ?? {})) {
+            if (!item?.name || !item.holder) continue;
+            if (item.status === 'gone') continue;
+            if (!verifierNameInText(item.name, sentence)) continue;
+            if (!verifierMentions(segmentText, item.holder)) continue;
+            drops.push({ op: 'drop_item', item: item.name, evidence: sentence });
+        }
+        emit(drops);
+    }
+
+    // R5 — departure: the named characters leave present, and their
+    // location clears (an empty `to` is the departure clear — see
+    // missingField — so the panel drops a location-less, absent
+    // character instead of showing a stale place).
+    for (const re of VERIFIER_DEPARTURE_RES) {
+        const m = re.exec(sentence);
+        if (!m) continue;
+        const subject = sentence.slice(0, m.index);
+        const resolved = [];
+        let vetoed = false;
+        for (const cap of subject.match(/[A-Z][a-z]+/g) ?? []) {
+            const low = cap.toLowerCase();
+            if (VERIFIER_SUBJECT_STOPWORDS.has(low)) continue;
+            const hit = present().find(n => verifierMentions(cap, n));
+            if (hit) { if (!resolved.includes(hit)) resolved.push(hit); }
+            else vetoed = true;
+        }
+        if (vetoed || !resolved.length) continue;
+        const newPresent = present().filter(n => !resolved.includes(n));
+        const ops5 = [];
+        if (newPresent.length && newPresent.length !== present().length) {
+            ops5.push({ op: 'set_scene', present: newPresent, evidence: sentence });
+        }
+        for (const name of resolved) {
+            if (chars()[name]?.location) {
+                ops5.push({ op: 'move', entity: name, to: '', evidence: sentence });
+            }
+        }
+        emit(ops5);
+        break;
+    }
+
+    // R3 — worn-garment reinstatement: the message says a character
+    // is wearing something the ledger does not list. Two wordings:
+    // "wearing <garment>" and "<garment> she's wearing", plus
+    // "<garment> stayed on". A ledger item's full name wins over a
+    // bare noun (the item's own name is what the panel shows), and
+    // only items the attributed character holds (or nobody holds)
+    // are candidates — someone else's garment is not theirs.
+    const worn = [];
+    const wearingAfter = /wearing\s+(?:the\s+|a\s+|an\s+)?([^,.;]+)/i.exec(sentence);
+    if (wearingAfter) worn.push(wearingAfter[1]);
+    const wearingBefore = /([\w\s'-]+?)\s+(?:she's|he's|they're|she|he|they)\s+wearing\b/i.exec(sentence);
+    if (wearingBefore) worn.push(wearingBefore[1]);
+    const stayedOn = /([\w\s'-]+?)\s+(?:has|have)\s+(?:somehow\s+)?stayed\s+on\b/i.exec(sentence);
+    if (stayedOn) worn.push(stayedOn[1]);
+    if (worn.length) {
+        const who = verifierAttribute(sentence, speaker, present());
+        if (who && chars()[who]) {
+            const states = verifierStateWords(sentence);
+            let items = outfitToItems(chars()[who].outfit ?? []);
+            let changed = false;
+            for (const phrase of worn) {
+                // Ledger item first (full name), then bare garment noun.
+                let name = null;
+                for (const item of Object.values(cur?.items ?? {})) {
+                    if (!item?.name) continue;
+                    if (item.holder && item.holder !== who) continue;
+                    if (verifierNameInText(item.name, phrase)) { name = item.name; break; }
+                }
+                if (!name) {
+                    const nouns = verifierGarmentsIn(phrase);
+                    if (!nouns.length) continue;
+                    name = nouns[0];
+                }
+                const idx = items.findIndex(it => {
+                    if (verifierNameInText(it.name, name) || verifierNameInText(name, it.name)) return true;
+                    const a = verifierGarmentsIn(it.name);
+                    const b = verifierGarmentsIn(name);
+                    return a.some(g => b.includes(g));
+                });
+                if (idx >= 0) {
+                    if (!verifierSameItems([items[idx]], [{ name: items[idx].name, states }])) {
+                        items = [...items];
+                        items[idx] = { name: items[idx].name, states };
+                        changed = true;
+                    }
+                } else {
+                    items = [...items, { name, states }];
+                    changed = true;
+                }
+            }
+            if (changed) {
+                emit([{ op: 'set_outfit', entity: who, items, evidence: sentence }]);
+            }
+        }
+    }
+
+    return { ops, state: cur };
+}
+
+// The verifier itself. `segments` is one entry per message:
+// [{ text, speaker }] — a single extraction passes one segment,
+// a batch passes its entries in order, so a strip in message 13
+// and a re-dressing in message 24 repair in narrative order even
+// though the batch commits one combined delta. Returns { ops } —
+// the repair ops, in application order. A segment with no provable
+// repair contributes nothing; an empty model delta is a repair
+// trigger here, not a silent success.
+export function verifyLedgerAgainstText(state, segments) {
+    let sim = normalizeState(JSON.parse(JSON.stringify(state ?? emptyState())));
+    const ops = [];
+    const list = Array.isArray(segments) ? segments : [];
+    for (const seg of list) {
+        const text = String(seg?.text ?? '');
+        const speaker = String(seg?.speaker ?? '');
+        if (!text.trim()) continue;
+        for (const sentence of verifierSentences(text)) {
+            const r = verifierRepairsForSentence(sim, sentence, text, speaker);
+            sim = r.state;
+            ops.push(...r.ops);
+        }
+    }
+    return { ops };
 }
 
 // Join lines up to a character cap, WHOLE lines only (audit B10):

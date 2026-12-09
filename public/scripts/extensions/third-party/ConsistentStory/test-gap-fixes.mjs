@@ -17,6 +17,7 @@ import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import {
     emptyState, applyDelta, normalizeState, NOTE_MAX_COUNT,
+    verifyLedgerAgainstText,
 } from './story-core.js';
 
 let passed = 0;
@@ -220,7 +221,7 @@ await test('G7: Story Handoff renders the exported ledger with Consistent Story\
 });
 
 // ------------------------------------------------------------------
-// G8/G9/G10 — v1.13.84 (cycle 178): the locked-topic whole-message
+// G8/G9/G10 — v1.13.83 (cycle 178): the locked-topic whole-message
 // veto, the missing item-removal rule, and stale owner edits that
 // were never revalidated. Same source seam as G3/G4/G5: index.js
 // cannot be imported in node.
@@ -245,6 +246,138 @@ await test('G10: stale owner-edited snapshots are requeued for revalidation inst
     const extract = bodyBetween('async function extractForMessage', 'async function extractBatch');
     const hashBranch = extract.slice(0, extract.indexOf('sticky: never overwrite'));
     assert.match(hashBranch, /existing\.stale = false/, 'a hash-matching edited snapshot keeps its stale flag — nothing clears it');
+});
+
+
+// ------------------------------------------------------------------
+// G11 — v1.13.85 (cycle 180): the self-healing verifier. The model
+// omitted state changes the rules already named (a strip with no
+// set_outfit, a set-aside item with no drop, a departure with no
+// present removal, a whole message with no ops), so the extension
+// now re-reads the message text against the ledger itself and
+// repairs the provable misses. All fixtures are synthetic
+// (Mara/Tom, garden room) — never real chat text.
+// ------------------------------------------------------------------
+function verifierState() {
+    const state = emptyState();
+    state.scene.location = 'inside the garden room';
+    state.scene.present = ['Mara', 'Tom', 'you'];
+    state.characters['Mara'] = { location: 'inside the garden room', outfit: [{ name: 'crimson dress', states: ['worn'] }, { name: 'woollen shawl', states: ['worn'] }], condition: '', holding: [], relationships: {} };
+    state.characters['Tom'] = { location: 'inside the garden room', outfit: [{ name: 'linen shirt', states: ['worn'] }], condition: '', holding: ['wooden-flute'], relationships: {} };
+    state.characters['you'] = { location: 'inside the garden room', outfit: '', condition: '', holding: [], relationships: {} };
+    state.items['wooden-flute'] = { name: 'wooden flute', holder: 'Tom', location: null, status: 'held' };
+    state.items['emerald-silk-scarf'] = { name: 'emerald silk scarf', holder: 'Mara', location: null, status: 'held' };
+    return state;
+}
+
+// Apply the verifier's repairs the way the commit path does, and
+// return the resulting state. Repair ops that fail validation are
+// dropped here exactly as in production.
+function repairedState(state, text, speaker) {
+    const v = verifyLedgerAgainstText(state, [{ text, speaker }]);
+    const r = applyDelta(state, v.ops, text, 1);
+    assert.equal(r.rejected.length, 0, `repair ops rejected: ${JSON.stringify(r.rejected)}`);
+    return { state: r.state, ops: v.ops };
+}
+
+await test('G11: a strip with no outfit op is repaired to an empty outfit', () => {
+    const { state, ops } = repairedState(verifierState(),
+        'Mara slides the crimson dress down and stands there, completely naked.', 'Mara');
+    assert.equal(ops.length, 1, `expected exactly one repair op, got ${JSON.stringify(ops)}`);
+    assert.equal(ops[0].op, 'set_outfit');
+    assert.deepEqual(ops[0].items, []);
+    assert.deepEqual(state.characters['Mara'].outfit, []);
+    assert.equal(state.characters['Tom'].outfit[0].name, 'linen shirt', 'repair must not touch another character');
+});
+
+await test('G11: removing one garment keeps the rest of the outfit', () => {
+    const { state, ops } = repairedState(verifierState(),
+        'Mara slips off her woollen shawl and drapes it over the chair.', 'Mara');
+    assert.equal(ops.length, 1, `expected one repair op, got ${JSON.stringify(ops)}`);
+    assert.deepEqual(state.characters['Mara'].outfit, [{ name: 'crimson dress', states: ['worn'] }]);
+});
+
+await test('G11: an item set aside by its holder is dropped', () => {
+    const { state, ops } = repairedState(verifierState(),
+        'Tom eases the wooden flute free and sets it aside.', 'Tom');
+    assert.equal(ops.length, 1, `expected one repair op, got ${JSON.stringify(ops)}`);
+    assert.equal(ops[0].op, 'drop_item');
+    assert.equal(state.items['wooden-flute'].status, 'dropped');
+    assert.equal(state.items['wooden-flute'].holder, null);
+    assert.deepEqual(state.characters['Tom'].holding, []);
+});
+
+await test('G11: a single generic noun never drops the wrong item (the fresh-shirt trap)', () => {
+    const state = verifierState();
+    state.items['woollen-shawl'] = { name: 'woollen shawl', holder: 'Mara', location: null, status: 'held' };
+    const v = verifyLedgerAgainstText(state, [{ text: 'Tom tosses the shawl aside.', speaker: 'Tom' }]);
+    assert.equal(v.ops.length, 0, `a bare noun must not drop Mara's shawl: ${JSON.stringify(v.ops)}`);
+    assert.equal(state.items['woollen-shawl'].holder, 'Mara', 'the item must stay held');
+});
+
+await test('G11: a departure removes the character from present and clears their location', () => {
+    const { state, ops } = repairedState(verifierState(),
+        'Tom is gone, having left without a word.', 'Mara');
+    assert.ok(ops.some(o => o.op === 'set_scene'), `no set_scene repair: ${JSON.stringify(ops)}`);
+    assert.ok(ops.some(o => o.op === 'move' && o.entity === 'Tom' && o.to === ''), `no location-clearing move: ${JSON.stringify(ops)}`);
+    assert.deepEqual(state.scene.present, ['Mara', 'you']);
+    assert.equal(state.characters['Tom'].location, '');
+});
+
+await test('G11: partial exposure is NOT total nudity — no repair', () => {
+    const v = verifyLedgerAgainstText(verifierState(), [{ text: 'Mara feels bare below the hem of her crimson dress.', speaker: 'Mara' }]);
+    assert.equal(v.ops.length, 0, `partial exposure must not empty the outfit: ${JSON.stringify(v.ops)}`);
+});
+
+await test('G11: a worn garment the ledger lacks is reinstated, with its state words', () => {
+    const state = verifierState();
+    state.characters['Mara'].outfit = [];
+    const { state: out, ops } = repairedState(state,
+        "The emerald silk scarf she's wearing is soft and warm. Her glasses have somehow stayed on her face, though they're askew and fogged.", 'Mara');
+    assert.equal(ops.length, 2, `expected two repair ops, got ${JSON.stringify(ops)}`);
+    assert.deepEqual(out.characters['Mara'].outfit, [
+        { name: 'emerald silk scarf', states: ['worn'] },
+        { name: 'glasses', states: ['worn', 'askew', 'fogged'] },
+    ]);
+});
+
+await test('G11: a strip in one message and a re-dressing in the next repair in narrative order', () => {
+    const v = verifyLedgerAgainstText(verifierState(), [
+        { text: 'Mara slides the crimson dress down and stands there, completely naked.', speaker: 'Mara' },
+        { text: "The emerald silk scarf she's wearing is soft and warm.", speaker: 'Mara' },
+    ]);
+    const combined = v.ops.length ? 'Mara slides the crimson dress down and stands there, completely naked. The emerald silk scarf she\'s wearing is soft and warm.' : '';
+    const r = applyDelta(verifierState(), v.ops, combined, 1);
+    assert.equal(r.rejected.length, 0, `batch-order repairs rejected: ${JSON.stringify(r.rejected)}`);
+    assert.deepEqual(r.state.characters['Mara'].outfit, [{ name: 'emerald silk scarf', states: ['worn'] }]);
+});
+
+await test('G11: a move with an empty destination clears the location (departure clear)', () => {
+    const state = verifierState();
+    const r = applyDelta(state, [{ op: 'move', entity: 'Tom', to: '', evidence: 'Tom is gone.' }], 'Tom is gone.', 1);
+    assert.equal(r.rejected.length, 0, `empty-to move rejected: ${JSON.stringify(r.rejected)}`);
+    assert.equal(r.state.characters['Tom'].location, '');
+});
+
+await test('G11: the verifier never mutates its input state', () => {
+    const state = verifierState();
+    const before = JSON.stringify(state);
+    verifyLedgerAgainstText(state, [{ text: 'Mara stands there, completely naked.', speaker: 'Mara' }]);
+    assert.equal(JSON.stringify(state), before, 'verifyLedgerAgainstText mutated the input state');
+});
+
+await test('G11: a state-only critic block no longer vetoes — only a locked violation does', () => {
+    const body = bodyBetween('async function extractForMessage', 'async function extractBatch');
+    assert.match(body, /lockedBlocking = blocking\.filter\(v => v\.kind === 'locked'\)/, 'no locked-only split of the blocking violations');
+    assert.match(body, /if \(lockedBlocking\.length\)/, 'the veto branch is still gated on any blocking violation, not locked-only');
+    assert.match(body, /A 'state'-only block no longer does/, 'no comment documenting the state-only fall-through');
+});
+
+await test('G11: both commit paths run the verifier, and the prompt has the never-empty check', () => {
+    const single = bodyBetween('async function extractForMessage', 'async function extractBatch');
+    assert.match(single, /applyDeltaVerified\(/, 'extractForMessage does not commit through applyDeltaVerified');
+    assert.match(indexSrc, /applyDeltaVerified\(base, filterLockedOps\(filterSceneOps\(result\.ops\), storeRef\.lockedDetails\), combinedText, last/, 'extractBatch does not commit through applyDeltaVerified');
+    assert.match(indexSrc, /Before returning \{"ops": \[\]\}, check the message once more/, 'EXTRACTION_RULES has no never-empty checklist line');
 });
 
 console.log(`\n${passed} passed, ${failures.length} failed`);
