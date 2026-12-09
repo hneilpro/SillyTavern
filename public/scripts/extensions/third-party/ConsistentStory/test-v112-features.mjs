@@ -1667,5 +1667,16 @@ ok('L98: consider-history locks, then-was-mentioned reversal', () => {
     assert.ok(validateViolations([], { messageText: 'The ivory banjo pageant went unmentioned, then was mentioned.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L99: regard-as-over/deem/history-colon/shall-mention locks, crashed governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Regard the jade marimba festival as over.'), ['jade marimba festival']);
+    assert.deepEqual(t('Nobody shall mention the jade marimba festival.'), ['jade marimba festival']);
+    const locks = [{ id: 'x', text: 'No more jade marimba festival.' }];
+    assert.equal(validateViolations([], { messageText: 'The jade marimba festival crashed and burned.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: 'The jade marimba festival was banned, then allowed.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

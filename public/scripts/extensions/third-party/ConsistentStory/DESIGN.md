@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-92 critic fixes (v1.12.97, 2026-12-09): regard-as-over,
+deem/judge/call/pronounce/declare/mark, history idioms/colon,
+shall/will-mention locks; crashed/bought-ticket governance;
+then-busy/got/allowed/welcomed reversal.
+
 Cycle-91 critic fixes (v1.12.96, 2026-12-09): consider/
 treat/regard/count/think-of history locks; then-was/became
 reversal. Governance fully clean.
