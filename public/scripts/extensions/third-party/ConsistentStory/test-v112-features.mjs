@@ -2496,5 +2496,14 @@ ok('L183: gate locks, interest-wilted governance', () => {
     assert.equal(validateViolations([], { messageText: 'Interest wilted for the cobalt meadow puppet bazaar.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L184: close-ranks locks, thrill-fizzled governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.ok(t('We should close ranks against the amber willow puppet market.').includes('amber willow puppet market'));
+    const locks = [{ id: 'x', text: 'No more amber willow puppet market.' }];
+    assert.equal(validateViolations([], { messageText: 'Thrill fizzled for the amber willow puppet market.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

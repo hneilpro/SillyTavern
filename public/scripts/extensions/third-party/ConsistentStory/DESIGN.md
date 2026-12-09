@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-177 critic fixes (v1.13.82, 2026-12-09): close-ranks/
+deaf-ear verb locks, topic-outdated predicates, no-carrying-on
+mention bans; segment/body junk suppression; thrill/faded-down
+governance; queues-snaked reversal. Bare leave/quit excluded
+(broke leave-alone forms); modal-only.
+
 Cycle-176 critic fixes (v1.13.81, 2026-12-09): gate/cold-
 shoulder verb locks, topic-dead-end predicates, no-whispering
 mention bans; page/ticket junk suppression; wilted/died
