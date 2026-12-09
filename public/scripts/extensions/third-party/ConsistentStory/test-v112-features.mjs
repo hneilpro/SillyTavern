@@ -2333,5 +2333,14 @@ ok('L165: change-subject-colon locks, attendance-slim governance, thousands-watc
     assert.ok(validateViolations([], { messageText: 'Only twenty people came to the tangerine meadow lantern recital, but thousands watched online.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L166: change-topic-colon locks, attendance-tiny governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Change the topic: no emerald harbor kite brunch.'), ['emerald harbor kite brunch']);
+    const locks = [{ id: 'x', text: 'No more emerald harbor kite brunch.' }];
+    assert.equal(validateViolations([], { messageText: 'Attendance was tiny for the emerald harbor kite brunch.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
