@@ -1,4 +1,4 @@
-// Consistent Story v1.13.89 — auto-generated continuity ledger for the
+// Consistent Story v1.13.90 — auto-generated continuity ledger for the
 // current chat: who is where, who holds what, conditions, relationships,
 // facts and open threads. See DESIGN.md for the full design and the
 // research behind it. Short version:
@@ -69,7 +69,7 @@ import {
     validateViolations, blockingViolations, userFlagFromViolation,
     pendingFlagFor, resolveUserFlag, escapeHtml, filterLockedOps,
     verifyLedgerAgainstText, markItemsMentioned,
-} from './story-core.js?v=1.13.89';
+} from './story-core.js?v=1.13.90';
 
 const MODULE = 'consistent_story';
 const LOG = '[ConsistentStory]';
@@ -413,7 +413,7 @@ function applyDeltaVerified(base, ops, fullText, mesId, { lockedDetails = [], se
     }
     // Record which items this message named, so the verifier's
     // motionless rule can tell a recently-mentioned item (still in
-    // play) from a stale one (v1.13.89).
+    // play) from a stale one (v1.13.90).
     markItemsMentioned(state, fullText, mesId);
     return { state, applied, rejected, repaired };
 }
@@ -567,7 +567,7 @@ function makeSnapshot({ mesId, swipeId, text, parentKey, parentSnap, delta, stat
 // the message banners read (capped; newest last). Returns the
 // entries added.
 function recordViolations(storeRef, mesId, swipeId, violations, { advisory = false, speaker = '' } = {}) {
-    // Supersede on re-extraction (v1.13.89): a re-extracted message
+    // Supersede on re-extraction (v1.13.90): a re-extracted message
     // replaces its own advisories with the new run's — a stale
     // advisory (a false positive the new run no longer produces)
     // must not hang on the panel forever. Other swipes keep theirs.
@@ -984,7 +984,7 @@ async function extractForMessage(mesId, { force = false, epoch = chatEpoch, stor
         }
         persist();
     } else if (!message.is_user) {
-        // Clean re-extraction (v1.13.89): the new run produced no
+        // Clean re-extraction (v1.13.90): the new run produced no
         // violations, so this message's old advisories are stale
         // and must clear. recordViolations with an empty list
         // supersedes (removes this message's entries) without

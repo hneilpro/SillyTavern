@@ -1139,7 +1139,7 @@ ok('v1.13.84: move targets that are movement phrases are rejected, real places s
 
 ok('v1.13.84: renderSceneLine says wearing nothing for an explicitly bare outfit', () => {
     const { state } = applyDelta(emptyState(), [
-        { op: 'set_scene', location: 'the harbour', present: ['Mara'], evidence: 'arrived at the harbour' },
+        { op: 'set_scene', location: 'the harbour', present: ['Mara'], evidence: 'arriving at the harbour' },
         { op: 'set_outfit', entity: 'Mara', outfit: 'completely bare', evidence: 'stood there completely bare' },
     ], 'Mara stood there completely bare after arriving at the harbour.', 0);
     assert.deepEqual(state.characters.Mara.outfit, [], 'bare outfit must store as an empty list');

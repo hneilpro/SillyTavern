@@ -1484,6 +1484,22 @@ export function verifyLedgerAgainstText(state, segments, mesId = 0) {
             sim = r.state;
             ops.push(...r.ops);
         }
+        // R9 — missing scene time: the stored time is empty and the
+        // message states a clear time of day. Only the time word is
+        // stored (cleanSceneTime drops any action clause around it),
+        // and only when nothing is stored yet — never overwriting.
+        // Runs after the sentence repairs so its present list is the
+        // final one (a departure in the same message is already out).
+        if (!sim.scene?.time) {
+            const TIME_RE = /\b(?:early in the morning|late at night|early morning|morning|afternoon|evening|midnight|dawn|dusk)\b/i;
+            const tm = TIME_RE.exec(text);
+            if (tm) {
+                const ev = sentences.find(st => TIME_RE.test(st)) ?? firstSentence;
+                const r = applyDelta(sim, [{ op: 'set_scene', time: tm[0].toLowerCase(), present: [...(sim.scene?.present ?? [])], evidence: ev }], text, mesId);
+                sim = r.state;
+                ops.push(...r.applied);
+            }
+        }
     }
     return { ops };
 }
@@ -1701,7 +1717,7 @@ export function renderSceneLine(state) {
     const names = [];
     for (const n of present) if (chars[n] && !names.includes(n)) names.push(n);
     for (const n of Object.keys(chars)) {
-        if (!names.includes(n) && (chars[n].outfit || (chars[n].location && chars[n].location !== s.location))) names.push(n);
+        if (!names.includes(n) && chars[n].location && chars[n].location !== s.location) names.push(n);
     }
     const worn = [];
     for (const n of names) {
