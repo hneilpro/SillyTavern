@@ -1258,5 +1258,13 @@ ok('L62: want-left-out/not-coming-up/utter locks, evaporated governance', () => 
     assert.equal(validateViolations([], { messageText: 'The velvet curtain rehearsal evaporated from the diary.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L63: finished-for-good/ends-here/demand-silence locks', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('We are finished with the amber glass workshop for good.'), ['amber glass workshop']);
+    assert.deepEqual(t('I demand silence about the amber glass workshop.'), ['amber glass workshop']);
+    assert.deepEqual(t("Let's close the amber glass workshop chapter."), ['amber glass workshop']);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

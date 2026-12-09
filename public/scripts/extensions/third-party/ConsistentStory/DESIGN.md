@@ -1,5 +1,9 @@
 # Consistent Story — design notes
 
+Cycle-56 critic fixes (v1.12.61, 2026-12-09): finished-for-good,
+ends-here, close-chapter, moving-past, agree-forget,
+demand-silence locks. Governance 51/51 clean.
+
 Cycle-55 critic fixes (v1.12.60, 2026-12-09): want-left-out,
 not-coming-up, not-bringing-up, strike-from-plans,
 will-not-be-spoken, closed-chapter, don't-utter locks;
