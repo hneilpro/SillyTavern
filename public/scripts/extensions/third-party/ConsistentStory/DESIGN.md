@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-86 critic fixes (v1.12.91, 2026-12-09): delete/remove-
+from-memory, wipe-all-memory, permanently, over-for-good,
+talk-no-more, single-word, agreed-avoid, should-discuss
+locks; from/permanently strips; stayed-absence governance.
+Reversal fully clean.
+
 Cycle-85 critic fixes (v1.12.90, 2026-12-09): drag-into,
 need/wants-hear, discussion-closed, discusses/mentions,
 get-mentioned, unmentionable/colon, out-of-mind, expunge/

@@ -1610,5 +1610,16 @@ ok('L92: drag-into/discusses/unmentionable/expunge/aside locks, suppressed gover
     assert.ok(validateViolations([], { messageText: 'The opal lighthouse choir vanished, then reappeared.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L93: delete-from-memory/permanently/talk-no-more locks, stayed-unattended governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Delete the bronze riverboat jubilee from memory.'), ['bronze riverboat jubilee']);
+    assert.deepEqual(t('Shelve the bronze riverboat jubilee permanently.'), ['bronze riverboat jubilee']);
+    assert.deepEqual(t('Talk no more about the bronze riverboat jubilee.'), ['bronze riverboat jubilee']);
+    const locks = [{ id: 'x', text: 'No more bronze riverboat jubilee.' }];
+    assert.equal(validateViolations([], { messageText: 'The bronze riverboat jubilee stayed unattended.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
