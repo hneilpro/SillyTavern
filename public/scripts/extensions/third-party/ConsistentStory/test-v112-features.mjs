@@ -2277,5 +2277,14 @@ ok('L159: switching-topic locks, attendance-weak governance', () => {
     assert.equal(validateViolations([], { messageText: 'Attendance was weak for the cobalt orchard puppet recital.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L160: that-subject-done locks, weak-attendance governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('That subject is done, no amber willow puppet brunch.'), ['amber willow puppet brunch']);
+    const locks = [{ id: 'x', text: 'No more amber willow puppet brunch.' }];
+    assert.equal(validateViolations([], { messageText: 'Weak attendance for the amber willow puppet brunch.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-153 critic fixes (v1.13.58, 2026-12-09): subject/topic/
+discussion-done, has-decided-colon, that's-that-colon, shut-it-
+down-colon locks; putting junk suppression; attendance/people/
+clapped governance. Violating 66/66.
+
 Cycle-152 critic fixes (v1.13.57, 2026-12-09): other-thread,
 switching/changing/switch/change lead-ins, word-on-it colon,
 never-putting-on, no-way-talking-about, have-decided colon,
