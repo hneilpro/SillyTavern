@@ -1304,6 +1304,12 @@ export function lockedForbiddenTerms(details) {
         /(?:^|[.!?…;]\s*)(?:the\s+)?([^.!?…;,]+?)\s+(?:discussion|talk|subject) is closed\b/gi,
         /(?:^|[.!?…;]\s*)no\s+([^.!?…;,]+),\s*(?:understood|okay|alright)\b/gi,
         /\bdon'?t want an?\s+([^.!?…;]+)/gi,
+        /\bnot discussing\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bnot dwell on\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bchange the subject from\s+(?:the\s+)?([^.!?…;?]+)/gi,
+        /\bstop going on about\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /(?:^|[.!?…;]\s*)(?:please,?\s*)?not\s+(?:the\s+)?([^.!?…;,]+?)\s+again\b/gi,
+        /\bdon'?t start on\s+(?:the\s+)?([^.!?…;]+)/gi,
         /\bcan we please not\s+(?:talk about|mention|discuss)\s+(?:the\s+)?([^.!?…;?]+)/gi,
         /\bcould we not\s+(?:talk about|mention|discuss)\s+(?:the\s+)?([^.!?…;?]+)/gi,
         /\bthat is enough of\s+(?:the\s+)?([^.!?…;]+)/gi,
@@ -1447,7 +1453,7 @@ export function deterministicLockedViolations(messageText, lockedDetails) {
                 const FILLER = new Set(['the', 'a', 'an', 'any', 'another', 'again', 'further', 'more', 'longer', 'sign', 'sound', 'sight', 'of', 'mention', 'mentioned', 'talk', 'about', 'or', 'nor', 'and', 't', 'single', 'one', 'see', 'find', 'could', 'can', 'did', 'saw', 'heard', 'noticed', 'found', 'seen', 'one', 'had', 'mentioning', 'talking', 'would', 'again', 'discussing', 'discuss', 'discussed', 'said', 'want', 'wanted', 'off', 'table', 'out', 'question', 'ruled', 'hear', 'talked', 'spoke', 'refused', 'to', 'avoided', 'word', 'made', 'kept', 'brought', 'up', 'bring', 'sing', 'do', 'gave', 'turned', 'down', 'stayed', 'off', 'done', 'left', 'with', 'alone', 'away', 'been', 'from', 'be', 'quiet', 'silent', 'done', 'say', 'was', 'stayed', 'out', 'both', 'cancelled', 'canceled', 'body', 'thing', 'once', 'she', 'he', 'they', 'we', 'i', 'you', ...terms.flatMap(x => x.term.split(' ').flatMap(w => [w, `${w}s`, `${w}es`]))]);
                 let governed = false;
                 for (let bi = wi - 1; bi >= Math.max(0, wi - 8); bi--) {
-                    if (['no', 'not', 'never', 'without', 'didnt', 'dont', 'wont', 'wasnt', 'isnt', 'couldnt', 'arent', 'werent', 'didnt', 'dont', 'wont', 'free', 'rid', 'neither', 'wasn', 'isn', 'couldn', 'didn', 'don', 'won', 'aren', 'weren', 'hadn', 'hasn', 'nobody', 'nothing', 'avoided', 'refused', 'stopped', 'quiet', 'silent', 'done', 'quit', 'skipped', 'declined', 'cancelled', 'dropped', 'banned', 'vetoed', 'scrapped', 'ruled', 'called', 'silent', 'avoided', 'steered', 'wont', 'stayed', 'shelved', 'uttered', 'swore', 'mum', 'waved', 'brushed', 'breathed', 'whisper', 'passed', 'opted', 'against', 'away', 'instead'].includes(words[bi])) {
+                    if (['no', 'not', 'never', 'without', 'didnt', 'dont', 'wont', 'wasnt', 'isnt', 'couldnt', 'arent', 'werent', 'didnt', 'dont', 'wont', 'free', 'rid', 'neither', 'wasn', 'isn', 'couldn', 'didn', 'don', 'won', 'aren', 'weren', 'hadn', 'hasn', 'nobody', 'nothing', 'avoided', 'refused', 'stopped', 'quiet', 'silent', 'done', 'quit', 'skipped', 'declined', 'cancelled', 'dropped', 'banned', 'vetoed', 'scrapped', 'ruled', 'called', 'silent', 'avoided', 'steered', 'wont', 'stayed', 'shelved', 'uttered', 'swore', 'mum', 'waved', 'brushed', 'breathed', 'whisper', 'passed', 'opted', 'against', 'away', 'instead', 'forgot', 'forgotten', 'showed'].includes(words[bi])) {
                         // Sentence-initial "No, ..." is an answer,
                         // not a governing negation.
                         if (bi === 0 && /^\s*no\s*,/i.test(sentence)) break;

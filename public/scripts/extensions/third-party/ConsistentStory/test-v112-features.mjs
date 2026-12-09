@@ -1026,5 +1026,16 @@ ok('L41: rather-not/avoid-topic/discussion-closed locks, temporal tails', () => 
     assert.deepEqual(t("I don't want an orchard picnic."), ['orchard picnic']);
 });
 
+ok('L42: not-discussing/dwell/change-subject locks, forgot governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('We are not discussing the school reunion.'), ['school reunion']);
+    assert.deepEqual(t("Let's not dwell on the school reunion."), ['school reunion']);
+    assert.deepEqual(t('Change the subject from the school reunion.'), ['school reunion']);
+    const locks = [{ id: 'x', text: 'No more school reunion.' }];
+    assert.equal(validateViolations([], { messageText: 'They forgot about the school reunion entirely.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

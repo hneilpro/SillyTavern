@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-35 critic fixes (v1.12.40, 2026-12-08): not-discussing,
+not-dwell, change-subject-from, stop-going-on, not-X-again,
+don't-start-on locks; forgot/forgotten governance. Core sets
+39/40, 20/20, 10/10 clean this cycle.
+
 Cycle-34 critic fixes (v1.12.39, 2026-12-08): rather-not-discuss,
 avoid-topic/please-avoid, discussion-is-closed, no-X-understood,
 don't-want-an-X locks; temporal tails stripped. Governance and
