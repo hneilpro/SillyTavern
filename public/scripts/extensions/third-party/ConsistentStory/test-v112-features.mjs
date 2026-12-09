@@ -2176,5 +2176,14 @@ ok('L148: youre-canceling locks, interest-zero governance', () => {
     assert.equal(validateViolations([], { messageText: 'Interest was zero in the cobalt meadow lantern parade.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L149: buried-for-good locks, tickets-didnt-move governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('We buried the maplewood lantern craft fair for good.'), ['maplewood lantern craft fair']);
+    const locks = [{ id: 'x', text: 'No more maplewood lantern craft fair.' }];
+    assert.equal(validateViolations([], { messageText: "Tickets didn't move for the maplewood lantern craft fair.", lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

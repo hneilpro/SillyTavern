@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-142 critic fixes (v1.13.47, 2026-12-09): buried-for-good,
+new-topic, he-spoken, they-dumped, no-way-having, never-having,
+full-stop, under-no-circumstances locks; tickets/interest/
+people/reviews/enthusiasm governance. Violating 44/44.
+
 Cycle-141 critic fixes (v1.13.46, 2026-12-09): done-and-that,
 you're-canceling, swear-to-me, all-done-for-good, buried,
 new-topic, voted-down, decision-final, let-go, killed/shelved,
