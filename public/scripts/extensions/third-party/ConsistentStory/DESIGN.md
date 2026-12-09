@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-166 critic fixes (v1.13.71, 2026-12-09): generic short
+lead-in + comma/colon + no-topic pattern (covers discourse
+markers), should-skip/avoid, topic-history, wrap-up-this locks;
+debate junk suppression; excitement/interest/quiet/attendance
+governance; viewed/trended/lined-up/sensation reversal.
+
 Cycle-165 critic fixes (v1.13.70, 2026-12-09): in-brief/come-on/
 point-is lead-ins, modal-scrap variants, debate-done, topic-dead,
 wrap-up-that locks; applause/conversation/it-was/attendance

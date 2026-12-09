@@ -2396,5 +2396,14 @@ ok('L172: in-brief lead-in locks, applause-cooled governance', () => {
     assert.equal(validateViolations([], { messageText: 'Applause cooled for the harborlight puppet jamboree.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L173: generic lead-in locks, excitement-ebbed governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.ok(t('In a nutshell, no willowmere puppet parade.').includes('willowmere puppet parade'));
+    const locks = [{ id: 'x', text: 'No more willowmere puppet parade.' }];
+    assert.equal(validateViolations([], { messageText: 'Excitement ebbed for the willowmere puppet parade.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
