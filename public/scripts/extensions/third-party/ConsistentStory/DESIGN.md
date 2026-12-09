@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-45 critic fixes (v1.12.50, 2026-12-08): promise-me-no,
+swear-off, off-the-list, dead-to-me, that's-final, breathe-word,
+hush/zip, won't-come-up, move-on-from, pretend-never locks;
+showed-up cross-clause guard; stayed-off governance.
+
 Cycle-44 critic fixes (v1.12.49, 2026-12-08): keep-off-table,
 bring-into, insist-drop, forbidden-subject, stop-bringing-up,
 avoid-entirely, prohibited, will-not-be-discussed, dwell,

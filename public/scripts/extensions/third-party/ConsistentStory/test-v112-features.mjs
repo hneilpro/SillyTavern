@@ -1141,5 +1141,17 @@ ok('L51: keep-off-table/insist-drop locks, scoped-cancel guard, forgotten govern
     assert.equal(validateViolations([], { messageText: 'The lantern festival was not held.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L52: promise/swear-off/dead-to-me locks, cross-clause guard', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Promise me no sailing regatta.'), ['sailing regatta']);
+    assert.deepEqual(t('Swear off the sailing regatta.'), ['sailing regatta']);
+    assert.deepEqual(t('The sailing regatta is dead to me.'), ['sailing regatta']);
+    const locks = [{ id: 'x', text: 'No more sailing regatta.' }];
+    assert.equal(validateViolations([], { messageText: 'Nobody showed up for lunch; the sailing regatta was packed.', lockedDetails: locks, state: null }).length, 1);
+    assert.equal(validateViolations([], { messageText: 'The sailing regatta stayed off the agenda.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
