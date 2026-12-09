@@ -1248,5 +1248,15 @@ ok('L61: insist-leave/not-subject/stays-off-table locks, survived governance', (
     assert.equal(validateViolations([], { messageText: 'No plans for the brass telescope exhibit survived.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L62: want-left-out/not-coming-up/utter locks, evaporated governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('I want the velvet curtain rehearsal left out of this.'), ['velvet curtain rehearsal']);
+    assert.deepEqual(t("Don't utter a word about the velvet curtain rehearsal."), ['velvet curtain rehearsal']);
+    const locks = [{ id: 'x', text: 'No more velvet curtain rehearsal.' }];
+    assert.equal(validateViolations([], { messageText: 'The velvet curtain rehearsal evaporated from the diary.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

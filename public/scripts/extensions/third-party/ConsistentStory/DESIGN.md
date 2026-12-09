@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-55 critic fixes (v1.12.60, 2026-12-09): want-left-out,
+not-coming-up, not-bringing-up, strike-from-plans,
+will-not-be-spoken, closed-chapter, don't-utter locks;
+evaporated/dried/sank governance.
+
 Cycle-54 critic fixes (v1.12.59, 2026-12-09): insist-leave,
 not-subject-tonight, shall-leave, closed-for-discussion,
 raise-with-me, hear-no-more-about, won't-hear-of,
