@@ -1,5 +1,13 @@
 # Consistent Story — design notes
 
+Cycle-101 critic fixes (v1.13.6, 2026-12-09): mausoleum/
+patio/roses/chow, regard-extinct, deceased, file-ancient,
+zero-speculation, no-rumours, page/word/curtain, rumours,
+matter-archived, pantry/closet/trunk, topic/aside-from,
+shalt-name, hall/property/archives/farewell/must,
+whatsoever/lid/please locks; chuckles/giggles/ovation/
+empty governance; crowned/adored/humming reversal.
+
 Cycle-100 critic fixes (v1.13.5, 2026-12-09): vault/
 floorboards/tulips/worms, regard-deceased, file-obsolete,
 zero-rumours/hearsay, no-gossip, page/word/curtain-down,

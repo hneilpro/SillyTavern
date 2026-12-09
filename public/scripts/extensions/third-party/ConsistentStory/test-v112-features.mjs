@@ -1763,5 +1763,15 @@ ok('L107: vault/apart-from locks, titters governance, garlanded reversal', () =>
     assert.ok(validateViolations([], { messageText: 'The opal clarinet bazaar was ignored, then garlanded.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L108: mausoleum/aside-from locks, chuckles governance, crowned reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Everything aside from the pewter oboe market.'), ['pewter oboe market']);
+    const locks = [{ id: 'x', text: 'No more pewter oboe market.' }];
+    assert.equal(validateViolations([], { messageText: 'Chuckles greeted the pewter oboe market.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: 'The pewter oboe market was ignored, then crowned.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
