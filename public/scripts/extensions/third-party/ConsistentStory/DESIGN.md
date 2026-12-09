@@ -1,5 +1,12 @@
 # Consistent Story — design notes
 
+Cycle-6 critic fixes (v1.12.11, 2026-12-08): lock prefixes
+(okay/right/from-now-on), trailing scope, parentheticals, and
+references-to phrasing parse; governed negation allows filler
+words (not the / without any / never again); editor save clears
+failed so a hand-fixed snapshot becomes eligible; naked/none
+outfits store as an explicit clear.
+
 Cycle-5 critic fixes (v1.12.10, 2026-12-08): Oxford-comma topic
 lists parse fully while instruction clauses after a comma mint
 nothing; as/dash/colon reason clauses end the topic list;

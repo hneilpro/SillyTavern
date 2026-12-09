@@ -667,5 +667,24 @@ ok('L12: Oxford lists, or-clauses, as/dash reasons, ies plurals, news', () => {
     assert.deepEqual(t('No more the harbour-bell'), ['harbour bell']);
 });
 
+ok('L13: lock prefixes/scope, governed negation fillers, naked outfit clear', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const applyDelta = need('applyDelta');
+    const emptyState = need('emptyState');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Okay, no more harbour bell'), ['harbour bell']);
+    assert.deepEqual(t('From now on, no more harbour bell'), ['harbour bell']);
+    assert.deepEqual(t('No more harbour bell in this story'), ['harbour bell']);
+    assert.deepEqual(t('No more references to the harbour bell'), ['harbour bell']);
+    assert.deepEqual(t('No more harbour bell and also foghorn'), ['harbour bell', 'foghorn']);
+    const locks = [{ id: 'x', text: 'No more harbour bell or foghorn or anything' }];
+    for (const msg of ['Without any harbour bell, the room stayed quiet.', 'It was not the harbour bell she heard.', 'Never again the harbour bell, she swore.', 'There was no sign of the harbour bell.']) {
+        assert.equal(validateViolations([], { messageText: msg, lockedDetails: locks, state: null }).length, 0, msg);
+    }
+    const st = applyDelta(emptyState(), [{ op: 'set_outfit', entity: 'Ada', outfit: 'naked', evidence: 'naked' }], 'Ada is naked.', 0).state;
+    assert.deepEqual(st.characters.Ada.outfit, []);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

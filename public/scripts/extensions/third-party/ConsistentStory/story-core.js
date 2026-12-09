@@ -476,7 +476,9 @@ function applyOpUnchecked(state, op, mesId) {
             // (there is no prose to hedge in), and an empty list
             // was already rejected by validation.
             if (Array.isArray(op.items)) {
-                ensureCharacter(state, op.entity).outfit = normalizeOutfitItems(op.items);
+                const items = normalizeOutfitItems(op.items)
+                    .filter(i => !/^(naked|none|nothing|nude|bare)$/i.test(i.name.trim()));
+                ensureCharacter(state, op.entity).outfit = items;
                 break;
             }
             // Normalize first: models sometimes include the verb
@@ -489,7 +491,7 @@ function applyOpUnchecked(state, op, mesId) {
             // message never mentions clothing. A hedge is not a fact —
             // drop the op instead of storing prose as an outfit.
             if (/^(not specified|unspecified|unknown|not mentioned|not stated)\b/i.test(outfit)) break;
-            ensureCharacter(state, op.entity).outfit = outfit;
+            ensureCharacter(state, op.entity).outfit = /^(naked|none|nothing|nude|bare)$/i.test(outfit) ? [] : outfit;
             break;
         }
         case 'set_condition':
@@ -1120,9 +1122,9 @@ export function lockedForbiddenTerms(details) {
     // more" must start its sentence (M4): "The crew has no more
     // rope" is a present fact, not a forbidden topic.
     const patterns = [
-        /(?:^|[.!?…;]\s*)(?:please[,\s]+|and\s+)?no more\s+([^.!?…;]+)/gi,
+        /(?:^|[.!?…;]\s*)(?:(?:okay|right|so|well|and|please|from now on)[,\s]+)*no more\s+([^.!?…;]+)/gi,
         /\b(?:never|do not|don't|dont|stop|quit)(?:\s+ever)?\s+(?:mention|mentioning|talk|talking|discuss|discussing|bring up)\s+(?:about\s+)?([^.!?…;]+)/gi,
-        /(?:^|[.!?…;]\s*)(?:please[,\s]+|and\s+)?no\s+([^.!?…;]+?)\s+(?:anymore|again)\b/gi,
+        /(?:^|[.!?…;]\s*)(?:(?:okay|right|so|well|and|please|from now on)[,\s]+)*no\s+([^.!?…;]+?)\s+(?:anymore|again)\b/gi,
     ];
     for (const detail of normalizeLockedDetails(details)) {
         for (const pattern of patterns) {
@@ -1135,6 +1137,10 @@ export function lockedForbiddenTerms(details) {
             // a trailing clause ("No more X, pack up and leave")
             // whose fragments must not mint junk terms.
             let capture = m[1].replace(/[.!?…;]+$/, '')
+                .replace(/\([^)]*\)/g, '')
+                .replace(/^\s*(?:references? to|discussion of|conversations? about|talk of|mention of)\s+(?:the\s+)?/i, '')
+                .replace(/\s+(?:in|on) this (?:story|scene|trip|chat)\s*$/i, '')
+                .replace(/\s+(?:for now|whatsoever|at all)\s*$/i, '')
                 .split(/\s+(?:because|since|now that|as)\s+|\s*[—:]\s*|\s+-\s+/i)[0];
             // Post-comma segment is a topic list item only when
             // short, pronoun/verb-free ("foghorn" in an Oxford
@@ -1158,7 +1164,8 @@ export function lockedForbiddenTerms(details) {
                 // bell at dawn" -> "harbour bell") and a repeated
                 // negation ("and no more foghorn" split residue).
                 const cleaned = part.replace(/\s+(?:at|during|before|after)\s+.*$/i, '')
-                    .replace(/^\s*no more\s+/i, '');
+                    .replace(/^\s*(?:no more|also)\s+/i, '')
+                    .replace(/\s+\w+ing\s*$/i, '');
                 // Hyphenated topics keep their stopwords
                 // ("state-of-the-art rig" must not collapse to
                 // "state art rig" — cycle-4).
@@ -1240,8 +1247,13 @@ export function deterministicLockedViolations(messageText, lockedDetails) {
             for (let wi = 0; wi + termWords.length <= words.length; wi++) {
                 if (!termWords.every((tw, k) => words[wi + k] === tw
                     || (k === termWords.length - 1 && (words[wi + k] === `${tw}s` || words[wi + k] === `${tw}es`)))) continue;
-                const before = words.slice(Math.max(0, wi - 2), wi).join(' ');
-                if (!/(?:^| )(?:no more|no longer|not|never|without|no)$/.test(before)) { ungoverned = true; break; }
+                const FILLER = new Set(['the', 'a', 'an', 'any', 'another', 'again', 'further', 'more', 'longer', 'sign', 'of', 'mention', 'mentioned', 'talk', 'about']);
+                let governed = false;
+                for (let bi = wi - 1; bi >= Math.max(0, wi - 5); bi--) {
+                    if (['no', 'not', 'never', 'without', 'didnt', 'dont', 'wont'].includes(words[bi])) { governed = true; break; }
+                    if (!FILLER.has(words[bi])) break;
+                }
+                if (!governed) { ungoverned = true; break; }
             }
             if (!ungoverned && textNamesTerm(sentence, term)) {
                 // Squashed-spelling mention with no word-form

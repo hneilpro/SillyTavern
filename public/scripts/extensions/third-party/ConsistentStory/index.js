@@ -1,4 +1,4 @@
-// Consistent Story v1.12.10 — auto-generated continuity ledger for the
+// Consistent Story v1.12.11 — auto-generated continuity ledger for the
 // current chat: who is where, who holds what, conditions, relationships,
 // facts and open threads. See DESIGN.md for the full design and the
 // research behind it. Short version:
@@ -68,7 +68,7 @@ import {
     outfitText, normalizeLockedDetails, renderLockedBlock,
     validateViolations, blockingViolations, userFlagFromViolation,
     pendingFlagFor, resolveUserFlag, escapeHtml, filterLockedOps,
-} from './story-core.js?v=1.12.10';
+} from './story-core.js?v=1.12.11';
 
 const MODULE = 'consistent_story';
 const LOG = '[ConsistentStory]';
@@ -819,7 +819,7 @@ async function extractForMessage(mesId, { force = false, epoch = chatEpoch, stor
     // correction seconds after the "tracker will build on your
     // version" toast.
     const atKeyNow = storeRef.snapshots[key];
-    if (atKeyNow?.editedByUser && atKeyNow.hash === hashText(text)) return 'ok';
+    if (atKeyNow?.editedByUser) return 'ok';
     if (result.status === 'failed') {
         storeRef.snapshots[key] = makeSnapshot({
             mesId, swipeId, text, parentKey, parentSnap, delta: null, state: base, failed: true, error: result.lastRaw ?? null,
@@ -1504,6 +1504,8 @@ async function openNotesEditor() {
             snap.state = parsed;
             snap.editedByUser = true;
             snap.stale = false;
+            snap.failed = false;
+            snap.error = null;
             const editedMsg = chat()[snap.mesId];
             if (editedMsg) snap.hash = hashText(editedMsg.mes ?? '');
             // Gap fix G3: the edit is a state write — the message
