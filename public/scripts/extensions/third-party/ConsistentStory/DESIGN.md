@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-54 critic fixes (v1.12.59, 2026-12-09): insist-leave,
+not-subject-tonight, shall-leave, closed-for-discussion,
+raise-with-me, hear-no-more-about, won't-hear-of,
+stays-off-table, agreed-done locks; survived governance.
+
 Cycle-53 critic fixes (v1.12.58, 2026-12-09): kindly-leave,
 exhausted, not-for-discussion, omit, should-not-raised,
 let-us-not-speak, steer-away, not-touching, keep-to-yourself,

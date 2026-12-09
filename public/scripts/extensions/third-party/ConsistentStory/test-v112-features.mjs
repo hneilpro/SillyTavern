@@ -1238,5 +1238,15 @@ ok('L60: kindly-leave/exhausted/omit/steer-away locks', () => {
     assert.deepEqual(t('The copper kettle auction must remain unmentioned.'), ['copper kettle auction']);
 });
 
+ok('L61: insist-leave/not-subject/stays-off-table locks, survived governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('I insist we leave the brass telescope exhibit alone.'), ['brass telescope exhibit']);
+    assert.deepEqual(t('The brass telescope exhibit stays off the table.'), ['brass telescope exhibit']);
+    const locks = [{ id: 'x', text: 'No more brass telescope exhibit.' }];
+    assert.equal(validateViolations([], { messageText: 'No plans for the brass telescope exhibit survived.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
