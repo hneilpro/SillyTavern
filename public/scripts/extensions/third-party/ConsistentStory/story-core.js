@@ -1145,6 +1145,19 @@ export function lockedForbiddenTerms(details) {
         /(?:^|[.!?…;]\s*)never again\s+(?:the\s+)?([^.!?…;]+)/gi,
         /(?:^|[.!?…;]\s*)(?:the\s+)?([^.!?…;]+?)\s+should not come up\b/gi,
         /\bno need to mention\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\b(?:don'?t|do not|never)\s+bring\s+(?:the\s+)?([^.!?…;]+?)\s+up\b/gi,
+        /\bnever,?\s+ever\s+(?:mention|talk about|discuss)\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bnever want to hear about\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /(?:^|[.!?…;]\s*)i said no\s+(?:more\s+)?([^.!?…;,]+)/gi,
+        /(?:^|[.!?…;]\s*)no\s+([^.!?…;,]+?),\s*got it\b/gi,
+        /(?:^|[.!?…;]\s*)(?:enough about|stop with)\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /(?:^|[.!?…;]\s*)enough\s+([^.!?…;]+?)\s+already\b/gi,
+        /(?:^|[.!?…;]\s*)(?:the\s+)?([^.!?…;]+?)\s+is (?:forbidden|banned)\b/gi,
+        /(?:^|[.!?…;]\s*)(?:the\s+)?([^.!?…;]+?)\s+must not be mentioned\b/gi,
+        /(?:^|[.!?…;]\s*)ban\s+(?:the\s+)?([^.!?…;]+?)(?:\s+topic)?\s*[.!?…;]/gi,
+        /\bunder no circumstances\s+(?:mention|talk about|discuss)\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /(?:^|[.!?…;]\s*)(?:remove|i'?m sick of)\s+(?:the\s+)?([^.!?…;]+?)(?:\s+from the story)?\s*[.!?…;]/gi,
+        /(?:^|[.!?…;]\s*)([^.!?…;]+?)\s+talk is over\b/gi,
     ];
     for (const detail of normalizeLockedDetails(details)) {
         for (const pattern of patterns) {
@@ -1157,11 +1170,12 @@ export function lockedForbiddenTerms(details) {
             // a trailing clause ("No more X, pack up and leave")
             // whose fragments must not mint junk terms.
             if (/^\s*(?:more\s+)?than\b/i.test(m[1])) continue;
+            if (/^\s*(?:will|would|shall|can|could)\s+(?:she|he|they|we|i|you|it)\b/i.test(m[1])) continue;
             let capture = m[1].replace(/[.!?…;]+$/, '')
                 .replace(/\([^)]*\)/g, '')
                 .replace(/^\s*(?:references? to|discussion of|conversations? about|talk of|mention of|subject of)\s+(?:the\s+)?/i, '')
                 .replace(/\s+(?:in|on) this (?:story|scene|trip|chat)\s*$/i, '')
-                .replace(/\s+(?:for now|whatsoever|at all|going forward|from now on|here|etc\.?|scenes?|references?)\s*$/i, '')
+                .replace(/\s+discussion\s*$/i, '').replace(/\s+(?:for now|whatsoever|at all|going forward|from now on|here|etc\.?|scenes?|references?)\s*$/i, '')
                 .replace(/\s+(?:for the rest of (?:the|this) \w+|in this chapter|in any form|of any kind)\s*$/i, '')
                 .split(/\s+(?:because|since|now that|as)\s+|\s*[—:]\s*|\s+-\s+/i)[0];
             // Post-comma segment is a topic list item only when
@@ -1210,7 +1224,8 @@ export function lockedForbiddenTerms(details) {
                 if (IRREGULAR[last]) words[words.length - 1] = IRREGULAR[last];
                 else if (last.length > 4 && /ies$/.test(last)) words[words.length - 1] = `${last.slice(0, -3)}y`;
                 else if (last.length > 3 && /s$/.test(last) && !/ss$/.test(last) && !['news', 'series', 'species'].includes(last)) {
-                    words[words.length - 1] = /(?:s|x|z|ch|sh)es$/.test(last) ? last.slice(0, -2) : last.slice(0, -1);
+                    words[words.length - 1] = /ves$/.test(last) ? `${last.slice(0, -3)}fe`
+                        : /(?:x|z|ch|sh)es$/.test(last) ? last.slice(0, -2) : last.slice(0, -1);
                 }
                 const term = words.join(' ');
                 if (term.length < 3) continue;
@@ -1233,6 +1248,7 @@ function textNamesTerm(text, term) {
     if (!norm || !term) return false;
     if (` ${norm} `.includes(` ${term} `)) return true;
     if (` ${norm} `.includes(` ${term}s `) || ` ${norm} `.includes(` ${term}es `)) return true;
+    if (term.endsWith('y') && ` ${norm} `.includes(` ${term.slice(0, -1)}ies `)) return true;
     const squashedTerm = term.replace(/ /g, '');
     if (squashedTerm.length < 6) return false;
     // Word-boundary on the squashed form: "harbourbell" and its
@@ -1272,7 +1288,7 @@ export function deterministicLockedViolations(messageText, lockedDetails) {
                 if (!termWords.every((tw, k) => words[wi + k] === tw
                     || (k === termWords.length - 1 && (words[wi + k] === `${tw}s` || words[wi + k] === `${tw}es`)))) continue;
                 wordFormFound = true;
-                const FILLER = new Set(['the', 'a', 'an', 'any', 'another', 'again', 'further', 'more', 'longer', 'sign', 'sound', 'sight', 'of', 'mention', 'mentioned', 'talk', 'about', 'or', 'nor', 't', 'single', 'one', 'see', 'find', 'could', 'can', 'did', 'saw', 'heard', 'noticed', 'found', 'seen', 'one', 'had', 'mentioning', 'said', 'body', 'thing', ...terms.flatMap(x => x.term.split(' ').flatMap(w => [w, `${w}s`, `${w}es`]))]);
+                const FILLER = new Set(['the', 'a', 'an', 'any', 'another', 'again', 'further', 'more', 'longer', 'sign', 'sound', 'sight', 'of', 'mention', 'mentioned', 'talk', 'about', 'or', 'nor', 't', 'single', 'one', 'see', 'find', 'could', 'can', 'did', 'saw', 'heard', 'noticed', 'found', 'seen', 'one', 'had', 'mentioning', 'said', 'body', 'thing', 'once', 'she', 'he', 'they', 'we', 'i', 'you', ...terms.flatMap(x => x.term.split(' ').flatMap(w => [w, `${w}s`, `${w}es`]))]);
                 let governed = false;
                 for (let bi = wi - 1; bi >= Math.max(0, wi - 8); bi--) {
                     if (['no', 'not', 'never', 'without', 'didnt', 'dont', 'wont', 'wasnt', 'isnt', 'couldnt', 'arent', 'neither', 'wasn', 'isn', 'couldn', 'didn', 'don', 'won', 'aren', 'weren', 'hadn', 'hasn', 'nobody', 'nothing'].includes(words[bi])) {
@@ -1287,7 +1303,7 @@ export function deterministicLockedViolations(messageText, lockedDetails) {
                 // bell did not ring", "never rang" — cycle-8).
                 if (!governed) {
                     const after = words.slice(wi + termWords.length, wi + termWords.length + 4);
-                    if (after[0] === 'nowhere' || after[1] === 'nowhere' || (after[0] === 'no' && after[1] === 'longer')
+                    if (after[0] === 'gone' || (after[0] === 'was' && after[1] === 'gone') || after[0] === 'nowhere' || after[1] === 'nowhere' || (after[0] === 'no' && after[1] === 'longer')
                         || (['was', 'is', 'were', 'are'].includes(after[0]) && after[1] === 'no' && after[2] === 'longer')) governed = true;
                     else if (['did', 'does', 'was', 'were', 'is', 'are', 'has', 'have'].includes(after[0])
                         && (after[1] === 'not' || after[1] === 'never') && !['just', 'only'].includes(after[2])) governed = true;
@@ -1301,7 +1317,7 @@ export function deterministicLockedViolations(messageText, lockedDetails) {
                 // occurrence: governed only by an adjacent negation.
                 const squashed = term.replace(/ /g, '');
                 const wi = words.findIndex(w => w === squashed || w === `${squashed}s`);
-                if (wi === -1) continue;
+                if (wi === -1) { /* plural-form mention, ungoverned */ }
                 const before = words.slice(Math.max(0, wi - 2), wi).join(' ');
                 if (/(?:^| )(?:no more|no longer|not|never|without|no)$/.test(before)) continue;
             } else if (!ungoverned) continue;

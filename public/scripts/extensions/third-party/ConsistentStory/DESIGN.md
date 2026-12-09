@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-14 critic fixes (v1.12.19, 2026-12-08): ses/ves/ies plural
+handling, split bring-up, never-ever, forbidden/banned/must-not,
+under-no-circumstances, remove/sick-of lock forms, discussion
+suffix, never-again-will guard, not-once governance.
+
 Cycle-13 critic fixes (v1.12.18, 2026-12-08): bringing-up,
 can-we-not, shouldn't-mention, leave/keep-out, that's-enough,
 I'm-done, never-again, should-not-come-up, no-need-to-mention

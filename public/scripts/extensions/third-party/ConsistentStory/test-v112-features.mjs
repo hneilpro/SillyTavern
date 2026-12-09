@@ -776,5 +776,19 @@ ok('L20: bringing-up/can-we-not/leave-out/done-with forms, nobody governance', (
     assert.equal(validateViolations([], { messageText: 'Without mentioning the night ferry, she left.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L21: ses/ves plurals, ban/forbidden forms, not-once governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('No more lighthouses.'), ['lighthouse']);
+    assert.deepEqual(t('No more wolves.'), ['wolfe']);
+    assert.deepEqual(t("Don't bring the lighthouse up again."), ['lighthouse']);
+    assert.deepEqual(t('The lighthouse is forbidden.'), ['lighthouse']);
+    assert.deepEqual(t('Never again will she trust him.'), []);
+    const locks = [{ id: 'x', text: 'No more babies.' }];
+    assert.equal(validateViolations([], { messageText: 'The babies were there.', lockedDetails: locks, state: null }).length, 1);
+    assert.equal(validateViolations([], { messageText: 'Not once did she mention the baby.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
