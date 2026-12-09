@@ -1,5 +1,9 @@
 # Consistent Story — design notes
 
+Cycle-37 critic fixes (v1.12.42, 2026-12-08): drop-it-with,
+cut-it-out-with, don't-start-with locks; showed-up, passed-on,
+gave-a-miss governance. 59/62 locks, 32/35 compliant clean.
+
 Cycle-36 critic fixes (v1.12.41, 2026-12-08): leave-out-of-it,
 not-to-be-mentioned, done-hearing, talk-needs-to-stop,
 move-past, refuse-to-talk, don't-even-mention, banned-topic,
