@@ -1579,5 +1579,14 @@ ok('L89: taboo-colon/ought-forget/over-colon locks, halted governance, then-held
     assert.ok(validateViolations([], { messageText: 'The silver meadow orchestra was deferred, then held.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L90: will-not-hear-word/close-discussion-of/lock-away/let-us-not locks', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('I will not hear another word about the emerald marble symposium.'), ['emerald marble symposium']);
+    assert.deepEqual(t('Lock away the emerald marble symposium.'), ['emerald marble symposium']);
+    assert.deepEqual(t('Let us not discuss the emerald marble symposium.'), ['emerald marble symposium']);
+    assert.deepEqual(t('Bringing up the emerald marble symposium is forbidden.'), ['emerald marble symposium']);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

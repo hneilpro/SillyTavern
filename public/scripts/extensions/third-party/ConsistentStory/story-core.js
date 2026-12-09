@@ -1861,6 +1861,14 @@ export function lockedForbiddenTerms(details) {
         /\b(?:see that nobody mentions|ensure nobody mentions|make sure nobody mentions|be sure not to mention|take care not to mention)\s+(?:the\s+)?([^.!?…;]+)/gi,
         /(?:^|[.!?…;]\s*)(?:topic over|discussion over|subject over|matter over|conversation over|talk over|topic finished|discussion ended|end of topic|end of discussion|closed|finished|over|done):\s*(?:the\s+)?([^.!?…;,]+)/gi,
         /\b(?:clam up about|hush up about)\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bwill not hear (?:another |a )?word about\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bclose discussion of\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bdon'?t speak of\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\b(?:lock away|seal away|box away|put away|tuck away|stow away)\s+(?:the\s+)?([^.!?…;,]+)/gi,
+        /\brefrain from (?:bringing up|speaking of|talking about)\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\blet us not (?:discuss|mention|talk about|bring up)\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bquit bringing\s+(?:the\s+)?([^.!?…;,]+?)\s+up\b/gi,
+        /(?:^|[.!?…;]\s*)(?:the\s+)?([^.!?…;,]+?)\s+(?:must not be brought up|shall not be brought up|will not be brought up|can'?t be brought up)\b/gi,
         /\bcan we please not\s+(?:talk about|mention|discuss)\s+(?:the\s+)?([^.!?…;?]+)/gi,
         /\bcould we not\s+(?:talk about|mention|discuss)\s+(?:the\s+)?([^.!?…;?]+)/gi,
         /\bthat is enough of\s+(?:the\s+)?([^.!?…;]+)/gi,
@@ -1919,7 +1927,7 @@ export function lockedForbiddenTerms(details) {
                 // ("state-of-the-art rig" must not collapse to
                 // "state art rig" — cycle-4).
                 const words = normalizeForMatch(cleaned.replace(/'s\b/gi, '')).split(' ')
-                    .filter(w => w && !['either', 'already', 'pls', 'all', 'me', 'dwelling', 'thought', 'on', 'chatter', 'us', 'come', 'up', 'is', 'to', 'reference', 'happened', 'existed', 'heard', 'bygone', 'act', 'saw', 'occurred', 'took', 'place', 'word', 'talks', 'discussion', 'conversation', 'further', 'future'].includes(w) && (cleaned.includes('-') || !LOCKED_NEGATION_STOP.has(w)));
+                    .filter(w => w && !['either', 'already', 'pls', 'all', 'me', 'dwelling', 'thought', 'on', 'chatter', 'us', 'come', 'up', 'is', 'to', 'reference', 'happened', 'existed', 'heard', 'bygone', 'act', 'saw', 'occurred', 'took', 'place', 'bringing', 'word', 'talks', 'discussion', 'conversation', 'further', 'future'].includes(w) && (cleaned.includes('-') || !LOCKED_NEGATION_STOP.has(w)));
                 // A long part means a trailing clause began ("No
                 // more X, we are done for the night and leaving
                 // now") — stop, or clause words like "leaving"

@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-83 critic fixes (v1.12.88, 2026-12-09): will-not-hear-
+word, close-discussion-of, don't-speak-of, lock-away,
+refrain-from, let-us-not, quit-bringing-up, not-be-brought-up
+locks; bringing strip. Governance/reversal fully clean.
+
 Cycle-82 critic fixes (v1.12.87, 2026-12-09): taboo colon,
 ought/need/have/do-forget, tell-everyone, ensure-nobody,
 over/finished colon, clam/hush-up locks; halted/paused/
