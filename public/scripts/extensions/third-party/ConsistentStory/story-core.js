@@ -1765,7 +1765,7 @@ export function panelSceneView(state) {
             elsewhere: !!(c.location && s.location && c.location !== s.location),
             holding: (c.holding || []).map(id => state.items?.[id]?.name || id),
         };
-    }).filter(c => c.outfit || c.location || c.holding.length || present.includes(c.name));
+    }).filter(c => present.includes(c.name) || c.location || c.holding.length);
     const looseItems = [];
     const objectBases = new Set(dedupeSceneObjects(Array.isArray(s.objects) ? s.objects : []).map(sceneObjectBase));
     for (const item of Object.values(state.items || {})) {
