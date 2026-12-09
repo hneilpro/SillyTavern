@@ -1,5 +1,14 @@
 # Consistent Story — design notes
 
+Cycle-100 critic fixes (v1.13.5, 2026-12-09): vault/
+floorboards/tulips/worms, regard-deceased, file-obsolete,
+zero-rumours/hearsay, no-gossip, page/word/curtain-down,
+hush-gossip, matter-parked, loft/cupboard/drawer,
+another-subject, apart-from, shalt-raise, office/premises,
+history/farewell/must, whatsoever/lid/lip/quash locks;
+titters/ovation/empty/squib/begging/silence governance;
+garlanded/fawned/lionised/buzzing/heaving reversal.
+
 Cycle-99 critic fixes (v1.13.4, 2026-12-09): below-ground/
 crypt/worm-food, treat-interred, file-buried/settled,
 zero-gossip/chatter, final-page, curtain-closes, hush-
