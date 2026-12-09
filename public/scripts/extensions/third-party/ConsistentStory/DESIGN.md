@@ -1,5 +1,9 @@
 # Consistent Story — design notes
 
+Cycle-74 critic fixes (v1.12.79, 2026-12-09): is-forgotten/
+no-ever/is-exhausted locks; was-defunct/no-takers/word-order/
+silence/not-a-single governance.
+
 Cycle-73 critic fixes (v1.12.78, 2026-12-09): no-discussion-
 occurred-about governance. Locks/reversal fully clean.
 

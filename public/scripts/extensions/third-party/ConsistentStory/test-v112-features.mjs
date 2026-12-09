@@ -1476,5 +1476,16 @@ ok('L80: no-discussion-occurred-about governance', () => {
         assert.equal(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length, 0, m);
 });
 
+ok('L81: is-forgotten/no-ever/is-exhausted locks, was-defunct governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('The scarlet badminton tournament is forgotten.'), ['scarlet badminton tournament']);
+    assert.deepEqual(t('No scarlet badminton tournament, ever.'), ['scarlet badminton tournament']);
+    const locks = [{ id: 'x', text: 'No more scarlet badminton tournament.' }];
+    for (const m of ['The scarlet badminton tournament was defunct.', 'No takers for the scarlet badminton tournament.', 'The scarlet badminton tournament met with silence.', 'Not a single person came to the scarlet badminton tournament.'])
+        assert.equal(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length, 0, m);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
