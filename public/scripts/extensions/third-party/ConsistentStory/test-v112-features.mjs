@@ -1866,5 +1866,12 @@ ok('L117: dropped/forget/was-cancelled locks, scarcely governance, huge-success 
     assert.ok(validateViolations([], { messageText: 'The silver birch bakeoff was a huge success.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L118: they-scrapped/going-to-cancel/something-else locks', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('They scrapped the juniper hill farmers market.'), ['juniper hill farmers market']);
+    assert.deepEqual(t("We're going to cancel the juniper hill farmers market."), ['juniper hill farmers market']);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

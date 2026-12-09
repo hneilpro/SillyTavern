@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-111 critic fixes (v1.13.16, 2026-12-09): they-
+scrapped, nobody-talking, all-of-us-forget, decided/plan/
+going-to/will-cancel, will-be/being-cancelled, subject-
+closed colon, skipping-for-good, something-else, I-will-
+not-talk locks. Governance 146/146, violating 49/49.
+
 Cycle-110 critic fixes (v1.13.15, 2026-12-09): dropped/
 dropping, have-forgotten/can-forget, will-not-bring-up,
 don't-let-anyone, was-cancelled/never-happening, not-
