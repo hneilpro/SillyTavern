@@ -1418,5 +1418,18 @@ ok('L75: speak-no-more/out-of-mind/does-not-exist locks', () => {
     assert.deepEqual(t('Everything except the copper teapot exhibition.'), ['copper teapot exhibition']);
 });
 
+ok('L76: close-discussion/aside/keep-quiet locks, generic pre-governance, fading verbs', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Close discussion on the velvet accordion recital.'), ['velvet accordion recital']);
+    assert.deepEqual(t('No commentary on the velvet accordion recital.'), ['velvet accordion recital']);
+    assert.deepEqual(t('Keep the velvet accordion recital quiet.'), ['velvet accordion recital']);
+    assert.deepEqual(t('No chatter about the velvet accordion recital.'), ['velvet accordion recital']);
+    const locks = [{ id: 'x', text: 'No more velvet accordion recital.' }];
+    for (const m of ['Nobody showed interest in the velvet accordion recital.', 'Nothing was arranged for the velvet accordion recital.', 'The velvet accordion recital was never scheduled.', 'The velvet accordion recital ebbed away.', 'No comments about the velvet accordion recital were made.'])
+        assert.equal(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length, 0, m);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

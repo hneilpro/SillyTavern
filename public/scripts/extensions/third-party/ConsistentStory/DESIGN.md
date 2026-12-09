@@ -1,5 +1,13 @@
 # Consistent Story — design notes
 
+Cycle-69 critic fixes (v1.12.74, 2026-12-09): close-discussion,
+button-lip, commentary/chatter/word strips, all-said,
+clear/wipe/scrub/strike-off/erase-memory, has-ended,
+aside/throw/chuck, keep-quiet/unspoken, tolerated,
+abstain/desist, halt/stop/outlaw-all, quiet/hush/chatter,
+change-topic/away-from/skirt, let-pass/perish, no-words,
+silent-on locks; generic-length pre-governance; fading verbs.
+
 Cycle-68 critic fixes (v1.12.73, 2026-12-09): speak-no-more,
 must-not-spoken, thought strip, out-of-mind, enough-going-on,
 give-it-rest, rest-in-peace, exists strip, does-not-exist,
