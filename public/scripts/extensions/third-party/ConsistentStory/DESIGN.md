@@ -1,5 +1,9 @@
 # Consistent Story — design notes
 
+Cycle-81 critic fixes (v1.12.86, 2026-12-09): modal/subject
+forget-drop-avoid, stay-silent, closed-colon locks.
+Governance/reversal fully clean.
+
 Cycle-80 critic fixes (v1.12.85, 2026-12-09): let-us-move-on,
 kindly-avoid/please-shelve/stop-discussion/throw-away,
 act-as-if, colon banned/off-table/debate locks; no-tickets/

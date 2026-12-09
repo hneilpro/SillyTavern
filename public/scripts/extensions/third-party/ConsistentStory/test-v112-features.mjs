@@ -1560,5 +1560,13 @@ ok('L87: let-us-move-on/kindly-avoid/colon locks, no-tickets governance', () => 
         assert.equal(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length, 0, m);
 });
 
+ok('L88: modal-forget/stay-silent/topic-closed-colon locks', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('We should forget the purple accordion bazaar.'), ['purple accordion bazaar']);
+    assert.deepEqual(t('Stay silent about the purple accordion bazaar.'), ['purple accordion bazaar']);
+    assert.deepEqual(t('Topic closed: the purple accordion bazaar.'), ['purple accordion bazaar']);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
