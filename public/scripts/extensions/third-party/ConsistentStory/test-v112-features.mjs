@@ -641,5 +641,18 @@ ok('L10: empty items list clears outfit; junk-clause/hyphen/plural lock cases', 
     assert.equal(validateViolations([], { messageText: 'The harbour bells rang.', lockedDetails: locks, state: null }).length, 1);
 });
 
+ok('L11: reason clauses, comma clauses, plural locks, hyphen stopwords', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('No more harbour bell because it is over'), ['harbour bell']);
+    assert.deepEqual(t('No more harbour bell, the show is over'), ['harbour bell']);
+    assert.deepEqual(t('No more harbour bell, pack up and leave now'), ['harbour bell']);
+    assert.deepEqual(t('No more harbour bells'), ['harbour bell']);
+    assert.deepEqual(t('No more state-of-the-art rig'), ['state of the art rig']);
+    assert.equal(validateViolations([], { messageText: 'The harbour bell rang once.', lockedDetails: [{ id: 'x', text: 'No more harbour bells' }], state: null }).length, 1);
+    assert.equal(validateViolations([], { messageText: 'The state-of-the-art rig hummed.', lockedDetails: [{ id: 'y', text: 'No more state-of-the-art rig' }], state: null }).length, 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

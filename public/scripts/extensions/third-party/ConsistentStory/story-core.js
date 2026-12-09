@@ -1127,7 +1127,18 @@ export function lockedForbiddenTerms(details) {
     for (const detail of normalizeLockedDetails(details)) {
         for (const pattern of patterns) {
             for (const m of detail.text.matchAll(pattern)) {
-            const parts = m[1].replace(/[.!?…;]+$/, '').split(/\s*(?:,|\bor\b|\band\b|\/)\s*/i);
+            // Reason clauses end the topic list, comma or not
+            // ("No more X because it is over" — cycle-4): without
+            // this the whole capture is one long part and the lock
+            // goes inert. A comma only separates topics when an
+            // explicit or/and list is present; otherwise it starts
+            // a trailing clause ("No more X, pack up and leave")
+            // whose fragments must not mint junk terms.
+            let capture = m[1].replace(/[.!?…;]+$/, '')
+                .split(/\s+(?:because|since|now that)\s+/i)[0];
+            const segments = capture.split(',');
+            capture = [segments[0], ...segments.slice(1).filter(seg => /\bor\b/i.test(seg))].join(',');
+            const parts = capture.split(/\s*(?:,|\bor\b|\band\b|\/)\s*/i);
             for (const part of parts) {
                 // A pronoun-led part is a trailing clause, not a
                 // topic ("No more X, we are done and leaving"):
@@ -1139,14 +1150,25 @@ export function lockedForbiddenTerms(details) {
                 // negation ("and no more foghorn" split residue).
                 const cleaned = part.replace(/\s+(?:at|during|before|after)\s+.*$/i, '')
                     .replace(/^\s*no more\s+/i, '');
+                // Hyphenated topics keep their stopwords
+                // ("state-of-the-art rig" must not collapse to
+                // "state art rig" — cycle-4).
                 const words = normalizeForMatch(cleaned).split(' ')
-                    .filter(w => w && !LOCKED_NEGATION_STOP.has(w));
+                    .filter(w => w && (cleaned.includes('-') || !LOCKED_NEGATION_STOP.has(w)));
                 // A long part means a trailing clause began ("No
                 // more X, we are done for the night and leaving
                 // now") — stop, or clause words like "leaving"
                 // become forbidden terms (critic M4).
-                if (words.length > 3) break;
+                if (words.length > (cleaned.includes('-') ? 6 : 3)) break;
                 if (!words.length) continue;
+                // Singularize the last word so a plural lock
+                // ("No more harbour bells") also catches the
+                // singular mention; matching already allows the
+                // plural of a singular term (cycle-4).
+                const last = words[words.length - 1];
+                if (last.length > 3 && /s$/.test(last) && !/ss$/.test(last)) {
+                    words[words.length - 1] = last.replace(/es$/, '').replace(/s$/, '');
+                }
                 const term = words.join(' ');
                 if (term.length < 3) continue;
                 const key = `${term}\n${detail.text}`;

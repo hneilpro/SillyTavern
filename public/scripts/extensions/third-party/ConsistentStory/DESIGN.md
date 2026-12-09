@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-4 critic fixes (v1.12.9, 2026-12-08): reason clauses end
+the forbidden-topic list with or without a comma; a comma only
+separates topics when an explicit or-list follows, so trailing
+clauses mint no junk terms; plural locks singularize so singular
+mentions match; hyphenated topics keep their stopwords.
+
 Cycle-3 critic fixes (v1.12.8, 2026-12-08): an explicitly empty
 set_outfit items list is a valid outfit clear (the v1.12.7 rule
 instructed that form but the validator rejected it — stale
