@@ -1,5 +1,14 @@
 # Consistent Story — design notes
 
+Cycle-110 critic fixes (v1.13.15, 2026-12-09): dropped/
+dropping, have-forgotten/can-forget, will-not-bring-up,
+don't-let-anyone, was-cancelled/never-happening, not-
+holding/won't-hold, there-won't-be-a, time-move-on,
+subject/topics comma, not-another-mention, giving-up,
+scrapped/axed, literally locks; scarcely/soul/lot/
+attendance/crowd/hardly/interested/reviews governance;
+huge-success reversal.
+
 Cycle-109 critic fixes (v1.13.14, 2026-12-09): have-called-
 off, decision variants, basically/going-forward/right-now
 lead-ins, don't-want-anyone, bring-that-up, rather-not-

@@ -1855,5 +1855,16 @@ ok('L116: have-called-off/going-forward locks, barely-anyone governance', () => 
     assert.equal(validateViolations([], { messageText: 'Barely anyone came to the cedar porch book fair.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L117: dropped/forget/was-cancelled locks, scarcely governance, huge-success reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('We dropped the silver birch bakeoff.'), ['silver birch bakeoff']);
+    assert.deepEqual(t('The silver birch bakeoff was cancelled.'), ['silver birch bakeoff']);
+    const locks = [{ id: 'x', text: 'No more silver birch bakeoff.' }];
+    assert.equal(validateViolations([], { messageText: 'Scarcely anyone came to the silver birch bakeoff.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: 'The silver birch bakeoff was a huge success.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
