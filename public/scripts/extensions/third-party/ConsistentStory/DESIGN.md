@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-80 critic fixes (v1.12.85, 2026-12-09): let-us-move-on,
+kindly-avoid/please-shelve/stop-discussion/throw-away,
+act-as-if, colon banned/off-table/debate locks; no-tickets/
+bookings/empty-for governance. Reversal fully clean.
+
 Cycle-79 critic fixes (v1.12.84, 2026-12-09): kindly/please-
 forget, end-all, consider-buried, treat-as, murder/slay,
 lock-up/box/pack, mind/thoughts, saw, never-occurred,

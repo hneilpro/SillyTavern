@@ -1549,5 +1549,16 @@ ok('L86: kindly-forget/murder/never-occurred locks, binned governance, then-aliv
     assert.ok(validateViolations([], { messageText: 'The indigo cello recital was silent, then loud.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L87: let-us-move-on/kindly-avoid/colon locks, no-tickets governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Let us move on from the copper kettle workshop.'), ['copper kettle workshop']);
+    assert.deepEqual(t('Banned topic: the copper kettle workshop.'), ['copper kettle workshop']);
+    const locks = [{ id: 'x', text: 'No more copper kettle workshop.' }];
+    for (const m of ['No tickets for the copper kettle workshop.', 'The hall stayed empty for the copper kettle workshop.'])
+        assert.equal(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length, 0, m);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
