@@ -1340,5 +1340,18 @@ ok('L69: raise-cluster and will-not-mention locks', () => {
     assert.deepEqual(t('I will not mention the willow basket market.'), ['willow basket market']);
 });
 
+ok('L70: appreciate/dwelling/mouth-shut locks, takers/moved-past governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('I would appreciate no talk of the alpine cheese fair.'), ['alpine cheese fair']);
+    assert.deepEqual(t('Stop dwelling on the alpine cheese fair.'), ['alpine cheese fair']);
+    assert.deepEqual(t('Keep your mouth shut about the alpine cheese fair.'), ['alpine cheese fair']);
+    assert.deepEqual(t('Count me out of the alpine cheese fair.'), ['alpine cheese fair']);
+    const locks = [{ id: 'x', text: 'No more alpine cheese fair.' }];
+    for (const m of ['There were no takers for the alpine cheese fair.', 'They moved past the alpine cheese fair.', 'They voted down the alpine cheese fair.', 'The alpine cheese fair was absent.', 'No one went to the alpine cheese fair.'])
+        assert.equal(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length, 0, m);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

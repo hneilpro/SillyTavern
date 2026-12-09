@@ -1,5 +1,13 @@
 # Consistent Story — design notes
 
+Cycle-63 critic fixes (v1.12.68, 2026-12-09): appreciate-no,
+dwelling, struck-agenda, cut/end-talk, won't-listen,
+no-discussion-allowed, mentioning-not-permitted,
+never-to-be-mentioned, cease/prohibit-mention, halt/end-talk,
+never-happened, agreed-drop, swearing-off, mouth-shut/tongue,
+water-under-bridge/bygones, non-starter, count-out locks;
+takers/moved-past/voted-down/unspoken/absent governance.
+
 Cycle-62 critic fixes (v1.12.67, 2026-12-09): raise cluster
 (do-not/never/stop-raising, raising strip, don't-want-raised),
 will-not-mention locks. Governance 55/55 clean.

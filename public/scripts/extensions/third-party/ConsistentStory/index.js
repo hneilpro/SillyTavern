@@ -1,4 +1,4 @@
-// Consistent Story v1.12.67 — auto-generated continuity ledger for the
+// Consistent Story v1.12.68 — auto-generated continuity ledger for the
 // current chat: who is where, who holds what, conditions, relationships,
 // facts and open threads. See DESIGN.md for the full design and the
 // research behind it. Short version:
@@ -68,7 +68,7 @@ import {
     outfitText, normalizeLockedDetails, renderLockedBlock,
     validateViolations, blockingViolations, userFlagFromViolation,
     pendingFlagFor, resolveUserFlag, escapeHtml, filterLockedOps,
-} from './story-core.js?v=1.12.67';
+} from './story-core.js?v=1.12.68';
 
 const MODULE = 'consistent_story';
 const LOG = '[ConsistentStory]';
