@@ -1,5 +1,12 @@
 # Consistent Story — design notes
 
+Cycle-120 critic fixes (v1.13.25, 2026-12-09): decided
+contractions, really-should, best/better, time-call-off,
+move-on, discussion's-closed, future-talk, isn't-going,
+permanently-cancelled, for-good, planning locks; abysmal/
+disastrous/dreadfully/mediocre/sparse/turnout/scant/
+bothered/thinly governance; phenomenal reversal.
+
 Cycle-119 critic fixes (v1.13.24, 2026-12-09): perfect
 contractions, for-good past, plan/intend/planning/going-to/
 decided variants, he'll-drop, best/better, will-not-go-
