@@ -2249,5 +2249,14 @@ ok('L156: new-conversation locks, fifty-people governance', () => {
     assert.equal(validateViolations([], { messageText: 'Fifty people attended the crimson harbor puppet festival.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L157: new-thread locks, seventy-people governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('New thread: no lavender pier puppet gala.'), ['lavender pier puppet gala']);
+    const locks = [{ id: 'x', text: 'No more lavender pier puppet gala.' }];
+    assert.equal(validateViolations([], { messageText: 'Seventy people attended the lavender pier puppet gala.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

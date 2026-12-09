@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-150 critic fixes (v1.13.55, 2026-12-09): thread/direction
+lead-ins, moving-ahead, word-on-this, had-our-say, no-way-
+conducting, never-holding, under-no-circumstances-bring-up,
+it-was-decided, agreed-then, drop-topic, no-looking-back locks;
+people/tickets/crowd/hype/mood governance. Violating 60/60.
+
 Cycle-149 critic fixes (v1.13.54, 2026-12-09): conversation/
 thread/direction lead-ins, word-on-that, had-my-say, never-
 planning, decided-colon, settled-then, drop-subject locks;
