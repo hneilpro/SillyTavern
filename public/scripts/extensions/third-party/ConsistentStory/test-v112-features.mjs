@@ -1678,5 +1678,16 @@ ok('L99: regard-as-over/deem/history-colon/shall-mention locks, crashed governan
     assert.ok(validateViolations([], { messageText: 'The jade marimba festival was banned, then allowed.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L100: is-buried/skirt/history locks, disaster governance, flop-hit reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('The magenta ukulele jamboree is buried.'), ['magenta ukulele jamboree']);
+    assert.deepEqual(t('Skirt the magenta ukulele jamboree.'), ['magenta ukulele jamboree']);
+    const locks = [{ id: 'x', text: 'No more magenta ukulele jamboree.' }];
+    assert.equal(validateViolations([], { messageText: 'The magenta ukulele jamboree was a disaster.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: 'The magenta ukulele jamboree was a flop, then a hit.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

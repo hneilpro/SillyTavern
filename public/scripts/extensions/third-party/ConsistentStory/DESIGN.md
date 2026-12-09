@@ -1,5 +1,14 @@
 # Consistent Story — design notes
 
+Cycle-93 critic fixes (v1.12.98, 2026-12-09): is-buried,
+closed-book/regard-dead, file-done/archives/shall-forget,
+book/cap/hush/peep/sound/peace, skirt/bypass/dodge,
+pretend-isn't, from-history/record, off-books, banish-past,
+bid-farewell, shove-aside, indefinitely, topic-final
+up/away locks; disaster/ticket/reservations/applause/
+buzz/stopped/history/forgotten governance; then-active/
+hit/succeeded/dug-up/thawed reversal.
+
 Cycle-92 critic fixes (v1.12.97, 2026-12-09): regard-as-over,
 deem/judge/call/pronounce/declare/mark, history idioms/colon,
 shall/will-mention locks; crashed/bought-ticket governance;
