@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-164 critic fixes (v1.13.69, 2026-12-09): in-short/hey/
+actually lead-ins, ought-to-scrap, subject-resolved, never-
+present-again locks; day/put junk suppression; applause/
+excitement/it-was/interest governance; blew-up/lines/huge-hit
+reversal.
+
 Cycle-163 critic fixes (v1.13.68, 2026-12-09): so-then/anyway/
 bottom-line/hold-on/rule lead-ins, should-scrap, everyone-will-
 forget, topic-resolved, never-host-again locks; excitement/

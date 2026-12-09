@@ -2378,5 +2378,14 @@ ok('L170: so-then lead-in locks, excitement-fizzled governance', () => {
     assert.equal(validateViolations([], { messageText: 'Excitement fizzled for the juniper lane puppet show.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L171: in-short lead-in locks, applause-fizzled governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('In short, no amberfield kite workshop.'), ['amberfield kite workshop']);
+    const locks = [{ id: 'x', text: 'No more amberfield kite workshop.' }];
+    assert.equal(validateViolations([], { messageText: 'Applause fizzled for the amberfield kite workshop.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
