@@ -735,5 +735,19 @@ ok('L17: e-plurals, plural list governance, post-term tightening, scope', () => 
     assert.equal(validateViolations([], { messageText: 'She could not see any paper lanterns.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L18: ing-nouns, weren/no-longer-copula, bare-no and done-with locks', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t("Don't mention the wedding."), ['wedding']);
+    assert.deepEqual(t('No submarines.'), ['submarine']);
+    assert.deepEqual(t('No further mention of the submarine.'), ['submarine']);
+    assert.deepEqual(t('We are done with submarines.'), ['submarine']);
+    const locks = [{ id: 'x', text: 'No more submarines or boats or anything.' }];
+    for (const msg of ["There weren't any submarines in the harbour.", 'The submarine was no longer there.', "The submarine hadn't returned by dusk."]) {
+        assert.equal(validateViolations([], { messageText: msg, lockedDetails: locks, state: null }).length, 0, msg);
+    }
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

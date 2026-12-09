@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-11 critic fixes (v1.12.16, 2026-12-08): -ing nouns
+(wedding/king/ring) survive the gerund strip; weren/hadn/hasn
+and copula no-longer govern; bare no-X, no-further, no-talking,
+don't-want, enough/done-with, off-limits, and never-again-with
+lock forms parse.
+
 Cycle-10 critic fixes (v1.12.15, 2026-12-08): e-plural
 singularization, plural list governance, post-term negation
 tightened against over-exemption, nowhere/no-longer/could-not-see
