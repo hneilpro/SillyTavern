@@ -1,5 +1,9 @@
 # Consistent Story — design notes
 
+Cycle-62 critic fixes (v1.12.67, 2026-12-09): raise cluster
+(do-not/never/stop-raising, raising strip, don't-want-raised),
+will-not-mention locks. Governance 55/55 clean.
+
 Cycle-61 critic fixes (v1.12.66, 2026-12-09): that-is-enough,
 let-us-drop, close-topic, let's-avoid, we-are-over locks;
 invitations-went-out governance.

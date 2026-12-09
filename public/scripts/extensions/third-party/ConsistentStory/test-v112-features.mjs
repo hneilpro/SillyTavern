@@ -1331,5 +1331,14 @@ ok('L68: that-is-enough/let-us-drop/lets-avoid locks, invitations-went-out gover
     assert.equal(validateViolations([], { messageText: 'No invitations went out for the quartz lantern parade.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L69: raise-cluster and will-not-mention locks', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Do not raise the willow basket market.'), ['willow basket market']);
+    assert.deepEqual(t('Raising the willow basket market is forbidden.'), ['willow basket market']);
+    assert.deepEqual(t("I don't want the willow basket market raised."), ['willow basket market']);
+    assert.deepEqual(t('I will not mention the willow basket market.'), ['willow basket market']);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
