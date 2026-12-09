@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-104 critic fixes (v1.13.9, 2026-12-09): something-
+else-not, are-cancelling, no-thanks, I'm-out locks;
+hardly/few/attention/cared/ripple/unnoticed/awful/tiny-
+crowd governance; roaring-back/packed reversal.
+
 Cycle-103 critic fixes (v1.13.8, 2026-12-09): agreed-not-
 talk, end-of, not/stop-doing-thing, change-subject-comma,
 let's-not-go-there locks; hardly-anyone/barely-mentioned/
