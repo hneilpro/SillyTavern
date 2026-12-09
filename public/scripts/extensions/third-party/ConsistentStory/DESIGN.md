@@ -1,5 +1,14 @@
 # Consistent Story — design notes
 
+Cycle-95 critic fixes (v1.13.0, 2026-12-09): laid-to-rest,
+as-settled, file-closed, shall-speak, pretend-real,
+zero-talk, bid-adieu, away/archives/past, score-through,
+chapter/curtain/silence-talk, matter-done, dies-here,
+bury-deep, deep-six/nix, stifle/muzzle, full-stop,
+say-no, throw-out locks; shrugs/clapped/forgotten/
+excitement/buzz/unsold/calamity governance; then-
+applauded/cheered/famous reversal; fortnight double-neg.
+
 Cycle-94 critic fixes (v1.12.99, 2026-12-09): entombed/
 closed-book/settled, file-finished/archives/shall,
 slam-book/lips/gaze/pretend, zero-mention, annals/history/

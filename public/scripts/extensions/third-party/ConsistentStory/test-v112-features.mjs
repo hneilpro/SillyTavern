@@ -1700,5 +1700,16 @@ ok('L101: entombed/zero-mention/oblivion locks, catastrophe governance, dormant-
     assert.ok(validateViolations([], { messageText: 'The turquoise harmonica brunch went dormant, then lively.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L102: laid-to-rest/zero-talk/nix locks, shrugs governance, ignored-applauded reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('The crimson accordion regatta is laid to rest.'), ['crimson accordion regatta']);
+    assert.deepEqual(t('Nix the crimson accordion regatta.'), ['crimson accordion regatta']);
+    const locks = [{ id: 'x', text: 'No more crimson accordion regatta.' }];
+    assert.equal(validateViolations([], { messageText: 'Shrugs greeted the crimson accordion regatta.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: 'The crimson accordion regatta was ignored, then applauded.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
