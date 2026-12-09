@@ -1165,5 +1165,16 @@ ok('L53: please-drop/foot-down/must-not locks, double-negation guard', () => {
     assert.equal(validateViolations([], { messageText: 'Nobody signed up for the charity gala.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L54: appreciate/stays-unmentioned/left-alone locks, forgot-not guard', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t("I'd appreciate it if we didn't discuss the moonlit bookbinding workshop."), ['moonlit bookbinding workshop']);
+    assert.deepEqual(t('The moonlit bookbinding workshop stays unmentioned.'), ['moonlit bookbinding workshop']);
+    const locks = [{ id: 'x', text: 'No more moonlit bookbinding workshop.' }];
+    assert.equal(validateViolations([], { messageText: 'They forgot lunch, not the moonlit bookbinding workshop.', lockedDetails: locks, state: null }).length, 1);
+    assert.equal(validateViolations([], { messageText: 'No discussion of the moonlit bookbinding workshop occurred.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

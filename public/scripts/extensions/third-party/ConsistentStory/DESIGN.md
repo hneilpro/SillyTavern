@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-47 critic fixes (v1.12.52, 2026-12-09): appreciate-if,
+not-something-we-discuss, stays-unmentioned, want-left-alone,
+not-another-word-on, must-stay-out, asking-not-to,
+agree-leave-alone, not-to-come-up, conversation-ends,
+putting-behind locks; forgot-not guard.
+
 Cycle-46 critic fixes (v1.12.51, 2026-12-09): please-drop,
 retire-conversation, foot-down, not-on-agenda, finished-talking,
 refrain-raising, won't-have, leave-past, must-not, keep-quiet-on,
