@@ -1519,6 +1519,9 @@ export function lockedForbiddenTerms(details) {
         /\bmoving past\s+(?:the\s+)?([^.!?…;]+)/gi,
         /\bagree to forget\s+(?:the\s+)?([^.!?…;]+)/gi,
         /\bdemand silence about\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bleave\s+(?:the\s+)?([^.!?…;,?]+?)\s+alone\b/gi,
+        /\bcan'?t hear about\s+(?:the\s+)?([^.!?…;,]+?)\s+anymore\b/gi,
+        /(?:^|[.!?…;]\s*)(?:the\s+)?([^.!?…;,]+?)\s+is not discussed here\b/gi,
         /\bcan we please not\s+(?:talk about|mention|discuss)\s+(?:the\s+)?([^.!?…;?]+)/gi,
         /\bcould we not\s+(?:talk about|mention|discuss)\s+(?:the\s+)?([^.!?…;?]+)/gi,
         /\bthat is enough of\s+(?:the\s+)?([^.!?…;]+)/gi,
@@ -1545,7 +1548,7 @@ export function lockedForbiddenTerms(details) {
                 .replace(/\([^)]*\)/g, '')
                 .replace(/^\s*(?:going on about|going to|mentions of|topic of|hearing about|references? to|discussion of|conversations? about|talk of|mention of|subject of)\s+(?:the\s+)?/i, '')
                 .replace(/\s+(?:in|on) this (?:story|scene|trip|chat)\s*$/i, '')
-                .replace(/\s+(?:discussion|subject|conversation|topic|chatter|showing up|nights?|nonsense)\s*$/i, '').replace(/\s+again\s*$/i, '').replace(/\s+(?:this year|this weekend|tomorrow|this week|this month)\s*$/i, '').replace(/\s+under any circumstances\s*$/i, '').replace(/\s+to (?:me|anyone|anybody|him|her|them)\s*$/i, '').replace(/\s+in scenes?\s*$/i, '').replace(/^(?:all|whole|henceforth)\s+/i, '').replace(/\s+(?:thing|allowed)\s*$/i, '').replace(/^arguments? about\s+(?:the\s+)?/i, '').replace(/\s+(?:for now|whatsoever|at all|going forward|from now on|here|etc\.?|scenes?|references?)\s*$/i, '')
+                .replace(/\s+(?:discussion|subject|conversation|topic|chatter|showing up|nights?|nonsense)\s*$/i, '').replace(/\s+again\s*$/i, '').replace(/\s+(?:this year|this weekend|tomorrow|this week|this month)\s*$/i, '').replace(/\s+under any circumstances\s*$/i, '').replace(/\s+to (?:me|anyone|anybody|him|her|them)\s*$/i, '').replace(/\s+in scenes?\s*$/i, '').replace(/^(?:all|whole|henceforth)\s+/i, '').replace(/\s+(?:thing|allowed)\s*$/i, '').replace(/^arguments? about\s+(?:the\s+)?/i, '').replace(/\s+(?:for now|whatsoever|at all|going forward|from now on|here|etc\.?|scenes?|references?|entirely)\s*$/i, '')
                 .replace(/\s+(?:for the rest of (?:the|this) \w+|in this chapter|in any form|of any kind)\s*$/i, '')
                 .split(/\s+(?:because|since|now that|as)\s+|\s*[—:]\s*|\s+-\s+/i)[0];
             // Post-comma segment is a topic list item only when

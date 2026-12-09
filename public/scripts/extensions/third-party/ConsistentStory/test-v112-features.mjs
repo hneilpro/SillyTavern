@@ -1266,5 +1266,13 @@ ok('L63: finished-for-good/ends-here/demand-silence locks', () => {
     assert.deepEqual(t("Let's close the amber glass workshop chapter."), ['amber glass workshop']);
 });
 
+ok('L64: leave-alone variants, entirely strip, cant-hear locks', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t("Let's leave the cobalt kettle parade alone."), ['cobalt kettle parade']);
+    assert.deepEqual(t("Let's drop the cobalt kettle parade entirely."), ['cobalt kettle parade']);
+    assert.deepEqual(t("I can't hear about the cobalt kettle parade anymore."), ['cobalt kettle parade']);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

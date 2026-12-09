@@ -1,5 +1,9 @@
 # Consistent Story — design notes
 
+Cycle-57 critic fixes (v1.12.62, 2026-12-09): leave-alone
+variants, entirely strip, can't-hear-anymore,
+not-discussed-here locks. Governance 48/48 clean.
+
 Cycle-56 critic fixes (v1.12.61, 2026-12-09): finished-for-good,
 ends-here, close-chapter, moving-past, agree-forget,
 demand-silence locks. Governance 51/51 clean.
