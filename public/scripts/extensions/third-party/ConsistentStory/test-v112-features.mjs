@@ -1073,5 +1073,17 @@ ok('L45: could-please-not/steer-clear/rule-out locks, quietly-abandoned governan
     assert.equal(validateViolations([], { messageText: 'He turned down the astronomy club.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L46: put-to-bed/taboo/park locks, retired governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t("Let's put the harbor festival to bed."), ['harbor festival']);
+    assert.deepEqual(t('The harbor festival is taboo.'), ['harbor festival']);
+    assert.deepEqual(t('Park the harbor festival for good.'), ['harbor festival']);
+    const locks = [{ id: 'x', text: 'No more harbor festival.' }];
+    assert.equal(validateViolations([], { messageText: 'The harbor festival was retired.', lockedDetails: locks, state: null }).length, 0);
+    assert.equal(validateViolations([], { messageText: 'They parked the harbor festival for good.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

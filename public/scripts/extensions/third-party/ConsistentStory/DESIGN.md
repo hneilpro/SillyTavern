@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-39 critic fixes (v1.12.44, 2026-12-08): put-to-bed,
+close-book, taboo, turn-page, something-besides, not-one-more,
+keep-mum, shelving/park/retire/banish/strike, hereby-banned,
+topic-closed locks; retired/parked/banished governance. Core
+20/20 clean.
+
 Cycle-38 critic fixes (v1.12.43, 2026-12-08): could-please-not,
 rather-not-hear, not-get-into, get-me-started, skip-talk,
 heard-quite-enough, no-need-bring-up, steer-clear, keep-off,
