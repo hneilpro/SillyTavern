@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-136 critic fixes (v1.13.41, 2026-12-09): done-no-more-
+talk, you're-for-good, have-finished-for-good, want-everybody,
+should-we-cancel, i-am-canceling, canceled, topic-closed locks;
+story filter; lousy/sad/venue/stalls/attended governance;
+record-attendance reversal guard.
+
 Cycle-135 critic fixes (v1.13.40, 2026-12-09): done-no-
 arguments, planning-canceling, plan-forget, you're-gonna,
 you're-closing, has-finished, want-someone, aren't-having

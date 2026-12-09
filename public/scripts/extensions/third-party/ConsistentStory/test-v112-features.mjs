@@ -2117,5 +2117,15 @@ ok('L142: done-no-arguments/planning-canceling locks, turnout-paltry governance,
     assert.ok(validateViolations([], { messageText: 'The tulip grove chess picnic had the greatest crowd ever.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L143: should-we-cancel locks, attendance-lousy governance, record-attendance reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Should we cancel the cedar lane pottery sale?'), ['cedar lane pottery sale']);
+    const locks = [{ id: 'x', text: 'No more cedar lane pottery sale.' }];
+    assert.equal(validateViolations([], { messageText: 'Attendance was lousy at the cedar lane pottery sale.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: 'Record attendance at the cedar lane pottery sale.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
