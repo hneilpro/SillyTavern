@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-27 critic fixes (v1.12.32, 2026-12-08): not-doing,
+off-the-table, not-happening, I'm-over, enough-already,
+don't-want-to-talk, please-drop, shouldn't-be-mentioned,
+no-X-period locks; were/are/have-been cancelled, ruled-out,
+vetoed/scrapped governance.
+
 Cycle-26 critic fixes (v1.12.31, 2026-12-08): discussed/
 undiscussed/unmentioned/not-brought-up governance; not-talking,
 will-not-discuss, done-discussing, avoid-subject, reference

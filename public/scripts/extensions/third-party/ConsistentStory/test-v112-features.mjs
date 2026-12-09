@@ -931,5 +931,18 @@ ok('L33: discussed governance, reference/avoid-subject locks', () => {
     }
 });
 
+ok('L34: not-doing/off-table locks, were-cancelled governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('We are not doing karaoke night again.'), ['karaoke night']);
+    assert.deepEqual(t('Lighthouse tours are off the table.'), ['lighthouse tour']);
+    assert.deepEqual(t("I don't want to talk about lighthouse tours anymore."), ['lighthouse tour']);
+    const locks = [{ id: 'x', text: 'No more lighthouse tours.' }];
+    for (const msg of ['Lighthouse tours were cancelled.', 'Lighthouse tours have been cancelled.', 'They ruled out the lighthouse tour.', 'He vetoed the lighthouse tour.']) {
+        assert.equal(validateViolations([], { messageText: msg, lockedDetails: locks, state: null }).length, 0, msg);
+    }
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
