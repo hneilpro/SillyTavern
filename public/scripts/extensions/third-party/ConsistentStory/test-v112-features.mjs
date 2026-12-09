@@ -833,7 +833,7 @@ ok('L25: dont-want/refrain/topic-closed forms, stopped/over governance', () => {
     const validateViolations = need('validateViolations');
     const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
     assert.deepEqual(t("I don't want any more karaoke."), ['karaoke']);
-    assert.deepEqual(t('Refrain from mentioning her ex.'), ['her ex']);
+    assert.deepEqual(t('Refrain from mentioning her ex.'), ['ex']);
     assert.deepEqual(t('no more karaoke pls'), ['karaoke']);
     assert.deepEqual(t('He quit smoking, so no more cigarettes.'), ['cigarette']);
     const locks = [{ id: 'x', text: 'No more karaoke.' }];
@@ -883,6 +883,17 @@ ok('L29: not-cancelled not exempt, declined/cancelled governance, tired-of locks
     assert.equal(validateViolations([], { messageText: 'Overtime was not cancelled, sadly.', lockedDetails: locks, state: null }).length, 1);
     assert.equal(validateViolations([], { messageText: 'He cancelled overtime for tonight.', lockedDetails: locks, state: null }).length, 0);
     assert.equal(validateViolations([], { messageText: 'She declined to discuss overtime.', lockedDetails: locks, state: null }).length, 0);
+});
+
+ok('L30: possessive topics, polite forms, governance clause leak', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t("Please don't mention my mother"), ['mother']);
+    assert.deepEqual(t('Can we please not talk about politics'), ['politic']);
+    assert.deepEqual(t('Drop the topic of the inheritance'), ['inheritance']);
+    const locks = [{ id: 'x', text: 'No more karaoke or bingo' }];
+    assert.equal(validateViolations([], { messageText: 'She refused karaoke and chose bingo instead.', lockedDetails: locks, state: null }).length, 1);
 });
 
 console.log(`\n${passed} passed, ${failures.length} failed`);

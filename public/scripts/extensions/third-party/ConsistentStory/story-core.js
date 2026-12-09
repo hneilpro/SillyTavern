@@ -1209,6 +1209,14 @@ export function lockedForbiddenTerms(details) {
         /\bspare me\s+(?:the\s+)?([^.!?…;]+?)\s+talk\b/gi,
         /(?:^|[.!?…;]\s*)(?:knock it off|stop it) with\s+(?:the\s+)?([^.!?…;]+)/gi,
         /\bno need for\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bcan we please not\s+(?:talk about|mention|discuss)\s+(?:the\s+)?([^.!?…;?]+)/gi,
+        /\bcould we not\s+(?:talk about|mention|discuss)\s+(?:the\s+)?([^.!?…;?]+)/gi,
+        /\bthat is enough of\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bheard enough about\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\b(?:don'?t|quit) go(?:ing)? on about\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\blet'?s not go into\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bdon'?t need to talk about\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /(?:^|[.!?…;]\s*)enough talk of\s+(?:the\s+)?([^.!?…;]+)/gi,
     ];
     for (const detail of normalizeLockedDetails(details)) {
         for (const pattern of patterns) {
@@ -1225,7 +1233,7 @@ export function lockedForbiddenTerms(details) {
             if (/^\s*(?:will|would|shall|can|could)\s+(?:she|he|they|we|i|you|it)\b/i.test(cap)) continue;
             let capture = cap.replace(/[.!?…;]+$/, '')
                 .replace(/\([^)]*\)/g, '')
-                .replace(/^\s*(?:going to|hearing about|references? to|discussion of|conversations? about|talk of|mention of|subject of)\s+(?:the\s+)?/i, '')
+                .replace(/^\s*(?:going on about|going to|mentions of|topic of|hearing about|references? to|discussion of|conversations? about|talk of|mention of|subject of)\s+(?:the\s+)?/i, '')
                 .replace(/\s+(?:in|on) this (?:story|scene|trip|chat)\s*$/i, '')
                 .replace(/\s+(?:discussion|subject|showing up|nights?|nonsense)\s*$/i, '').replace(/\s+in scenes?\s*$/i, '').replace(/^all\s+/i, '').replace(/\s+(?:for now|whatsoever|at all|going forward|from now on|here|etc\.?|scenes?|references?)\s*$/i, '')
                 .replace(/\s+(?:for the rest of (?:the|this) \w+|in this chapter|in any form|of any kind)\s*$/i, '')
@@ -1234,7 +1242,7 @@ export function lockedForbiddenTerms(details) {
             // short, pronoun/verb-free ("foghorn" in an Oxford
             // list); an instruction clause ("pack up or leave")
             // is dropped whole (cycle-5).
-            const ACTION = new Set(['pack', 'leave', 'go', 'come', 'move', 'head', 'walk', 'run', 'stop', 'start', 'get', 'put', 'take', 'bring', 'sing', 'sang', 'do', 'gave', 'turned', 'down', 'instead', 'chose', 'stayed', 'off', 'is', 'are', 'was', 'were']);
+            const ACTION = new Set(['pack', 'leave', 'go', 'come', 'move', 'head', 'walk', 'run', 'stop', 'start', 'get', 'put', 'take', 'bring', 'sing', 'do', 'gave', 'turned', 'down', 'stayed', 'off', 'is', 'are', 'was', 'were']);
             const segments = capture.split(',');
             capture = [segments[0], ...segments.slice(1).filter(seg => {
                 const w = normalizeForMatch(seg).split(' ').filter(Boolean);
@@ -1270,7 +1278,7 @@ export function lockedForbiddenTerms(details) {
                 // ("No more harbour bells") also catches the
                 // singular mention; matching already allows the
                 // plural of a singular term (cycle-4).
-                if (words.length && ['the', 'a', 'an'].includes(words[0])) words.shift();
+                if (words.length && ['the', 'a', 'an', 'my', 'her', 'his', 'your', 'their', 'our'].includes(words[0])) words.shift();
                 const IRREGULAR = { geese: 'goose', children: 'child', men: 'man', women: 'woman', feet: 'foot', teeth: 'tooth', mice: 'mouse', people: 'person' };
                 const last = words[words.length - 1];
                 if (IRREGULAR[last]) words[words.length - 1] = IRREGULAR[last];
@@ -1341,7 +1349,7 @@ export function deterministicLockedViolations(messageText, lockedDetails) {
                 if (!termWords.every((tw, k) => words[wi + k] === tw
                     || (k === termWords.length - 1 && (words[wi + k] === `${tw}s` || words[wi + k] === `${tw}es`)))) continue;
                 wordFormFound = true;
-                const FILLER = new Set(['the', 'a', 'an', 'any', 'another', 'again', 'further', 'more', 'longer', 'sign', 'sound', 'sight', 'of', 'mention', 'mentioned', 'talk', 'about', 'or', 'nor', 'and', 't', 'single', 'one', 'see', 'find', 'could', 'can', 'did', 'saw', 'heard', 'noticed', 'found', 'seen', 'one', 'had', 'mentioning', 'talking', 'discussing', 'discuss', 'said', 'want', 'wanted', 'off', 'table', 'out', 'question', 'ruled', 'hear', 'talked', 'spoke', 'refused', 'to', 'avoided', 'word', 'made', 'kept', 'brought', 'up', 'bring', 'sing', 'sang', 'do', 'gave', 'turned', 'down', 'instead', 'chose', 'stayed', 'off', 'quiet', 'silent', 'say', 'was', 'stayed', 'out', 'both', 'cancelled', 'canceled', 'body', 'thing', 'once', 'she', 'he', 'they', 'we', 'i', 'you', ...terms.flatMap(x => x.term.split(' ').flatMap(w => [w, `${w}s`, `${w}es`]))]);
+                const FILLER = new Set(['the', 'a', 'an', 'any', 'another', 'again', 'further', 'more', 'longer', 'sign', 'sound', 'sight', 'of', 'mention', 'mentioned', 'talk', 'about', 'or', 'nor', 'and', 't', 'single', 'one', 'see', 'find', 'could', 'can', 'did', 'saw', 'heard', 'noticed', 'found', 'seen', 'one', 'had', 'mentioning', 'talking', 'discussing', 'discuss', 'said', 'want', 'wanted', 'off', 'table', 'out', 'question', 'ruled', 'hear', 'talked', 'spoke', 'refused', 'to', 'avoided', 'word', 'made', 'kept', 'brought', 'up', 'bring', 'sing', 'do', 'gave', 'turned', 'down', 'stayed', 'off', 'quiet', 'silent', 'say', 'was', 'stayed', 'out', 'both', 'cancelled', 'canceled', 'body', 'thing', 'once', 'she', 'he', 'they', 'we', 'i', 'you', ...terms.flatMap(x => x.term.split(' ').flatMap(w => [w, `${w}s`, `${w}es`]))]);
                 let governed = false;
                 for (let bi = wi - 1; bi >= Math.max(0, wi - 8); bi--) {
                     if (['no', 'not', 'never', 'without', 'didnt', 'dont', 'wont', 'wasnt', 'isnt', 'couldnt', 'arent', 'neither', 'wasn', 'isn', 'couldn', 'didn', 'don', 'won', 'aren', 'weren', 'hadn', 'hasn', 'nobody', 'nothing', 'avoided', 'refused', 'kept', 'stopped', 'quit', 'skipped', 'declined', 'cancelled', 'dropped', 'banned'].includes(words[bi])) {

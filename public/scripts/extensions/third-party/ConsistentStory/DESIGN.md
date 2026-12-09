@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-23 critic fixes (v1.12.28, 2026-12-08): possessive-led
+topics strip the possessive; polite-request and heard-enough /
+go-on-about forms; topic-of/mentions-of stripping; governance
+no longer leaks across chose/sang clause boundaries.
+
 Cycle-22 critic fixes (v1.12.27, 2026-12-08): not-cancelled/
 not-banned/not-over no longer exempt; declined/cancelled/
 dropped/banned/want governance; tired-of/fed-up/had-enough/
