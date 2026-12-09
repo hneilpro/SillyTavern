@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-165 critic fixes (v1.13.70, 2026-12-09): in-brief/come-on/
+point-is lead-ins, modal-scrap variants, debate-done, topic-dead,
+wrap-up-that locks; applause/conversation/it-was/attendance
+governance; saw-it/took-off/queued/word-spread reversal.
+
 Cycle-164 critic fixes (v1.13.69, 2026-12-09): in-short/hey/
 actually lead-ins, ought-to-scrap, subject-resolved, never-
 present-again locks; day/put junk suppression; applause/
