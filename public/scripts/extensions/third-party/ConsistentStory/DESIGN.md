@@ -1,5 +1,12 @@
 # Consistent Story — design notes
 
+Cycle-46 critic fixes (v1.12.51, 2026-12-09): please-drop,
+retire-conversation, foot-down, not-on-agenda, finished-talking,
+refrain-raising, won't-have, leave-past, must-not, keep-quiet-on,
+end-discussion, not-revisiting, shall-not, talked-enough,
+moving-on, don't-remind, not-up-for-debate locks; topic/
+conversation suffix strip; double-negation guard.
+
 Cycle-45 critic fixes (v1.12.50, 2026-12-08): promise-me-no,
 swear-off, off-the-list, dead-to-me, that's-final, breathe-word,
 hush/zip, won't-come-up, move-on-from, pretend-never locks;

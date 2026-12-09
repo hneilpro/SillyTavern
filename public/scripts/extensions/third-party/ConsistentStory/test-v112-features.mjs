@@ -1153,5 +1153,17 @@ ok('L52: promise/swear-off/dead-to-me locks, cross-clause guard', () => {
     assert.equal(validateViolations([], { messageText: 'The sailing regatta stayed off the agenda.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L53: please-drop/foot-down/must-not locks, double-negation guard', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Please drop the charity gala.'), ['charity gala']);
+    assert.deepEqual(t('We must not mention the charity gala.'), ['charity gala']);
+    assert.deepEqual(t('The charity gala topic is off the table.'), ['charity gala']);
+    const locks = [{ id: 'x', text: 'No more charity gala.' }];
+    assert.equal(validateViolations([], { messageText: 'Not a day passed without the charity gala.', lockedDetails: locks, state: null }).length, 1);
+    assert.equal(validateViolations([], { messageText: 'Nobody signed up for the charity gala.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
