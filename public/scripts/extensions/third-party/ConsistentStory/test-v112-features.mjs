@@ -2107,5 +2107,15 @@ ok('L141: done-ok/planning-on locks, turnout-thin governance, highest-attendance
     assert.ok(validateViolations([], { messageText: 'The willowbrook cider press tour had the highest attendance ever.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L142: done-no-arguments/planning-canceling locks, turnout-paltry governance, greatest-crowd reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t("She is planning on canceling the tulip grove chess picnic."), ['tulip grove chess picnic']);
+    const locks = [{ id: 'x', text: 'No more tulip grove chess picnic.' }];
+    assert.equal(validateViolations([], { messageText: 'Turnout was paltry for the tulip grove chess picnic.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: 'The tulip grove chess picnic had the greatest crowd ever.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

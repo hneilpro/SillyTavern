@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-135 critic fixes (v1.13.40, 2026-12-09): done-no-
+arguments, planning-canceling, plan-forget, you're-gonna,
+you're-closing, has-finished, want-someone, aren't-having
+locks; story filter; paltry/venue/seating governance;
+greatest-ever reversal.
+
 Cycle-134 critic fixes (v1.13.39, 2026-12-09): done-ok,
 planning-on, gonna, decided, i-am-for-good, has-finished,
 want-you-cancel, aren't-doing locks; thin/pathetic/mediocre/
