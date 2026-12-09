@@ -1199,6 +1199,8 @@ export function lockedForbiddenTerms(details) {
         /\bnot another word about\s+(?:the\s+)?([^.!?…;]+)/gi,
         /\bsay nothing about\s+(?:the\s+)?([^.!?…;]+)/gi,
         /(?:^|[.!?…;]\s*)anything but\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /(?:^|[.!?…;]\s*)(?:the\s+)?([^.!?…;,]+?)\s+(?:is|are) (?:done|over|cancelled|canceled|finished)(?:\s*[.!?…;]|$)/gi,
+        /(?:^|[.!?…;]\s*)done with\s+(?:the\s+)?([^.!?…;]+)/gi,
     ];
     for (const detail of normalizeLockedDetails(details)) {
         for (const pattern of patterns) {
@@ -1249,7 +1251,7 @@ export function lockedForbiddenTerms(details) {
                 // ("state-of-the-art rig" must not collapse to
                 // "state art rig" — cycle-4).
                 const words = normalizeForMatch(cleaned.replace(/'s\b/gi, '')).split(' ')
-                    .filter(w => w && (cleaned.includes('-') || !LOCKED_NEGATION_STOP.has(w)));
+                    .filter(w => w && !['either', 'already', 'pls'].includes(w) && (cleaned.includes('-') || !LOCKED_NEGATION_STOP.has(w)));
                 // A long part means a trailing clause began ("No
                 // more X, we are done for the night and leaving
                 // now") — stop, or clause words like "leaving"

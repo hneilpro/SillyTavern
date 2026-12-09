@@ -864,5 +864,14 @@ ok('L27: comma lead-in locks, finished/off-limits forms', () => {
     assert.deepEqual(t('Anything but karaoke.'), ['karaoke']);
 });
 
+ok('L28: hyphen-either, declarative done/over locks', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('No more warm-ups either.'), ['warm ups']);
+    assert.deepEqual(t('Rehearsals are done.'), ['rehearsal']);
+    assert.deepEqual(t('The soundcheck is cancelled.'), ['soundcheck']);
+    assert.deepEqual(t('Done with rehearsals.'), ['rehearsal']);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

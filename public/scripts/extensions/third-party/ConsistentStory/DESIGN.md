@@ -1,5 +1,9 @@
 # Consistent Story — design notes
 
+Cycle-21 critic fixes (v1.12.26, 2026-12-08): hyphenated topics
+with trailing either; declarative is/are done/over/cancelled
+locks (sentence-alone only, so lead-in clauses mint nothing).
+
 Cycle-20 critic fixes (v1.12.25, 2026-12-08): comma lead-in
 clauses before no-more, won't-be-discussing, there-will-be,
 that's-enough, finished, off-limits, topic-of-closed,
