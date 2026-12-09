@@ -1,5 +1,13 @@
 # Consistent Story — design notes
 
+Cycle-99 critic fixes (v1.13.4, 2026-12-09): below-ground/
+crypt/worm-food, treat-interred, file-buried/settled,
+zero-gossip/chatter, final-page, curtain-closes, hush-
+chatter, matter-shelved, gossip, shed/garage, different-
+subject, excepting/besides, shalt-bring, building/past/
+farewell/must locks; sneers/snorts/fanfare/excitement/
+empty governance; honored/feted/performed reversal.
+
 Cycle-98 critic fixes (v1.13.3, 2026-12-09): earth/ground,
 as-entombed/interred/buried, file-dead/gone, zero-chat,
 last/closing-chapter, curtain-drops, hush-talk, matter-

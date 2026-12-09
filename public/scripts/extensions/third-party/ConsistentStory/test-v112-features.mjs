@@ -1743,5 +1743,15 @@ ok('L105: earth/barred locks, boos governance, extolled/week-without reversal', 
     assert.ok(validateViolations([], { messageText: 'Not a week passed without the copper zither carnival.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L106: crypt/gossip/besides locks, sneers governance, honored reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Anything besides the amber walrus regatta.'), ['amber walrus regatta']);
+    const locks = [{ id: 'x', text: 'No more amber walrus regatta.' }];
+    assert.equal(validateViolations([], { messageText: 'Sneers greeted the amber walrus regatta.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: 'The amber walrus regatta was ignored, then honored.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
