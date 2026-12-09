@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-85 critic fixes (v1.12.90, 2026-12-09): drag-into,
+need/wants-hear, discussion-closed, discusses/mentions,
+get-mentioned, unmentionable/colon, out-of-mind, expunge/
+suppress/abandon/aside locks; junk strips; interest/
+unattended/suppressed governance; then-embraced reversal.
+
 Cycle-84 critic fixes (v1.12.89, 2026-12-09): nobody-is-to/
 may-mention, must-not-speak-of, ancient-history comma,
 for-good, pack-away locks; bring strip; postponed (not-to)

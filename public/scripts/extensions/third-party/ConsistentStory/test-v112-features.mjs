@@ -1598,5 +1598,17 @@ ok('L91: nobody-is-to/may-mention/for-good locks, postponed governance', () => {
     assert.equal(validateViolations([], { messageText: 'The crimson telescope auction was postponed.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L92: drag-into/discusses/unmentionable/expunge/aside locks, suppressed governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t("Don't drag the opal lighthouse choir into this."), ['opal lighthouse choir']);
+    assert.deepEqual(t('Nobody discusses the opal lighthouse choir.'), ['opal lighthouse choir']);
+    assert.deepEqual(t('Expunge the opal lighthouse choir.'), ['opal lighthouse choir']);
+    const locks = [{ id: 'x', text: 'No more opal lighthouse choir.' }];
+    assert.equal(validateViolations([], { messageText: 'The opal lighthouse choir was suppressed.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: 'The opal lighthouse choir vanished, then reappeared.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
