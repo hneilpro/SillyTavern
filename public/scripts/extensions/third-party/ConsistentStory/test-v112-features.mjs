@@ -2314,5 +2314,14 @@ ok('L163: issue-done locks, attendance-scant governance', () => {
     assert.equal(validateViolations([], { messageText: 'Attendance was scant for the juniper harbor puppet picnic.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L164: move-on-colon locks, attendance-dismal governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t("Let's move on: no saffron harbor puppet tea."), ['saffron harbor puppet tea']);
+    const locks = [{ id: 'x', text: 'No more saffron harbor puppet tea.' }];
+    assert.equal(validateViolations([], { messageText: 'Attendance was dismal for the saffron harbor puppet tea.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
