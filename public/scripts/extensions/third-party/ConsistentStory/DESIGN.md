@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-106 critic fixes (v1.13.11, 2026-12-09): do-not-
+want-hear/remind, decided-cancel/drop, nobody-going,
+nothing-to-do-with, instead-of, just-forget, discussed-
+enough colon, stay/leave-off locks. Governance 89/89,
+violating 30/30 clean that cycle.
+
 Cycle-105 critic fixes (v1.13.10, 2026-12-09): nobody-talk,
 not-having/holding, won't-be-any, not-going-ahead,
 can-we-not-do, called-off, concerned-dead, discussed-

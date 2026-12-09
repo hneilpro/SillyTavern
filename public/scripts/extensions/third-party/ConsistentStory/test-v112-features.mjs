@@ -1816,5 +1816,12 @@ ok('L112: nobody-talk/not-having/end locks, little-interest governance, flopped-
     assert.ok(validateViolations([], { messageText: 'The copper lantern parade flopped last year but was a hit this year.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L113: do-not-want-hear/decided-cancel/just-forget locks', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('I do not want to hear about the harbour kite festival.'), ['harbour kite festival']);
+    assert.deepEqual(t('Just forget about the harbour kite festival.'), ['harbour kite festival']);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
