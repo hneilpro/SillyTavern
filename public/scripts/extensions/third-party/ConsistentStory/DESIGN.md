@@ -1,5 +1,9 @@
 # Consistent Story — design notes
 
+Cycle-170 critic fixes (v1.13.75, 2026-12-09): scuttle/silence/
+discontinue verb locks, matching predicates, no-questions-about;
+notion/idea/plan junk suppression; slumped/sagged governance.
+
 Cycle-169 critic fixes (v1.13.74, 2026-12-09): withdraw/pull
 verbs, topic-is-scrapped predicates, topic-never-again locks;
 agenda/line/event junk suppression; dropped/fell/tapered/

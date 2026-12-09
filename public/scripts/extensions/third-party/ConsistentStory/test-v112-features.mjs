@@ -2433,5 +2433,14 @@ ok('L176: withdraw locks, turnout-dropped governance', () => {
     assert.ok(validateViolations([], { messageText: 'Strong turnout for the cobalt orchard lantern fair.', lockedDetails: locks, state: null }).length > 0);
 });
 
+ok('L177: scuttle locks, interest-slumped governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.ok(t('We should scuttle the velvet comet baking contest.').includes('velvet comet baking contest'));
+    const locks = [{ id: 'x', text: 'No more velvet comet baking contest.' }];
+    assert.equal(validateViolations([], { messageText: 'Interest slumped for the velvet comet baking contest.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
