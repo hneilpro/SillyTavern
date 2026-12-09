@@ -1,5 +1,14 @@
 # Consistent Story — design notes
 
+Cycle-102 critic fixes (v1.13.7, 2026-12-09): sepulchre/
+decking/daffodils/maggot, regard-defunct, extinct, file-
+vintage, zero-murmurs, no-speculation, first-word/final-
+sentence, curtain-shuts, speculation, matter-mothballed,
+woodshed/boathouse, theme/other-than, shalt-utter,
+theatre/land/vault/farewell/must, whatsoever/lid/thanks
+locks; cackles/howls/encore/empty governance; idolised/
+throbbing/teeming reversal.
+
 Cycle-101 critic fixes (v1.13.6, 2026-12-09): mausoleum/
 patio/roses/chow, regard-extinct, deceased, file-ancient,
 zero-speculation, no-rumours, page/word/curtain, rumours,

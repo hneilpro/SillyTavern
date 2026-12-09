@@ -1773,5 +1773,15 @@ ok('L108: mausoleum/aside-from locks, chuckles governance, crowned reversal', ()
     assert.ok(validateViolations([], { messageText: 'The pewter oboe market was ignored, then crowned.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L109: sepulchre/other-than locks, cackles governance, idolised reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Everything other than the velvet saxophone fair.'), ['velvet saxophone fair']);
+    const locks = [{ id: 'x', text: 'No more velvet saxophone fair.' }];
+    assert.equal(validateViolations([], { messageText: 'Cackles greeted the velvet saxophone fair.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: 'The velvet saxophone fair was ignored, then idolised.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
