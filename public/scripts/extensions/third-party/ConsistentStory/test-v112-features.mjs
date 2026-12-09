@@ -2157,5 +2157,15 @@ ok('L146: should-we-scrap locks, interest-slight governance, strong-attendance r
     assert.ok(validateViolations([], { messageText: 'Strong attendance at the sycamore hill kite festival.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L147: can-we-scrap locks, interest-faint governance, solid-attendance reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Can we scrap the marigold pier night market?'), ['marigold pier night market']);
+    const locks = [{ id: 'x', text: 'No more marigold pier night market.' }];
+    assert.equal(validateViolations([], { messageText: 'Interest was faint in the marigold pier night market.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: 'Solid attendance at the marigold pier night market.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

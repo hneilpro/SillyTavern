@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-140 critic fixes (v1.13.45, 2026-12-09): done-and-end,
+can-we-scrap, she's-canceling, promise-me, all-done, buried,
+new-subject, voted-down, decision-made, let-it-go locks;
+interest/tickets/couple/reviews/seats governance; solid-
+attendance guard.
+
 Cycle-139 critic fixes (v1.13.44, 2026-12-09): done-and-final,
 should-we-scrap, they're-canceling locks; interest/tickets/
 handful/reviews governance; strong-attendance guard.
