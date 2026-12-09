@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-146 critic fixes (v1.13.51, 2026-12-09): other-subject,
+fresh-topic, spoken-colon, no-way-presenting, never-staging,
+under-no-circumstances-raise, new-conversation, have-decided
+locks; tickets/people/buzz governance. Violating 60/60.
+
 Cycle-145 critic fixes (v1.13.50, 2026-12-09): other-topic,
 spoken-colon, dumped-for-good, no-way-putting-on, never-staging,
 under-no-circumstances, done-settled, voted-against, let-rest,
