@@ -2021,5 +2021,17 @@ ok('L132: everyone-cancel locks, sales-horrible governance, broke-records revers
     assert.ok(validateViolations([], { messageText: 'Attendance at the willowbrook farmers market broke records.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L133: everybody-cancel locks, sales-grim governance, shattered-records reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Everybody should cancel the harborview jazz picnic.'), ['harborview jazz picnic']);
+    assert.deepEqual(t('The harborview jazz picnic is done for good.'), ['harborview jazz picnic']);
+    const locks = [{ id: 'x', text: 'No more harborview jazz picnic.' }];
+    assert.equal(validateViolations([], { messageText: 'Sales were grim for the harborview jazz picnic.', lockedDetails: locks, state: null }).length, 0);
+    assert.equal(validateViolations([], { messageText: 'The harborview jazz picnic performed horribly.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: 'Attendance at the harborview jazz picnic shattered records.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

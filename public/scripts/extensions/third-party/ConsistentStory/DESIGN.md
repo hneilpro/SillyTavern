@@ -1,5 +1,12 @@
 # Consistent Story — design notes
 
+Cycle-126 critic fixes (v1.13.31, 2026-12-09): everybody/
+all-of-us, pronoun-that/this, cancelled-understood, banned-
+perfect, took-off, want, rule-call-off, gonna/planning-on,
+'d-decided, isn't-talked/mentioned, for-good, subject-done,
+done-for-good locks; performed-horribly/grimly, deserted,
+grim, sparse, person governance; shattered/best-ever reversal.
+
 Cycle-125 critic fixes (v1.13.30, 2026-12-09): everyone/
 all-of-us, pronoun-already/that, cancelled-emphatic, banned-
 perfect, took-off, want, rule, gonna/planning-on, 'd-decided,
