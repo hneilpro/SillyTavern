@@ -762,5 +762,19 @@ ok('L19: from-now-on, were-done, avoid/include, perception governance', () => {
     assert.equal(validateViolations([], { messageText: 'No one saw the lighthouse beacon.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L20: bringing-up/can-we-not/leave-out/done-with forms, nobody governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Stop bringing up the orchard gate.'), ['orchard gate']);
+    assert.deepEqual(t('Can we not talk about the cider press?'), ['cider press']);
+    assert.deepEqual(t('Leave the orchard gate out of this.'), ['orchard gate']);
+    assert.deepEqual(t("I'm done with the night ferry."), ['night ferry']);
+    assert.deepEqual(t('No need to mention the telescope again.'), ['telescope']);
+    const locks = [{ id: 'x', text: 'No more night ferry.' }];
+    assert.equal(validateViolations([], { messageText: 'Nobody mentioned the night ferry.', lockedDetails: locks, state: null }).length, 0);
+    assert.equal(validateViolations([], { messageText: 'Without mentioning the night ferry, she left.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

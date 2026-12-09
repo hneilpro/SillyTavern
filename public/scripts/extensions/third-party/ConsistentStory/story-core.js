@@ -1123,7 +1123,7 @@ export function lockedForbiddenTerms(details) {
     // rope" is a present fact, not a forbidden topic.
     const patterns = [
         /(?:^|[.!?…;]\s*)(?:(?:okay|right|so|well|and|please|from now on|absolutely|starting now|i said|seriously|enough)[,\s]+)*no more\s+([^.!?…;]+)/gi,
-        /\b(?:never|do not|don't|dont|stop|quit)(?:\s+ever)?\s+(?:mention|mentioning|talk|talking|discuss|discussing|bring up)\s+(?:about\s+)?([^.!?…;]+)/gi,
+        /\b(?:never|do not|don't|dont|stop|quit)(?:\s+ever)?\s+(?:mention|mentioning|talk|talking|discuss|discussing|bring up|bringing up)\s+(?:about\s+)?([^.!?…;]+)/gi,
         /(?:^|[.!?…;]\s*)(?:(?:okay|right|so|well|and|please|from now on|absolutely|starting now|i said|seriously|enough)[,\s]+)*no\s+([^.!?…;]+?)\s+(?:anymore|again)\b/gi,
         /(?:^|[.!?…;]\s*)no\s+([^.!?…;,]+?)(?:,\s*please|\s+please)\b/gi,
         /\blet'?s not\s+(?:mention|talk about|discuss)\s+([^.!?…;]+)/gi,
@@ -1138,6 +1138,13 @@ export function lockedForbiddenTerms(details) {
         /(?:^|[.!?…;]\s*)(?:we'?re done with|enough of|let'?s drop)\s+(?:the\s+)?([^.!?…;]+)/gi,
         /\bavoid\s+(?:mentioning|talking about|discussing)\s+(?:the\s+)?([^.!?…;]+)/gi,
         /\bdo not include\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bcan we not\s+(?:talk about|mention|discuss)\s+(?:the\s+)?([^.!?…;?]+)/gi,
+        /\bshouldn'?t\s+(?:mention|talk about|discuss)\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /(?:^|[.!?…;]\s*)(?:leave|keep)\s+(?:the\s+)?([^.!?…;]+?)\s+out of\b/gi,
+        /(?:^|[.!?…;]\s*)(?:that'?s enough of|enough already with|i'?m done with)\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /(?:^|[.!?…;]\s*)never again\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /(?:^|[.!?…;]\s*)(?:the\s+)?([^.!?…;]+?)\s+should not come up\b/gi,
+        /\bno need to mention\s+(?:the\s+)?([^.!?…;]+)/gi,
     ];
     for (const detail of normalizeLockedDetails(details)) {
         for (const pattern of patterns) {
@@ -1152,7 +1159,7 @@ export function lockedForbiddenTerms(details) {
             if (/^\s*(?:more\s+)?than\b/i.test(m[1])) continue;
             let capture = m[1].replace(/[.!?…;]+$/, '')
                 .replace(/\([^)]*\)/g, '')
-                .replace(/^\s*(?:references? to|discussion of|conversations? about|talk of|mention of)\s+(?:the\s+)?/i, '')
+                .replace(/^\s*(?:references? to|discussion of|conversations? about|talk of|mention of|subject of)\s+(?:the\s+)?/i, '')
                 .replace(/\s+(?:in|on) this (?:story|scene|trip|chat)\s*$/i, '')
                 .replace(/\s+(?:for now|whatsoever|at all|going forward|from now on|here|etc\.?|scenes?|references?)\s*$/i, '')
                 .replace(/\s+(?:for the rest of (?:the|this) \w+|in this chapter|in any form|of any kind)\s*$/i, '')
@@ -1265,10 +1272,10 @@ export function deterministicLockedViolations(messageText, lockedDetails) {
                 if (!termWords.every((tw, k) => words[wi + k] === tw
                     || (k === termWords.length - 1 && (words[wi + k] === `${tw}s` || words[wi + k] === `${tw}es`)))) continue;
                 wordFormFound = true;
-                const FILLER = new Set(['the', 'a', 'an', 'any', 'another', 'again', 'further', 'more', 'longer', 'sign', 'sound', 'sight', 'of', 'mention', 'mentioned', 'talk', 'about', 'or', 'nor', 't', 'single', 'one', 'see', 'find', 'could', 'can', 'did', 'saw', 'heard', 'noticed', 'found', 'seen', 'one', 'had', ...terms.flatMap(x => x.term.split(' ').flatMap(w => [w, `${w}s`, `${w}es`]))]);
+                const FILLER = new Set(['the', 'a', 'an', 'any', 'another', 'again', 'further', 'more', 'longer', 'sign', 'sound', 'sight', 'of', 'mention', 'mentioned', 'talk', 'about', 'or', 'nor', 't', 'single', 'one', 'see', 'find', 'could', 'can', 'did', 'saw', 'heard', 'noticed', 'found', 'seen', 'one', 'had', 'mentioning', 'said', 'body', 'thing', ...terms.flatMap(x => x.term.split(' ').flatMap(w => [w, `${w}s`, `${w}es`]))]);
                 let governed = false;
                 for (let bi = wi - 1; bi >= Math.max(0, wi - 8); bi--) {
-                    if (['no', 'not', 'never', 'without', 'didnt', 'dont', 'wont', 'wasnt', 'isnt', 'couldnt', 'arent', 'neither', 'wasn', 'isn', 'couldn', 'didn', 'don', 'won', 'aren', 'weren', 'hadn', 'hasn'].includes(words[bi])) {
+                    if (['no', 'not', 'never', 'without', 'didnt', 'dont', 'wont', 'wasnt', 'isnt', 'couldnt', 'arent', 'neither', 'wasn', 'isn', 'couldn', 'didn', 'don', 'won', 'aren', 'weren', 'hadn', 'hasn', 'nobody', 'nothing'].includes(words[bi])) {
                         // Sentence-initial "No, ..." is an answer,
                         // not a governing negation.
                         if (bi === 0 && /^\s*no\s*,/i.test(sentence)) break;

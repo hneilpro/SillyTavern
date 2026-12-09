@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-13 critic fixes (v1.12.18, 2026-12-08): bringing-up,
+can-we-not, shouldn't-mention, leave/keep-out, that's-enough,
+I'm-done, never-again, should-not-come-up, no-need-to-mention
+lock forms; nobody/nothing/without-mentioning governance.
+
 Cycle-12 critic fixes (v1.12.17, 2026-12-08): trailing from-now-on,
 we're-done/enough-of/let's-drop/avoid/do-not-include lock forms,
 perception-verb governance, quantity-cap guard, suffix-junk dedupe.
