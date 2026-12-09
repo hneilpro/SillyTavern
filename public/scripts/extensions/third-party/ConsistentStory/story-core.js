@@ -919,6 +919,16 @@ const VERIFIER_GARMENTS = new Set([
     'umbrella', 'hat', 'cap', 'scarf', 'shawl', 'sweater', 'hoodie',
     'uniform', 'suit', 'tie', 'belt', 'gloves', 'stockings', 'lingerie',
     'nightgown', 'robe', 'cardigan', 'vest', 'camisole', 'towel', 'blanket',
+    'cloak', 'cape', 'gown', 'tunic', 'poncho', 'kimono', 'overcoat', 'parka',
+    'windbreaker', 'tracksuit', 'jumpsuit', 'romper', 'bodysuit', 'leotard',
+    'swimsuit', 'bikini', 'sarong', 'sari', 'overalls', 'dungarees', 'culottes',
+    'leggings', 'tights', 'pajamas', 'pyjamas', 'nightdress', 'chemise',
+    'negligee', 'corset', 'bustier', 'bolero', 'shrug', 'kilt', 'skort',
+    'capris', 'slacks', 'khakis', 'chinos', 'polo', 'tank', 'singlet',
+    'halter', 'jumper', 'fleece', 'anorak', 'trench', 'waistcoat', 'tailcoat',
+    'tuxedo', 'apron', 'slippers', 'sandals', 'loafers', 'sneakers',
+    'trainers', 'beret', 'beanie', 'bandana', 'headband', 'earrings',
+    'earring', 'necklace', 'bracelet', 'anklet', 'ring', 'watch',
 ]);
 
 // State words the verifier may copy into a repaired outfit. Only
