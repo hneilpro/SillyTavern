@@ -1783,5 +1783,16 @@ ok('L109: sepulchre/other-than locks, cackles governance, idolised reversal', ()
     assert.ok(validateViolations([], { messageText: 'The velvet saxophone fair was ignored, then idolised.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L110: agreed-not-talk/end-of/thing locks, hardly-anyone governance, put-it-on reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('We agreed not to talk about the marble garden parade.'), ['marble garden parade']);
+    assert.deepEqual(t("We're not doing the marble garden parade thing anymore."), ['marble garden parade']);
+    const locks = [{ id: 'x', text: 'No more marble garden parade.' }];
+    assert.equal(validateViolations([], { messageText: 'Hardly anyone came to the marble garden parade.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: 'The marble garden parade flopped, then became a hit.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

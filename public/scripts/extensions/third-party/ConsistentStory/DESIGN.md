@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-103 critic fixes (v1.13.8, 2026-12-09): agreed-not-
+talk, end-of, not/stop-doing-thing, change-subject-comma,
+let's-not-go-there locks; hardly-anyone/barely-mentioned/
+seemed-care/terrible/just-fizzled governance; put-it-on/
+became-hit reversal; thing junk strip.
+
 Cycle-102 critic fixes (v1.13.7, 2026-12-09): sepulchre/
 decking/daffodils/maggot, regard-defunct, extinct, file-
 vintage, zero-murmurs, no-speculation, first-word/final-
