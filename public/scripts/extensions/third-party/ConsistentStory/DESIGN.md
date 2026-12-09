@@ -1,5 +1,12 @@
 # Consistent Story — design notes
 
+Cycle-113 critic fixes (v1.13.18, 2026-12-09): subject/
+auxiliary variants of cancelled/called-off/dropped/
+scrapped/axed, progressive, not-holding, they/I decision,
+final-word-comma, different-topic, getting-called-off,
+there-will-not-be-any, everyone-should-forget, bring-it-up
+locks. Governance 122/122, violating 41/41.
+
 Cycle-112 critic fixes (v1.13.17, 2026-12-09): are-calling-
 off, decided/plan/intend/about-cancel, getting/being/will-
 be-called-off, must/should-forget, subject-closed,

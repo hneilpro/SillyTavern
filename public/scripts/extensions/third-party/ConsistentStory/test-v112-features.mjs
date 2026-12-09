@@ -1883,5 +1883,13 @@ ok('L119: are-calling-off/intend-cancel locks, barely-soul governance', () => {
     assert.equal(validateViolations([], { messageText: 'Barely a soul came to the amber orchard picnic.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L120: subject-variant cancelled/scrapping/decision locks', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('I called off the copper willow street fair.'), ['copper willow street fair']);
+    assert.deepEqual(t("They're scrapping the copper willow street fair."), ['copper willow street fair']);
+    assert.deepEqual(t('Everyone should forget the copper willow street fair.'), ['copper willow street fair']);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
