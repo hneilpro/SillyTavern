@@ -1197,5 +1197,15 @@ ok('L56: could-drop/appreciate-no/leave-be locks, turned-up governance', () => {
     assert.equal(validateViolations([], { messageText: 'Nobody turned up for the maple syrup festival.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L57: go-back/closed-chapter/keep-off locks, slipped governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t("Let's not go back to the winter solstice market."), ['winter solstice market']);
+    assert.deepEqual(t('Keep off the winter solstice market.'), ['winter solstice market']);
+    const locks = [{ id: 'x', text: 'No more winter solstice market.' }];
+    assert.equal(validateViolations([], { messageText: 'The winter solstice market slipped from the schedule.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

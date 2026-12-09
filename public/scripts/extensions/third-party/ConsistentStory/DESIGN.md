@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-50 critic fixes (v1.12.55, 2026-12-09): not-go-back,
+don't-revisit, closed-chapter, won't-speak-again,
+not-to-be-discussed, agree-settled, keep-off,
+must-not-be-discussed, close-door locks; slipped governance.
+
 Cycle-49 critic fixes (v1.12.54, 2026-12-09): could-we-drop,
 appreciate-no-talk, agree-off-agenda, not-spoken-of,
 won't-revisit, insist-not-mentioned, leave-be, through-talking,
