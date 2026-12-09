@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-155 critic fixes (v1.13.60, 2026-12-09): matter-done,
+subject's-done, done-with-that-topic, subject-closed, end-of-
+subject, close-that-topic locks; attendance/people/seats/
+applause governance; hundreds-attended and record-breaking
+reversal. Violating 59/61 before fix.
+
 Cycle-154 critic fixes (v1.13.59, 2026-12-09): topic/subject/
 discussion/conversation done/over/finished, that's-the-end,
 shut/wrap/kill/end/stop/drop-it, say-on-this locks; attendance/
