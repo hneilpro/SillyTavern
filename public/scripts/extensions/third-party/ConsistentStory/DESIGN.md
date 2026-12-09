@@ -1,5 +1,9 @@
 # Consistent Story — design notes
 
+Cycle-87 critic fixes (v1.12.92, 2026-12-09): not-open colon,
+leave-out, everyone-must-forget, not-one-word, bygones,
+speak-no-more locks. Governance/reversal fully clean.
+
 Cycle-86 critic fixes (v1.12.91, 2026-12-09): delete/remove-
 from-memory, wipe-all-memory, permanently, over-for-good,
 talk-no-more, single-word, agreed-avoid, should-discuss

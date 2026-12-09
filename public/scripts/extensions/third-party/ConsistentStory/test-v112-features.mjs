@@ -1621,5 +1621,13 @@ ok('L93: delete-from-memory/permanently/talk-no-more locks, stayed-unattended go
     assert.equal(validateViolations([], { messageText: 'The bronze riverboat jubilee stayed unattended.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L94: not-open-colon/leave-out/everyone-must/bygones locks', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Leave out the saffron kite carnival.'), ['saffron kite carnival']);
+    assert.deepEqual(t('Let bygones be bygones with the saffron kite carnival.'), ['saffron kite carnival']);
+    assert.deepEqual(t('Speak no more about the saffron kite carnival.'), ['saffron kite carnival']);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
