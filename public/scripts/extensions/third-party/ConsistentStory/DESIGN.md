@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-172 critic fixes (v1.13.77, 2026-12-09): put-to-bed/
+stifle verb locks, topic-kaput predicates, stop-chatting
+mention bans; plug/material/content junk suppression;
+anticipation/shrivelled governance; sellout reversal.
+
 Cycle-171 critic fixes (v1.13.76, 2026-12-09): leave-behind/
 do-without verb locks, topic-toast, no-chatting-about mention
 bans; door/detail/aspect junk suppression; softened/eased

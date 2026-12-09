@@ -2451,5 +2451,14 @@ ok('L178: leave-behind locks, interest-softened governance', () => {
     assert.equal(validateViolations([], { messageText: 'Interest softened for the copper willow dance recital.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L179: put-to-bed locks, anticipation-fizzled governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.ok(t('We should put to bed the marigold harbor puppet picnic.').includes('marigold harbor puppet picnic'));
+    const locks = [{ id: 'x', text: 'No more marigold harbor puppet picnic.' }];
+    assert.equal(validateViolations([], { messageText: 'Anticipation fizzled for the marigold harbor puppet picnic.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
