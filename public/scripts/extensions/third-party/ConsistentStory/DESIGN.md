@@ -1,5 +1,9 @@
 # Consistent Story — design notes
 
+Cycle-162 critic fixes (v1.13.67, 2026-12-09): shut/wrap-it-
+for-good locks; interest/tickets/hype/chatter governance;
+blew-up/lines/talking-about-it/hit reversal. Locks 602/608.
+
 Cycle-161 critic fixes (v1.13.66, 2026-12-09): switching-the-
 topic, chat-finished, contraction-colon, done-with-conversation,
 close/drop/end/kill-topic, shut/wrap-topic, honestly-colon,

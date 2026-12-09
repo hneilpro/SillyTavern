@@ -2360,5 +2360,14 @@ ok('L168: switching-the-topic locks, attendance-feeble governance', () => {
     assert.equal(validateViolations([], { messageText: 'Attendance was feeble for the cobalt willow puppet market.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L169: shut-it-for-good locks, interest-low governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Shut it for good: no marigold harbor puppet picnic.'), ['marigold harbor puppet picnic']);
+    const locks = [{ id: 'x', text: 'No more marigold harbor puppet picnic.' }];
+    assert.equal(validateViolations([], { messageText: 'Interest was low for the marigold harbor puppet picnic.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
