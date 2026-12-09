@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-18 critic fixes (v1.12.23, 2026-12-08): don't-want-any-more,
+let's-not-do, refrain, topic-closed, comma-so lock forms; pls
+stopword; going-to/showing-up/nights/in-scenes stripping;
+stopped/quit/was-over governance.
+
 Cycle-17 critic fixes (v1.12.22, 2026-12-08): leave-alone /
 stay-away / steer-clear / lay-off locks; refused/kept-quiet/
 brought-up/no-mention-was-made governance.

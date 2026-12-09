@@ -828,5 +828,18 @@ ok('L24: leave-alone/stay-away locks, refused/brought-up governance', () => {
     }
 });
 
+ok('L25: dont-want/refrain/topic-closed forms, stopped/over governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t("I don't want any more karaoke."), ['karaoke']);
+    assert.deepEqual(t('Refrain from mentioning her ex.'), ['her ex']);
+    assert.deepEqual(t('no more karaoke pls'), ['karaoke']);
+    assert.deepEqual(t('He quit smoking, so no more cigarettes.'), ['cigarette']);
+    const locks = [{ id: 'x', text: 'No more karaoke.' }];
+    assert.equal(validateViolations([], { messageText: 'Karaoke was over, and nobody sang.', lockedDetails: locks, state: null }).length, 0);
+    assert.equal(validateViolations([], { messageText: 'He stopped talking about karaoke.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
