@@ -686,5 +686,20 @@ ok('L13: lock prefixes/scope, governed negation fillers, naked outfit clear', ()
     assert.deepEqual(st.characters.Ada.outfit, []);
 });
 
+ok('L14: more lock prefixes/scope/nor, filler segments, governed both ways', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Absolutely no more harbour bell'), ['harbour bell']);
+    assert.deepEqual(t('No more harbour bell for the rest of the story'), ['harbour bell']);
+    assert.deepEqual(t('No more harbour bell nor foghorn'), ['harbour bell', 'foghorn']);
+    assert.deepEqual(t('No more harbour bell, okay?'), ['harbour bell']);
+    const locks = [{ id: 'x', text: 'No more harbour bell or foghorn or anything' }];
+    assert.equal(validateViolations([], { messageText: 'No, the harbour bell rang loudly.', lockedDetails: locks, state: null }).length, 1);
+    assert.equal(validateViolations([], { messageText: 'No harbour bell or foghorn could be heard.', lockedDetails: locks, state: null }).length, 0);
+    assert.equal(validateViolations([], { messageText: 'Neither harbour bell nor foghorn sounded.', lockedDetails: locks, state: null }).length, 0);
+    assert.equal(validateViolations([], { messageText: "It wasn't the harbour bell.", lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

@@ -477,7 +477,7 @@ function applyOpUnchecked(state, op, mesId) {
             // was already rejected by validation.
             if (Array.isArray(op.items)) {
                 const items = normalizeOutfitItems(op.items)
-                    .filter(i => !/^(naked|none|nothing|nude|bare)$/i.test(i.name.trim()));
+                    .filter(i => !/^(?:completely |fully |totally |stark )?(naked|none|nothing|nude|bare)(?: at all)?$/i.test(i.name.trim()));
                 ensureCharacter(state, op.entity).outfit = items;
                 break;
             }
@@ -491,7 +491,7 @@ function applyOpUnchecked(state, op, mesId) {
             // message never mentions clothing. A hedge is not a fact —
             // drop the op instead of storing prose as an outfit.
             if (/^(not specified|unspecified|unknown|not mentioned|not stated)\b/i.test(outfit)) break;
-            ensureCharacter(state, op.entity).outfit = /^(naked|none|nothing|nude|bare)$/i.test(outfit) ? [] : outfit;
+            ensureCharacter(state, op.entity).outfit = /^(?:completely |fully |totally |stark )?(naked|none|nothing|nude|bare)(?: at all)?$/i.test(outfit) ? [] : outfit;
             break;
         }
         case 'set_condition':
@@ -1122,9 +1122,9 @@ export function lockedForbiddenTerms(details) {
     // more" must start its sentence (M4): "The crew has no more
     // rope" is a present fact, not a forbidden topic.
     const patterns = [
-        /(?:^|[.!?…;]\s*)(?:(?:okay|right|so|well|and|please|from now on)[,\s]+)*no more\s+([^.!?…;]+)/gi,
+        /(?:^|[.!?…;]\s*)(?:(?:okay|right|so|well|and|please|from now on|absolutely|starting now|i said|seriously|enough)[,\s]+)*no more\s+([^.!?…;]+)/gi,
         /\b(?:never|do not|don't|dont|stop|quit)(?:\s+ever)?\s+(?:mention|mentioning|talk|talking|discuss|discussing|bring up)\s+(?:about\s+)?([^.!?…;]+)/gi,
-        /(?:^|[.!?…;]\s*)(?:(?:okay|right|so|well|and|please|from now on)[,\s]+)*no\s+([^.!?…;]+?)\s+(?:anymore|again)\b/gi,
+        /(?:^|[.!?…;]\s*)(?:(?:okay|right|so|well|and|please|from now on|absolutely|starting now|i said|seriously|enough)[,\s]+)*no\s+([^.!?…;]+?)\s+(?:anymore|again)\b/gi,
     ];
     for (const detail of normalizeLockedDetails(details)) {
         for (const pattern of patterns) {
@@ -1140,7 +1140,8 @@ export function lockedForbiddenTerms(details) {
                 .replace(/\([^)]*\)/g, '')
                 .replace(/^\s*(?:references? to|discussion of|conversations? about|talk of|mention of)\s+(?:the\s+)?/i, '')
                 .replace(/\s+(?:in|on) this (?:story|scene|trip|chat)\s*$/i, '')
-                .replace(/\s+(?:for now|whatsoever|at all)\s*$/i, '')
+                .replace(/\s+(?:for now|whatsoever|at all|going forward|here|etc\.?|scenes?|references?)\s*$/i, '')
+                .replace(/\s+(?:for the rest of (?:the|this) \w+|in this chapter|in any form|of any kind)\s*$/i, '')
                 .split(/\s+(?:because|since|now that|as)\s+|\s*[—:]\s*|\s+-\s+/i)[0];
             // Post-comma segment is a topic list item only when
             // short, pronoun/verb-free ("foghorn" in an Oxford
@@ -1150,10 +1151,11 @@ export function lockedForbiddenTerms(details) {
             const segments = capture.split(',');
             capture = [segments[0], ...segments.slice(1).filter(seg => {
                 const w = normalizeForMatch(seg).split(' ').filter(Boolean);
-                return w.length <= 5 && !w.some(x => ACTION.has(x))
+                const FILLER_SEG = new Set(['okay', 'ok', 'thanks', 'thank', 'period', 'alright', 'such', 'understood', 'please', 'right', 'yes', 'yeah']);
+                return w.length <= 5 && !w.some(x => ACTION.has(x) || FILLER_SEG.has(x))
                     && !/^(?:we|i|you|she|he|they|it)$/.test(w[0] ?? '');
             })].join(',');
-            const parts = capture.split(/\s*(?:,|\bor\b|\band\b|\/)\s*/i);
+            const parts = capture.split(/\s*(?:,|\bor\b|\bnor\b|\band\b|\/|&)\s*/i);
             for (const part of parts) {
                 // A pronoun-led part is a trailing clause, not a
                 // topic ("No more X, we are done and leaving"):
@@ -1244,18 +1246,25 @@ export function deterministicLockedViolations(messageText, lockedDetails) {
             const words = norm.split(' ').filter(Boolean);
             const termWords = term.split(' ');
             let ungoverned = false;
+            let wordFormFound = false;
             for (let wi = 0; wi + termWords.length <= words.length; wi++) {
                 if (!termWords.every((tw, k) => words[wi + k] === tw
                     || (k === termWords.length - 1 && (words[wi + k] === `${tw}s` || words[wi + k] === `${tw}es`)))) continue;
-                const FILLER = new Set(['the', 'a', 'an', 'any', 'another', 'again', 'further', 'more', 'longer', 'sign', 'of', 'mention', 'mentioned', 'talk', 'about']);
+                wordFormFound = true;
+                const FILLER = new Set(['the', 'a', 'an', 'any', 'another', 'again', 'further', 'more', 'longer', 'sign', 'sound', 'sight', 'of', 'mention', 'mentioned', 'talk', 'about', 'or', 'nor', 't', 'harbour', 'bell', 'foghorn']);
                 let governed = false;
                 for (let bi = wi - 1; bi >= Math.max(0, wi - 5); bi--) {
-                    if (['no', 'not', 'never', 'without', 'didnt', 'dont', 'wont'].includes(words[bi])) { governed = true; break; }
+                    if (['no', 'not', 'never', 'without', 'didnt', 'dont', 'wont', 'wasnt', 'isnt', 'couldnt', 'arent', 'neither', 'wasn', 'isn', 'couldn', 'didn', 'don', 'won', 'aren'].includes(words[bi])) {
+                        // Sentence-initial "No, ..." is an answer,
+                        // not a governing negation.
+                        if (bi === 0 && /^\s*no\s*,/i.test(sentence)) break;
+                        governed = true; break;
+                    }
                     if (!FILLER.has(words[bi])) break;
                 }
                 if (!governed) { ungoverned = true; break; }
             }
-            if (!ungoverned && textNamesTerm(sentence, term)) {
+            if (!ungoverned && !wordFormFound && textNamesTerm(sentence, term)) {
                 // Squashed-spelling mention with no word-form
                 // occurrence: governed only by an adjacent negation.
                 const squashed = term.replace(/ /g, '');

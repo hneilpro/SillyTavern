@@ -1,5 +1,12 @@
 # Consistent Story — design notes
 
+Cycle-7 critic fixes (v1.12.12, 2026-12-08): more lock prefixes
+and scope suffixes parse; nor/& split topics; filler segments
+(okay/thanks/period) mint nothing; governed negation handles
+neither/nor, or-lists, contractions, and sentence-initial "No,"
+as an answer; squashed-form check no longer re-flags governed
+word-form mentions; intensified naked outfits clear.
+
 Cycle-6 critic fixes (v1.12.11, 2026-12-08): lock prefixes
 (okay/right/from-now-on), trailing scope, parentheticals, and
 references-to phrasing parse; governed negation allows filler
