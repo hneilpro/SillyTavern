@@ -1629,5 +1629,13 @@ ok('L94: not-open-colon/leave-out/everyone-must/bygones locks', () => {
     assert.deepEqual(t('Speak no more about the saffron kite carnival.'), ['saffron kite carnival']);
 });
 
+ok('L95: verb-particle up/away locks', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Seal up the marigold puppet matinee.'), ['marigold puppet matinee']);
+    assert.deepEqual(t('Tuck the marigold puppet matinee away.'), ['marigold puppet matinee']);
+    assert.deepEqual(t('Box the marigold puppet matinee up.'), ['marigold puppet matinee']);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

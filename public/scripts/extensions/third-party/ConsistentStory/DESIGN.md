@@ -1,5 +1,9 @@
 # Consistent Story — design notes
 
+Cycle-88 critic fixes (v1.12.93, 2026-12-09): verb-particle
+up/away locks both word orders; leave strip (pack-up-and-
+leave present fact). Governance/reversal fully clean.
+
 Cycle-87 critic fixes (v1.12.92, 2026-12-09): not-open colon,
 leave-out, everyone-must-forget, not-one-word, bygones,
 speak-no-more locks. Governance/reversal fully clean.
