@@ -905,5 +905,18 @@ ok('L31: never-again-would, werent, free-of, were-gone governance', () => {
     assert.equal(validateViolations([], { messageText: 'Dragons darkened the sky.', lockedDetails: locks, state: null }).length, 1);
 });
 
+ok('L32: recipient tails, mentioned-again forms, post-term tightening', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t("Don't mention the lighthouse keeper to me again"), ['lighthouse keeper']);
+    assert.deepEqual(t("I don't want the lighthouse keeper mentioned again"), ['lighthouse keeper']);
+    assert.deepEqual(t("Let's move on from the lighthouse keeper"), ['lighthouse keeper']);
+    const locks = [{ id: 'x', text: 'No more lighthouse keeper or foghorn or anything' }];
+    assert.equal(validateViolations([], { messageText: 'The lighthouse keeper was not happy to see them.', lockedDetails: locks, state: null }).length, 1);
+    assert.equal(validateViolations([], { messageText: 'The lighthouse keeper had vanished for good.', lockedDetails: locks, state: null }).length, 0);
+    assert.equal(validateViolations([], { messageText: 'She was done with the lighthouse keeper.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

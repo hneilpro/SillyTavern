@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-25 critic fixes (v1.12.30, 2026-12-08): recipient tails,
+mentioned-again/move-on/revisit/finished-discussing forms;
+post-term negation tightened to non-appearance predicates;
+vanished/absent/failed-to-show/done-with absence governance.
+
 Cycle-24 critic fixes (v1.12.29, 2026-12-08): never-again-would,
 would-never, apostrophe-less contractions, free-of/rid-of, and
 were-gone governance. Lock parsing was clean this cycle.
