@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-67 critic fixes (v1.12.72, 2026-12-09): close-topic,
+cease-talking, should-never-mentioned, should-mention,
+agreed-forget, leave-behind, in-past, moved-on,
+don't-get-started locks; no-words-spoken governance.
+
 Cycle-66 critic fixes (v1.12.71, 2026-12-09): refuse-all,
 should-not-discussed/brought-up, put/lay-to-rest,
 further-banned, bar/barred, stop-X-discussion,

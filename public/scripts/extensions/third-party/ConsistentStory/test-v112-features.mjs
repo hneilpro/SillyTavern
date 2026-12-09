@@ -1398,5 +1398,16 @@ ok('L73: refuse-all/should-not-discussed/to-rest locks, unsold governance, until
         assert.ok(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length > 0, m);
 });
 
+ok('L74: close-topic/cease-talking/should-mention locks, no-words governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Close the harbour lantern festival topic.'), ['harbour lantern festival']);
+    assert.deepEqual(t('No one should mention the harbour lantern festival.'), ['harbour lantern festival']);
+    assert.deepEqual(t('Leave the harbour lantern festival behind.'), ['harbour lantern festival']);
+    const locks = [{ id: 'x', text: 'No more harbour lantern festival.' }];
+    assert.equal(validateViolations([], { messageText: 'No words were spoken about the harbour lantern festival.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
