@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-90 critic fixes (v1.12.95, 2026-12-09): colon
+infinitive, hint/trace/word-of, bare outlaw, mum-on locks;
+drew-blanks/nothing, crickets-met, made-zero, bought-
+anything governance. Also fixed comma-operator corruption
+from a replace-all edit and de-polluted FILLER set.
+
 Cycle-89 critic fixes (v1.12.94, 2026-12-09): record/away-
 from, eschew/forgo, ties/door/curtain, done-with, mum/mouth,
 whisper/murmur, breathe/utter/say/name, unnamed, nobody-

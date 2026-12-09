@@ -1648,5 +1648,15 @@ ok('L96: record/eschew/ties/mum/whisper/unnamed/outside/dismiss locks, washout g
     assert.equal(validateViolations([], { messageText: 'The pearl violin showcase was a washout.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L97: colon-infinitive/hint/outlaw/mum-on locks, drew-blanks governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Not to be discussed: the amber clocktower bazaar.'), ['amber clocktower bazaar']);
+    assert.deepEqual(t('Outlaw the amber clocktower bazaar.'), ['amber clocktower bazaar']);
+    const locks = [{ id: 'x', text: 'No more amber clocktower bazaar.' }];
+    assert.equal(validateViolations([], { messageText: 'The amber clocktower bazaar drew blanks.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
