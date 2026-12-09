@@ -1109,5 +1109,16 @@ ok('L48: bare-avoid/not-a-word/history locks, for-the leak fixed', () => {
     assert.equal(validateViolations([], { messageText: 'No one showed up for the garden show.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L49: agreed-mention/give-rest/set-aside locks, materialised governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('We agreed not to mention the model railway exhibition.'), ['model railway exhibition']);
+    assert.deepEqual(t("Let's give the model railway exhibition a rest."), ['model railway exhibition']);
+    assert.deepEqual(t("Let's set the model railway exhibition aside."), ['model railway exhibition']);
+    const locks = [{ id: 'x', text: 'No more model railway exhibition.' }];
+    assert.equal(validateViolations([], { messageText: 'The model railway exhibition never materialised.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

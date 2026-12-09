@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-42 critic fixes (v1.12.47, 2026-12-08): agreed-mention,
+don't-raise, give-a-rest, set/put-aside, keep-bringing-up,
+discussion-end, should-avoid, want-no-mention, close-discussion
+locks; materialised/behind-them governance.
+
 Cycle-41 critic fixes (v1.12.46, 2026-12-08): bare avoid,
 not-a-word, is-history, let's-shelve locks; for-the governance
 leak fixed (showed-up-for kept as explicit exception).
