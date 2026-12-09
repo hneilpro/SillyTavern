@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-156 critic fixes (v1.13.61, 2026-12-09): matter/issue-
+finished, contraction lead-ins, done-with-that-discussion,
+discussion-closed, end-of-topic, close-that-subject locks;
+matter junk suppression; attendance/people/seats/applause/
+tickets governance. Violating 71/71.
+
 Cycle-155 critic fixes (v1.13.60, 2026-12-09): matter-done,
 subject's-done, done-with-that-topic, subject-closed, end-of-
 subject, close-that-topic locks; attendance/people/seats/

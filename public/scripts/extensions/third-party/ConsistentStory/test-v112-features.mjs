@@ -2305,5 +2305,14 @@ ok('L162: matter-done locks, attendance-sparse governance, hundreds reversal', (
     assert.ok(validateViolations([], { messageText: 'Hundreds of people attended the copper meadow lantern recital.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L163: issue-done locks, attendance-scant governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('That issue is done, no juniper harbor puppet picnic.'), ['juniper harbor puppet picnic']);
+    const locks = [{ id: 'x', text: 'No more juniper harbor puppet picnic.' }];
+    assert.equal(validateViolations([], { messageText: 'Attendance was scant for the juniper harbor puppet picnic.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
