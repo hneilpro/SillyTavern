@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-16 critic fixes (v1.12.21, 2026-12-08): no-X-no-Y and
+neither-nor locks, avoid-any-mention/should-not-be-mentioned/
+must-not-include/exclude/without-from-here forms, subject/all
+stripping, avoided/not-a-word governance.
+
 Cycle-15 critic fixes (v1.12.20, 2026-12-08): punctuation-free
 locks parse; won't-talk/done-talking/are-banned/please-no/cut/
 skip forms; speak/hearing stripped; hear/talked/spoke governance.

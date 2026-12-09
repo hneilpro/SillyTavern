@@ -804,5 +804,17 @@ ok('L22: punctuation-free locks, wont/done-talking forms, hear governance', () =
     assert.equal(validateViolations([], { messageText: 'No one talked about the foghorn.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L23: no-X-no-Y, neither-nor locks, avoided/word governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('No karaoke, no office party.'), ['karaoke', 'office party']);
+    assert.deepEqual(t('Neither karaoke nor office parties.'), ['karaoke', 'office party']);
+    assert.deepEqual(t('Exclude karaoke from now on.'), ['karaoke']);
+    const locks = [{ id: 'x', text: 'No more karaoke or office parties or anything' }];
+    assert.equal(validateViolations([], { messageText: 'She avoided karaoke and the office party all evening.', lockedDetails: locks, state: null }).length, 0);
+    assert.equal(validateViolations([], { messageText: 'Not a word about karaoke or the office party.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
