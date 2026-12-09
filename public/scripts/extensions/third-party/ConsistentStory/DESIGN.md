@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-154 critic fixes (v1.13.59, 2026-12-09): topic/subject/
+discussion/conversation done/over/finished, that's-the-end,
+shut/wrap/kill/end/stop/drop-it, say-on-this locks; attendance/
+people governance. Violating 55/55.
+
 Cycle-153 critic fixes (v1.13.58, 2026-12-09): subject/topic/
 discussion-done, has-decided-colon, that's-that-colon, shut-it-
 down-colon locks; putting junk suppression; attendance/people/

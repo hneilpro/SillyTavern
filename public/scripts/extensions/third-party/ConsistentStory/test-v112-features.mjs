@@ -2286,5 +2286,14 @@ ok('L160: that-subject-done locks, weak-attendance governance', () => {
     assert.equal(validateViolations([], { messageText: 'Weak attendance for the amber willow puppet brunch.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L161: topic-finished locks, poor-attendance governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('That topic is finished, no willowbrook harbor kite supper.'), ['willowbrook harbor kite supper']);
+    const locks = [{ id: 'x', text: 'No more willowbrook harbor kite supper.' }];
+    assert.equal(validateViolations([], { messageText: 'Poor attendance for the willowbrook harbor kite supper.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
