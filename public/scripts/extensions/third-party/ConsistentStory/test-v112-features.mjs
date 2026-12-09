@@ -1187,5 +1187,15 @@ ok('L55: ing-noun topics preserved, insist/henceforth locks', () => {
     assert.equal(validateViolations([], { messageText: 'The cider tasting was cancelled.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L56: could-drop/appreciate-no/leave-be locks, turned-up governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Could we drop the maple syrup festival?'), ['maple syrup festival']);
+    assert.deepEqual(t('Leave the maple syrup festival be.'), ['maple syrup festival']);
+    const locks = [{ id: 'x', text: 'No more maple syrup festival.' }];
+    assert.equal(validateViolations([], { messageText: 'Nobody turned up for the maple syrup festival.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

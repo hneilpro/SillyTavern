@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-49 critic fixes (v1.12.54, 2026-12-09): could-we-drop,
+appreciate-no-talk, agree-off-agenda, not-spoken-of,
+won't-revisit, insist-not-mentioned, leave-be, through-talking,
+must-not-be-raised locks; turned-up governance.
+
 Cycle-48 critic fixes (v1.12.53, 2026-12-09): -ing noun topics
 (tasting/signing class) preserved; insist-on-no, henceforth,
 shall-not-be-mentioned, hear-no-more, silence-on, closing-door,

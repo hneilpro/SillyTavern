@@ -1442,6 +1442,15 @@ export function lockedForbiddenTerms(details) {
         /\bfrom here on out,\s*no\s+([^.!?…;]+)/gi,
         /\bdo me a favou?r and drop\s+(?:the\s+)?([^.!?…;]+)/gi,
         /\bhear nothing more about\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bcould we drop\s+(?:the\s+)?([^.!?…;?]+)/gi,
+        /\bappreciate no\s+([^.!?…;,]+?)\s+talk\b/gi,
+        /\bagree\s+(?:the\s+)?([^.!?…;,]+?)\s+is off the agenda\b/gi,
+        /(?:^|[.!?…;]\s*)(?:the\s+)?([^.!?…;,]+?)\s+is not to be spoken of\b/gi,
+        /\bwon'?t be revisiting\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\binsist\s+(?:the\s+)?([^.!?…;,]+?)\s+not be mentioned\b/gi,
+        /\bleave\s+(?:the\s+)?([^.!?…;,]+?)\s+be\b/gi,
+        /\bthrough talking about\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /(?:^|[.!?…;]\s*)(?:the\s+)?([^.!?…;,]+?)\s+must not be raised\b/gi,
         /\bcan we please not\s+(?:talk about|mention|discuss)\s+(?:the\s+)?([^.!?…;?]+)/gi,
         /\bcould we not\s+(?:talk about|mention|discuss)\s+(?:the\s+)?([^.!?…;?]+)/gi,
         /\bthat is enough of\s+(?:the\s+)?([^.!?…;]+)/gi,
@@ -1584,7 +1593,7 @@ export function deterministicLockedViolations(messageText, lockedDetails) {
                 wordFormFound = true;
                 const FILLER = new Set(['the', 'a', 'an', 'any', 'another', 'again', 'further', 'more', 'longer', 'sign', 'sound', 'sight', 'of', 'mention', 'mentioned', 'talk', 'about', 'or', 'nor', 'and', 't', 'single', 'one', 'see', 'find', 'could', 'can', 'did', 'saw', 'heard', 'noticed', 'found', 'seen', 'one', 'had', 'mentioning', 'talking', 'would', 'again', 'discussing', 'discuss', 'discussed', 'said', 'want', 'wanted', 'off', 'table', 'out', 'question', 'ruled', 'hear', 'talked', 'spoke', 'refused', 'to', 'avoided', 'word', 'made', 'kept', 'brought', 'up', 'bring', 'sing', 'do', 'gave', 'turned', 'down', 'stayed', 'off', 'done', 'left', 'with', 'alone', 'away', 'been', 'from', 'be', 'quiet', 'silent', 'done', 'say', 'was', 'stayed', 'out', 'both', 'cancelled', 'canceled', 'body', 'thing', 'once', 'she', 'he', 'they', 'we', 'i', 'you', ...terms.flatMap(x => x.term.split(' ').flatMap(w => [w, `${w}s`, `${w}es`]))]);
                 let governed = false;
-                if (['showed up for the', 'signed up for the'].includes(words.slice(Math.max(0, wi - 4), wi).join(' '))) governed = true;
+                if (['showed up for the', 'signed up for the', 'turned up for the'].includes(words.slice(Math.max(0, wi - 4), wi).join(' '))) governed = true;
                 if (words.slice(0, wi).join(' ').includes('not a day passed without')) governed = false;
                 for (let bi = wi - 1; bi >= Math.max(0, wi - 8); bi--) {
                     if (['no', 'not', 'never', 'without', 'didnt', 'dont', 'wont', 'wasnt', 'isnt', 'couldnt', 'arent', 'werent', 'didnt', 'dont', 'wont', 'free', 'rid', 'neither', 'wasn', 'isn', 'couldn', 'didn', 'don', 'won', 'aren', 'weren', 'hadn', 'hasn', 'nobody', 'nothing', 'avoided', 'refused', 'stopped', 'quiet', 'silent', 'done', 'quit', 'skipped', 'declined', 'cancelled', 'dropped', 'banned', 'vetoed', 'scrapped', 'ruled', 'called', 'silent', 'avoided', 'steered', 'wont', 'stayed', 'shelved', 'uttered', 'swore', 'mum', 'waved', 'brushed', 'breathed', 'whisper', 'passed', 'opted', 'against', 'away', 'instead', 'forgot', 'forgotten', 'showed', 'clear', 'miss', 'on', 'up', 'tongue', 'turned', 'parked', 'berth', 'skirted', 'around', 'aside', 'shut', 'ignored', 'raised', 'raising', 'responded', 'remembered', 'signed', 'plans', 'invitations', 'attendance', 'venue'].includes(words[bi])) {
