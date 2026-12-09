@@ -1,5 +1,12 @@
 # Consistent Story — design notes
 
+Cycle-141 critic fixes (v1.13.46, 2026-12-09): done-and-that,
+you're-canceling, swear-to-me, all-done-for-good, buried,
+new-topic, voted-down, decision-final, let-go, killed/shelved,
+can, no-way, never-doing, under-no-circumstances locks;
+interest/tickets/couple/reviews/seats/enthusiasm governance.
+Violating 66/66.
+
 Cycle-140 critic fixes (v1.13.45, 2026-12-09): done-and-end,
 can-we-scrap, she's-canceling, promise-me, all-done, buried,
 new-subject, voted-down, decision-made, let-it-go locks;

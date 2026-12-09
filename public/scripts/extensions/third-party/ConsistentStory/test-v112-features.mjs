@@ -2167,5 +2167,14 @@ ok('L147: can-we-scrap locks, interest-faint governance, solid-attendance revers
     assert.ok(validateViolations([], { messageText: 'Solid attendance at the marigold pier night market.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L148: youre-canceling locks, interest-zero governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t("You're canceling the cobalt meadow lantern parade."), ['cobalt meadow lantern parade']);
+    const locks = [{ id: 'x', text: 'No more cobalt meadow lantern parade.' }];
+    assert.equal(validateViolations([], { messageText: 'Interest was zero in the cobalt meadow lantern parade.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
