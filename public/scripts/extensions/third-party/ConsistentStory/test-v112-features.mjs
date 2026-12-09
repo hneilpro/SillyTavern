@@ -2230,5 +2230,15 @@ ok('L154: fresh-topic-colon locks, tickets-flutter governance', () => {
     assert.equal(validateViolations([], { messageText: "Tickets didn't flutter for the amber willow kite parade.", lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L155: fresh-conversation locks, tickets-fluttered governance, nobody-packed reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Fresh conversation: no sapphire meadow puppet picnic.'), ['sapphire meadow puppet picnic']);
+    const locks = [{ id: 'x', text: 'No more sapphire meadow puppet picnic.' }];
+    assert.equal(validateViolations([], { messageText: 'Tickets scarcely fluttered for the sapphire meadow puppet picnic.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: 'Nobody came to the sapphire meadow puppet picnic, but it was packed.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-148 critic fixes (v1.13.53, 2026-12-09): fresh-conversation,
+moving-along, change-of-subject, switching-topics, spoken-colon,
+word-on-it, no-way-putting-on, never-arranging, under-no-
+circumstances-discuss, decided, settled-then, drop-subject locks;
+tickets/people/momentum governance; but-packed reversal.
+
 Cycle-147 critic fixes (v1.13.52, 2026-12-09): fresh-topic,
 other-conversation, switch-topics, moving-on, next-topic,
 spoken, word-final, no-way-showing, never-showing, under-no-
