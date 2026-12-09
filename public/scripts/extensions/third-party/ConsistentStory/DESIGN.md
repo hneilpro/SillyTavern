@@ -1,5 +1,9 @@
 # Consistent Story — design notes
 
+Cycle-71 critic fixes (v1.12.76, 2026-12-09): away strip,
+non-starter/dormant/idle governance, made/ran narrowing,
+invitations governor removal, then-packed/comeback reversal.
+
 Cycle-70 critic fixes (v1.12.75, 2026-12-09): appearance/
 inclusion, permission, reference, removal/death, hard-no/
 veto/blacklist, discussion/further/future strips, move-on/

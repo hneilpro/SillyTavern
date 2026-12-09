@@ -1446,5 +1446,18 @@ ok('L77: appearance/permission/removal locks, absence governance, hit flags', ()
         assert.ok(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length > 0, m);
 });
 
+ok('L78: file-away strip, dormant governance, ads/comeback flag', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('File the cobalt ferry timetable away.'), ['cobalt ferry timetable']);
+    assert.deepEqual(t('File away the cobalt ferry timetable.'), ['cobalt ferry timetable']);
+    const locks = [{ id: 'x', text: 'No more cobalt ferry timetable.' }];
+    for (const m of ['The cobalt ferry timetable was a non-starter.', 'The cobalt ferry timetable went dormant.', 'The cobalt ferry timetable sat idle.'])
+        assert.equal(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length, 0, m);
+    for (const m of ['Ads for the cobalt ferry timetable ran.', 'Invitations to the cobalt ferry timetable were sent.', 'The cobalt ferry timetable made a comeback.', 'The cobalt ferry timetable was empty, then packed.'])
+        assert.ok(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length > 0, m);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
