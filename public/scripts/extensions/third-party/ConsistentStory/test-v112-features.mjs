@@ -1901,5 +1901,15 @@ ok('L121: you-have/progressive/decision locks, couple-people governance', () => 
     assert.equal(validateViolations([], { messageText: 'A couple of people came to the marigold dockside puppet show.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L122: axed-forgotten/decision locks, sales-terrible governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('You have axed the tulip lane night market.'), ['tulip lane night market']);
+    assert.deepEqual(t("It's settled: no tulip lane night market."), ['tulip lane night market']);
+    const locks = [{ id: 'x', text: 'No more tulip lane night market.' }];
+    assert.equal(validateViolations([], { messageText: 'Sales were terrible for the tulip lane night market.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

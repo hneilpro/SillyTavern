@@ -1,5 +1,12 @@
 # Consistent Story — design notes
 
+Cycle-115 critic fixes (v1.13.20, 2026-12-09): axed/
+forgotten perfects, not-holding, decision subjects,
+nobody-bringing, must-drop, pronoun colon, subject-please,
+axed passive, giving-up, simply-forget, done-with,
+discussion-closed, settled locks; turnout/sales governance.
+Violating 43/43.
+
 Cycle-114 critic fixes (v1.13.19, 2026-12-09): change-
 subject-no, you-have/axed perfect, you/she/he progressive,
 decision subjects, nobody-mentioning, should-drop, pronoun
