@@ -1,5 +1,13 @@
 # Consistent Story — design notes
 
+Cycle-124 critic fixes (v1.13.29, 2026-12-09): look/seriously-
+forget, shall/all-of-us/everyone, pronoun-already/shut/wrap,
+cancelled-emphatic, banned-perfect, took-off, want, rule,
+gonna/planning-on, 'd, though/so, questions, told-you,
+spoken-about, closed/ended/dropping-for-good locks; shocking/
+appalling/shockingly/modest/largely-empty/drew/sold/bothered
+governance; record reversal.
+
 Cycle-123 critic fixes (v1.13.28, 2026-12-09): look-drop,
 said-forget, should/must-call-off, all-of-us, end/stop/kill-it,
 cancelled-full-stop, banned, took-off-schedule, want-cancel,
