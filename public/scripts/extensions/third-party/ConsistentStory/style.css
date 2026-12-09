@@ -567,6 +567,21 @@
 .cs_scene_panel .cs_sec_notes.cs_collapsed .cs_panel_notes_body { display: none; }
 .cs_scene_panel .cs_sec_count { opacity: 0.6; font-weight: 400; }
 .cs_scene_panel .cs_sec_chevron { margin-left: auto; opacity: 0.7; font-size: 0.85em; }
+/* Numbered story notes (v1.13.95): each note carries its 1-based
+   number in the section accent, with a subtle divider between
+   notes, so the owner can tell note 1 from note 2 at a glance. */
+.cs_scene_panel .cs_panel_note { display: flex; gap: 8px; }
+.cs_scene_panel .cs_panel_note + .cs_panel_note {
+    border-top: 1px solid var(--SmartThemeBorderColor);
+    margin-top: 6px;
+    padding-top: 6px;
+}
+.cs_scene_panel .cs_note_num {
+    font-weight: 700;
+    color: #9575cd;
+    flex-shrink: 0;
+}
+
 .cs_scene_panel .cs_sec_locked {
     border-left-color: var(--SmartThemeQuoteColor, #d9a441);
     background: color-mix(in srgb, var(--SmartThemeQuoteColor, #d9a441) 7%, transparent);

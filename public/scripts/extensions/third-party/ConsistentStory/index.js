@@ -2583,10 +2583,15 @@ function refreshScenePanel() {
         const sec = section('notes', 'Story Notes', 'Small details the tracker is remembering.', 'fa-note-sticky', { collapsible: true, collapsed, count: view.notes.length });
         const notesBody = document.createElement('div');
         notesBody.classList.add('cs_panel_notes_body');
-        for (const note of view.notes) {
+        for (let i = 0; i < view.notes.length; i++) {
             const el = document.createElement('div');
-            el.classList.add('cs_panel_items');
-            el.textContent = note;
+            el.classList.add('cs_panel_items', 'cs_panel_note');
+            const num = document.createElement('span');
+            num.classList.add('cs_note_num');
+            num.textContent = String(i + 1);
+            const txt = document.createElement('span');
+            txt.textContent = view.notes[i];
+            el.append(num, txt);
             notesBody.appendChild(el);
         }
         sec.appendChild(notesBody);
