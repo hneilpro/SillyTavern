@@ -1,5 +1,14 @@
 # Consistent Story — design notes
 
+Cycle-64 critic fixes (v1.12.69, 2026-12-09): can-we-move-on,
+prohibit/cease/halt/end mention-talk, tolerated, go-back,
+shut-door, wipe/purge/exile, may-not/cannot, shall-not-mention,
+nobody-allowed, back/ease-off, let-go/fade/drop, mum/button,
+say-nothing, decline, talk-ends, concluded/conclude/wrap/wind,
+consign/relegate, file/archive/mothball/ditch locks; quiet-
+ending/collapse/status/listing/no-taker governance; reversal
+phrases (brought back, went ahead, until today, dusted off).
+
 Cycle-63 critic fixes (v1.12.68, 2026-12-09): appreciate-no,
 dwelling, struck-agenda, cut/end-talk, won't-listen,
 no-discussion-allowed, mentioning-not-permitted,

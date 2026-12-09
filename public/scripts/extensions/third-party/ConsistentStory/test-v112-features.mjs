@@ -1353,5 +1353,20 @@ ok('L70: appreciate/dwelling/mouth-shut locks, takers/moved-past governance', ()
         assert.equal(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length, 0, m);
 });
 
+ok('L71: cycle-64 clusters, quiet endings, reversal phrases', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Can we move on from the crimson kite regatta?'), ['crimson kite regatta']);
+    assert.deepEqual(t('No one may mention the crimson kite regatta.'), ['crimson kite regatta']);
+    assert.deepEqual(t('Ditch the crimson kite regatta.'), ['crimson kite regatta']);
+    assert.deepEqual(t('We cannot discuss the crimson kite regatta.'), ['crimson kite regatta']);
+    const locks = [{ id: 'x', text: 'No more crimson kite regatta.' }];
+    for (const m of ['The crimson kite regatta quietly expired.', 'The crimson kite regatta flopped.', 'The crimson kite regatta is defunct.', 'No flyers went out for the crimson kite regatta.', 'Nobody registered for the crimson kite regatta.'])
+        assert.equal(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length, 0, m);
+    for (const m of ['The crimson kite regatta was scrapped, then brought back.', 'The crimson kite regatta was banned, yet it went ahead.', 'The crimson kite regatta never happened, until today.', 'The crimson kite regatta was shelved, but they dusted it off.'])
+        assert.ok(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length > 0, m);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
