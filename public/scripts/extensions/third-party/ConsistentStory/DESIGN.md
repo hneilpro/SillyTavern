@@ -1,5 +1,24 @@
 # Consistent Story — design notes
 
+Cycle-2 critic fixes + outfit accuracy (v1.12.7, 2026-12-08):
+lock parsing now global-matches every negation sentence (two
+"No more X" sentences both parse), stopwords cover
+else/whatever, please-comma and do-not-ever forms parse, and a
+trailing prepositional clause no longer kills the term. The
+edited-snapshot mismatch exemption covers only the hash —
+structural parent/tail checks still run. Salvaged truncated
+replies retry with the repair prompt instead of committing a
+partial delta as done; bare-array replies must be op-shaped.
+Owner-edited snapshots are guarded unconditionally in batch and
+system passthrough commits; editor save refreshes the hash.
+Outfit accuracy: extraction rules now treat undressing/removal/
+nakedness as set_outfit with the full remaining outfit, discarded
+garments leave items, and every character whose clothing is
+mentioned (secondary + user character) gets an outfit record —
+the live failure was a main character who changed clothes
+mid-story while the ledger kept the opening outfit, and band
+members whose jeans/t-shirts were never recorded.
+
 Stale owner-edited snapshot poisoning (v1.12.6, 2026-12-08): an
 owner-edited snapshot whose message text was later edited kept a
 diverged hash + stale flag forever. Chain repair treated it as a

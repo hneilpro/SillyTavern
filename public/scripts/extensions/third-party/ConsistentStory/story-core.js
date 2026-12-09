@@ -986,8 +986,7 @@ export function firstMismatchIndex(snapshots, messages) {
         // rebuilds them, then truncates again on the next scan —
         // the 2026-12-08 rebuild loop, panel frozen at the edited
         // message forever. The editor save revalidates the hash.
-        if (snap.editedByUser) continue;
-        if (snap.hash !== hashText(m.mes ?? '')) return i;
+        if (!snap.editedByUser && snap.hash !== hashText(m.mes ?? '')) return i;
         if (i > 0) {
             // v1.10.0 audit (defect H5): a non-genesis snapshot whose
             // parent pointer is null, or whose parent snapshot no
@@ -1099,7 +1098,7 @@ const LOCKED_NEGATION_STOP = new Set([
     'today', 'tonight', 'please', 'ever', 'anymore', 'any', 'the',
     'a', 'an', 'of', 'that', 'this', 'it', 'them', 'those', 'these',
     'talk', 'talking', 'mention', 'mentioning', 'about', 'discuss',
-    'discussing',
+    'discussing', 'else', 'whatever', 'stuff', 'like', 'too',
 ]);
 
 // Topics a locked detail explicitly forbids, parsed from negation
@@ -1117,17 +1116,21 @@ export function lockedForbiddenTerms(details) {
     // more" must start its sentence (M4): "The crew has no more
     // rope" is a present fact, not a forbidden topic.
     const patterns = [
-        /(?:^|[.!?…]\s*)(?:please\s+|and\s+)?no more\s+([^.!?…]+)/i,
-        /\b(?:never|do not|don't|dont|stop|quit)\s+(?:mention|mentioning|talk|talking|discuss|discussing|bring up)\s+(?:about\s+)?([^.!?…]+)/i,
-        /(?:^|[.!?…]\s*)(?:please\s+|and\s+)?no\s+([^.!?…]+?)\s+(?:anymore|again)\b/i,
+        /(?:^|[.!?…;]\s*)(?:please[,\s]+|and\s+)?no more\s+([^.!?…;]+)/gi,
+        /\b(?:never|do not|don't|dont|stop|quit)(?:\s+ever)?\s+(?:mention|mentioning|talk|talking|discuss|discussing|bring up)\s+(?:about\s+)?([^.!?…;]+)/gi,
+        /(?:^|[.!?…;]\s*)(?:please[,\s]+|and\s+)?no\s+([^.!?…;]+?)\s+(?:anymore|again)\b/gi,
     ];
     for (const detail of normalizeLockedDetails(details)) {
         for (const pattern of patterns) {
-            const m = pattern.exec(detail.text);
-            if (!m) continue;
-            const parts = m[1].replace(/[.!?…]+$/, '').split(/\s*(?:,|\bor\b|\band\b|\/)\s*/i);
+            for (const m of detail.text.matchAll(pattern)) {
+            const parts = m[1].replace(/[.!?…;]+$/, '').split(/\s*(?:,|\bor\b|\band\b|\/)\s*/i);
             for (const part of parts) {
-                const words = normalizeForMatch(part).split(' ')
+                // Strip a trailing prepositional clause ("harbour
+                // bell at dawn" -> "harbour bell") and a repeated
+                // negation ("and no more foghorn" split residue).
+                const cleaned = part.replace(/\b(?:at|in|on|during|before|after)\b.*$/i, '')
+                    .replace(/^\s*no more\s+/i, '');
+                const words = normalizeForMatch(cleaned).split(' ')
                     .filter(w => w && !LOCKED_NEGATION_STOP.has(w));
                 // A long part means a trailing clause began ("No
                 // more X, we are done for the night and leaving
@@ -1141,6 +1144,7 @@ export function lockedForbiddenTerms(details) {
                 if (seen.has(key)) continue;
                 seen.add(key);
                 out.push({ term, detail: detail.text });
+            }
             }
         }
     }
@@ -1179,14 +1183,29 @@ export function deterministicLockedViolations(messageText, lockedDetails) {
         for (const sentence of sentences) {
             if (!textNamesTerm(sentence, term)) continue;
             const norm = normalizeForMatch(sentence);
-            const at = norm.indexOf(term.split(' ')[0]);
             // Exempt only when the negation GOVERNS the term —
             // immediately before it ("no more X", "not X", "never
-            // X") — not merely somewhere earlier in the sentence:
-            // "No, she said, X is next" and "We wont finish before
-            // X" are violations (critic M5).
-            const before = norm.slice(0, Math.max(0, at)).split(' ').filter(Boolean).slice(-2).join(' ');
-            if (/(?:^| )(?:no more|no longer|not|never|without|no)$/.test(before)) continue;
+            // X") — checked per occurrence: one governed mention
+            // does not exempt a second, bare one in the same
+            // sentence, and an earlier unrelated word does not
+            // condemn a governed one.
+            const words = norm.split(' ').filter(Boolean);
+            const termWords = term.split(' ');
+            let ungoverned = false;
+            for (let wi = 0; wi + termWords.length <= words.length; wi++) {
+                if (!termWords.every((tw, k) => words[wi + k] === tw)) continue;
+                const before = words.slice(Math.max(0, wi - 2), wi).join(' ');
+                if (!/(?:^| )(?:no more|no longer|not|never|without|no)$/.test(before)) { ungoverned = true; break; }
+            }
+            if (!ungoverned && textNamesTerm(sentence, term)) {
+                // Squashed-spelling mention with no word-form
+                // occurrence: governed only by an adjacent negation.
+                const squashed = term.replace(/ /g, '');
+                const wi = words.findIndex(w => w === squashed || w === `${squashed}s`);
+                if (wi === -1) continue;
+                const before = words.slice(Math.max(0, wi - 2), wi).join(' ');
+                if (/(?:^| )(?:no more|no longer|not|never|without|no)$/.test(before)) continue;
+            } else if (!ungoverned) continue;
             let quote = sentence;
             if (quote.length > 300) {
                 const idx = Math.max(0, quote.toLowerCase().indexOf(term.split(' ')[0]));
@@ -1513,7 +1532,9 @@ export function parseDeltaResponse(raw) {
     for (const candidate of candidates) {
         try {
             const parsed = JSON.parse(candidate);
-            const ops = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.ops) ? parsed.ops : null);
+            const ops = Array.isArray(parsed)
+                ? (parsed.length && parsed.every(o => o && typeof o === 'object' && typeof o.op === 'string') ? parsed : null)
+                : (Array.isArray(parsed?.ops) ? parsed.ops : null);
             // Critic (v1.12.0): the same response may carry a
             // violations array — surfaced raw here; the caller
             // runs validateViolations against the message and the

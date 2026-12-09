@@ -1,4 +1,4 @@
-// Consistent Story v1.12.6 — auto-generated continuity ledger for the
+// Consistent Story v1.12.7 — auto-generated continuity ledger for the
 // current chat: who is where, who holds what, conditions, relationships,
 // facts and open threads. See DESIGN.md for the full design and the
 // research behind it. Short version:
@@ -68,7 +68,7 @@ import {
     outfitText, normalizeLockedDetails, renderLockedBlock,
     validateViolations, blockingViolations, userFlagFromViolation,
     pendingFlagFor, resolveUserFlag, escapeHtml, filterLockedOps,
-} from './story-core.js?v=1.12.6';
+} from './story-core.js?v=1.12.7';
 
 const MODULE = 'consistent_story';
 const LOG = '[ConsistentStory]';
@@ -300,6 +300,8 @@ const SCENE_RULES = [
     'Scene state: when the message states what a character is wearing (or that their clothing changed), emit set_outfit {entity, outfit} — outfit is a short description of what the character is wearing now, in the message\'s own terms. When the notable physical objects in the scene change (furniture, props, things visibly present in the room — NOT items someone holds), emit set_scene with "objects": the FULL current list of notable objects in the scene, replacing the old list.',
     'If the message does not say what a character is wearing, emit NO set_outfit for them — never fill the field with a placeholder or hedge (no "not specified", no describing that they are merely visible or present); leaving their recorded outfit unchanged is correct.',
     'Structured outfits: when you emit set_outfit, prefer the structured form — "items": [{"name": "<the garment or accessory, in the message\'s own words>", "states": ["<one current state word>", "..."]}, ...] — one entry per garment or accessory, with each item\'s CURRENT state words (the states the message supports: worn, open, closed, damp, and the like). The free-text "outfit" string is still accepted for simple cases. Carry forward the states of items the message does not change: the items list is the character\'s FULL current outfit, replacing the old one.',
+    'Clothing CHANGES are outfit ops even when no new garment is named: undressing, stripping, removing or discarding a garment, or being naked/bare means emit set_outfit with the FULL remaining outfit (an empty items list when nothing is worn). A garment on the floor, folded, or held in a hand is NOT worn — remove it from items. When a message shows a character wearing something the ledger does not list, or no longer wearing something it does, emit the corrected full outfit in this same delta; never leave a stale outfit standing because the change was described as an action instead of a description.',
+    'Record outfits for EVERY character whose clothing the message mentions — including secondary characters and the user character (jeans, a t-shirt, a uniform) — not only the main character. If their outfit is unknown and the message names a garment they wear, set_outfit with what is named.',
     'A character location (move) is a place — a room, a building, an area, a town. A position inside the scene ("by the table", "near the window", "at the chart table") is NOT a location: do not emit a move for it; the scene location already says where they are.',
 ];
 const EXTRACTION_REPAIR_LINE = 'IMPORTANT: your previous reply was not valid JSON ops. Reply with ONLY the JSON object — no prose, no code fences — and keep evidence quotes short.';
@@ -461,7 +463,13 @@ async function runExtractionAttempts(promptFor) {
                 ]).finally(() => clearTimeout(timeoutId));
                 lastRaw = String(raw ?? '').slice(0, 300);
                 const parsed = parseDeltaResponse(raw);
-                if (parsed) return { status: 'ok', ops: parsed.ops, violations: parsed.violations ?? [] };
+                // A salvaged (truncated) reply is a partial delta:
+                // END-state ops and critic violations in the lost
+                // tail never land if it commits as full success.
+                // Retry with the repair prompt; accept salvage only
+                // on the final attempt, where partial beats failed.
+                if (parsed && (!parsed.salvaged || attempt === attempts - 1)) return { status: 'ok', ops: parsed.ops, violations: parsed.violations ?? [] };
+                if (parsed?.salvaged) console.warn(LOG, 'extraction response truncated — salvaged ops held for repair retry');
                 console.warn(LOG, 'extraction response was not a JSON ops object:', String(raw).slice(0, 200));
             } catch (err) {
                 if (isAbortError(err)) return { status: 'aborted' };
@@ -699,6 +707,14 @@ async function extractForMessage(mesId, { force = false, epoch = chatEpoch, stor
         // variants, empty imports) hit the same trap through a bare
         // early return and are pass-throughs for the same reason.
         const existingSys = storeRef.snapshots[key];
+        if (existingSys?.editedByUser) {
+            if (existingSys.hash !== hashText(text) || existingSys.stale) {
+                existingSys.hash = hashText(text);
+                existingSys.stale = false;
+                persist();
+            }
+            return 'ok';
+        }
         if (existingSys && existingSys.hash === hashText(text) && !existingSys.failed) return 'ok';
         if (mesId > 0 && !parentSnapshotFor(mesId, storeRef)) {
             const r = await extractForMessage(mesId - 1, { force, epoch, storeRef });
@@ -984,7 +1000,11 @@ async function extractBatch(mesIds, { epoch = chatEpoch, storeRef = store() } = 
         // Defect H3, batch path: never overwrite an owner-edited
         // snapshot for the same text, even mid-batch.
         const atKey = storeRef.snapshots[snapshotKey(entry.mesId, entry.swipeId)];
-        if (atKey?.editedByUser && atKey.hash === hashText(entry.text)) {
+        if (atKey?.editedByUser) {
+            if (atKey.hash !== hashText(entry.text) || atKey.stale) {
+                atKey.hash = hashText(entry.text);
+                atKey.stale = false;
+            }
             prevKey = snapshotKey(entry.mesId, entry.swipeId);
             prevSnap = atKey;
             return;
@@ -1484,6 +1504,8 @@ async function openNotesEditor() {
             snap.state = parsed;
             snap.editedByUser = true;
             snap.stale = false;
+            const editedMsg = chat()[snap.mesId];
+            if (editedMsg) snap.hash = hashText(editedMsg.mes ?? '');
             // Gap fix G3: the edit is a state write — the message
             // mirror must carry the owner's version, not the
             // pre-edit snapshot it was left holding.

@@ -595,5 +595,37 @@ ok('L8: stale owner-edited snapshot does not poison descendants or mismatch-scan
     assert.equal(baseSnapshotKey(snaps, msgs), '3:0');
 });
 
+ok('L9: two negation sentences, anything-else, please-comma locks parse cleanly', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    assert.deepEqual(lockedForbiddenTerms([{ id: 'a', text: 'No more harbour bell. No more foghorn.' }]).map(t => t.term), ['harbour bell', 'foghorn']);
+    assert.deepEqual(lockedForbiddenTerms([{ id: 'b', text: 'No more harbour bell or foghorn or anything else' }]).map(t => t.term), ['harbour bell', 'foghorn']);
+    assert.deepEqual(lockedForbiddenTerms([{ id: 'c', text: 'Please, no more harbour bell' }]).map(t => t.term), ['harbour bell']);
+    assert.deepEqual(lockedForbiddenTerms([{ id: 'd', text: 'Do not ever mention harbour bell' }]).map(t => t.term), ['harbour bell']);
+    assert.deepEqual(lockedForbiddenTerms([{ id: 'e', text: 'No more harbour bell at dawn' }]).map(t => t.term), ['harbour bell']);
+});
+
+ok('L9: edited snapshot with wrong parent is still a chain mismatch', () => {
+    const firstMismatchIndex = need('firstMismatchIndex');
+    const hashText = need('hashText');
+    const msgs = [{ mes: 'one', swipe_id: 0 }, { mes: 'two', swipe_id: 0 }];
+    const snaps = {
+        '0:0': { mesId: 0, swipeId: 0, hash: hashText('one'), parent: null },
+        '1:0': { mesId: 1, swipeId: 0, hash: hashText('two'), parent: '0:1', editedByUser: true },
+    };
+    assert.equal(firstMismatchIndex(snaps, msgs), 1);
+});
+
+ok('L9: governed mention does not exempt a second bare mention', () => {
+    const validateViolations = need('validateViolations');
+    const locks = [{ id: 'x', text: 'No more harbour bell or foghorn or anything' }];
+    assert.equal(validateViolations([], { messageText: 'It was not harbour bell she heard, but harbour bell she saw.', lockedDetails: locks, state: null }).length, 1);
+    assert.equal(validateViolations([], { messageText: 'Harbour is quiet; no more harbour bell, she said.', lockedDetails: locks, state: null }).length, 0);
+});
+
+ok('L9: violations-first truncated reply is not accepted as ops', () => {
+    const parseDeltaResponse = need('parseDeltaResponse');
+    assert.equal(parseDeltaResponse('[{"kind":"locked","detail":"x"}]'), null);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
