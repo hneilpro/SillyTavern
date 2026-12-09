@@ -1,5 +1,14 @@
 # Consistent Story — design notes
 
+Cycle-97 critic fixes (v1.13.2, 2026-12-09): tomb/sod/
+daisies, as-interred/buried/entombed, file-forgotten,
+zero-whisper, final-chapter/curtain, curtains-for,
+hush-talk, matter-concluded, end-chat, cellar, save,
+prohibited, raise/shalt/vow/ground-rule/roof, elsewhere/
+off/farewell-forever/for-good/may-discuss/must-drop locks;
+groans/sighs/cheers/fuss/buzz/unfilled/nil/utter governance
+(incl. created-no-buzz regression fix); acclaimed reversal.
+
 Cycle-96 critic fixes (v1.13.1, 2026-12-09): six-feet-
 under/grave, as-buried/dead, file-archived, zero-word,
 chapter/curtain/silence-talk, matter-finished, vault,

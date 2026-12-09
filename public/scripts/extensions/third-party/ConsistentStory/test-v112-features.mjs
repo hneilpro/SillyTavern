@@ -1722,5 +1722,16 @@ ok('L103: six-feet-under/verboten/destroy locks, shrugs-met governance, praised 
     assert.ok(validateViolations([], { messageText: 'The violet trombone picnic was ignored, then praised.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L104: tomb/curtains/save locks, groans governance, acclaimed reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Curtains for the scarlet bassoon derby.'), ['scarlet bassoon derby']);
+    const locks = [{ id: 'x', text: 'No more scarlet bassoon derby.' }];
+    assert.equal(validateViolations([], { messageText: 'Groans greeted the scarlet bassoon derby.', lockedDetails: locks, state: null }).length, 0);
+    assert.equal(validateViolations([], { messageText: 'The scarlet bassoon derby created no buzz.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: 'The scarlet bassoon derby was ignored, then acclaimed.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
