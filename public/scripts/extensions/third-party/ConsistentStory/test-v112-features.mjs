@@ -1431,5 +1431,20 @@ ok('L76: close-discussion/aside/keep-quiet locks, generic pre-governance, fading
         assert.equal(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length, 0, m);
 });
 
+ok('L77: appearance/permission/removal locks, absence governance, hit flags', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t("Don't involve the pewter lighthouse tour."), ['pewter lighthouse tour']);
+    assert.deepEqual(t('Cut the pewter lighthouse tour out.'), ['pewter lighthouse tour']);
+    assert.deepEqual(t('Discussion about the pewter lighthouse tour is over.'), ['pewter lighthouse tour']);
+    assert.deepEqual(t('Hard no on the pewter lighthouse tour.'), ['pewter lighthouse tour']);
+    const locks = [{ id: 'x', text: 'No more pewter lighthouse tour.' }];
+    for (const m of ['The pewter lighthouse tour never arose.', 'The pewter lighthouse tour was missing.', 'Plans for the pewter lighthouse tour were dropped.', 'The pewter lighthouse tour was fruitless.'])
+        assert.equal(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length, 0, m);
+    for (const m of ['The pewter lighthouse tour was a hit.', 'The pewter lighthouse tour took place anyway.', 'The pewter lighthouse tour was cancelled, but tickets sold out.'])
+        assert.ok(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length > 0, m);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

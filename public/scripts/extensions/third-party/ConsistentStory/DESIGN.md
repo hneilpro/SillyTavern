@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-70 critic fixes (v1.12.75, 2026-12-09): appearance/
+inclusion, permission, reference, removal/death, hard-no/
+veto/blacklist, discussion/further/future strips, move-on/
+last-mention locks; absence/sales/status/silence governance;
+was-a-hit/took-place-anyway flag; reversal phrases.
+
 Cycle-69 critic fixes (v1.12.74, 2026-12-09): close-discussion,
 button-lip, commentary/chatter/word strips, all-said,
 clear/wipe/scrub/strike-off/erase-memory, has-ended,
