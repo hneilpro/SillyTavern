@@ -1,5 +1,13 @@
 # Consistent Story — design notes
 
+Cycle-59 critic fixes (v1.12.64, 2026-12-09): consider-closed,
+closed-book, move-beyond, bring-into, shelved/retire,
+belongs-past, wide-berth, shall-remain, buried, dredge-up,
+ancient-history, over, end-all-discussion, cease-discussing
+locks; further/all strips; waned/withdrawn/died/dropped/
+ceased/passed/unnoticed/dead-and-buried/RSVP governance;
+cancelled-but-revived reversal flags.
+
 Cycle-58 critic fixes (v1.12.63, 2026-12-09): want-no-further-
 mention, putting-to-bed, hereby-forbidden, dead-to-us,
 no-one-is-to-mention, not-going-back, park-permanently locks;

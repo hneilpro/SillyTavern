@@ -1287,5 +1287,21 @@ ok('L65: no-further-mention/putting-to-bed/dead-to-us locks, no-invitations gove
     assert.equal(validateViolations([], { messageText: 'No guests arrived for the marigold seed swap.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L66: consider-closed/retire/dredge locks, waned governance, revived reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Consider the maple syrup festival closed.'), ['maple syrup festival']);
+    assert.deepEqual(t("Let's retire the maple syrup festival."), ['maple syrup festival']);
+    assert.deepEqual(t("Don't dredge up the maple syrup festival."), ['maple syrup festival']);
+    assert.deepEqual(t('End all discussion of the maple syrup festival.'), ['maple syrup festival']);
+    assert.deepEqual(t('I refuse to discuss the maple syrup festival further.'), ['maple syrup festival']);
+    const locks = [{ id: 'x', text: 'No more maple syrup festival.' }];
+    assert.equal(validateViolations([], { messageText: 'Enthusiasm for the maple syrup festival waned.', lockedDetails: locks, state: null }).length, 0);
+    assert.equal(validateViolations([], { messageText: 'Nobody RSVPed for the maple syrup festival.', lockedDetails: locks, state: null }).length, 0);
+    assert.equal(validateViolations([], { messageText: 'The maple syrup festival is dead and buried.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: 'The maple syrup festival was cancelled last year but revived today.', lockedDetails: locks, state: null }).length > 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
