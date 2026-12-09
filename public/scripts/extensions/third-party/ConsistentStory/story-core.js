@@ -1705,6 +1705,17 @@ export function lockedForbiddenTerms(details) {
         /\bleave\s+(?:the\s+)?([^.!?…;,]+?)\s+behind\b/gi,
         /\bhave moved on from\s+(?:the\s+)?([^.!?…;]+)/gi,
         /\bdon'?t get started on\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bspeak no more of\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /(?:^|[.!?…;]\s*)(?:the\s+)?([^.!?…;,]+?)\s+(?:must not be spoken of|does not exist)\b/gi,
+        /\bput\s+(?:the\s+)?([^.!?…;,]+?)\s+out of mind\b/gi,
+        /\bout of sight,? out of mind:?\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\benough going on about\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bgive it a rest about\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\brest in peace,?\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bpretend\s+(?:the\s+)?([^.!?…;,]+?)\s+does not exist\b/gi,
+        /\bkill\s+(?:the\s+)?([^.!?…;,]+?)\s+talk\b/gi,
+        /\b(?:save|deliver) us from\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\b(?:everything|all topics) except\s+(?:the\s+)?([^.!?…;]+)/gi,
         /\bcan we please not\s+(?:talk about|mention|discuss)\s+(?:the\s+)?([^.!?…;?]+)/gi,
         /\bcould we not\s+(?:talk about|mention|discuss)\s+(?:the\s+)?([^.!?…;?]+)/gi,
         /\bthat is enough of\s+(?:the\s+)?([^.!?…;]+)/gi,
@@ -1731,7 +1742,7 @@ export function lockedForbiddenTerms(details) {
                 .replace(/\([^)]*\)/g, '')
                 .replace(/^\s*(?:going on about|going to|mentions of|topic of|hearing about|references? to|discussion of|conversations? about|talk of|mention of|subject of)\s+(?:the\s+)?/i, '')
                 .replace(/\s+(?:in|on) this (?:story|scene|trip|chat)\s*$/i, '')
-                .replace(/\s+(?:discussion|subject|conversation|topic|chatter|showing up|nights?|nonsense)\s*$/i, '').replace(/\s+again\s*$/i, '').replace(/\s+(?:this year|this weekend|tomorrow|this week|this month)\s*$/i, '').replace(/\s+under any circumstances\s*$/i, '').replace(/\s+to (?:me|anyone|anybody|him|her|them)\s*$/i, '').replace(/\s+in scenes?\s*$/i, '').replace(/^(?:all|whole|henceforth|speaking|word|one|raising|dwelling|out|me|may|reviving|comments|commentary|debate|point|must|should)\s+/i, '').replace(/\s+(?:thing|allowed)\s*$/i, '').replace(/^arguments? about\s+(?:the\s+)?/i, '').replace(/\s+(?:for now|whatsoever|at all|going forward|from now on|here|etc\.?|scenes?|references?|entirely|further|from)\s*$/i, '')
+                .replace(/\s+(?:discussion|subject|conversation|topic|chatter|showing up|nights?|nonsense)\s*$/i, '').replace(/\s+again\s*$/i, '').replace(/\s+(?:this year|this weekend|tomorrow|this week|this month)\s*$/i, '').replace(/\s+under any circumstances\s*$/i, '').replace(/\s+to (?:me|anyone|anybody|him|her|them)\s*$/i, '').replace(/\s+in scenes?\s*$/i, '').replace(/^(?:all|whole|henceforth|speaking|word|one|raising|dwelling|out|me|may|reviving|comments|commentary|debate|point|must|should|thought)\s+/i, '').replace(/\s+(?:thing|allowed)\s*$/i, '').replace(/^arguments? about\s+(?:the\s+)?/i, '').replace(/\s+(?:for now|whatsoever|at all|going forward|from now on|here|etc\.?|scenes?|references?|entirely|further|from|exists)\s*$/i, '')
                 .replace(/\s+(?:for the rest of (?:the|this) \w+|in this chapter|in any form|of any kind)\s*$/i, '')
                 .split(/\s+(?:because|since|now that|as)\s+|\s*[—:]\s*|\s+-\s+/i)[0];
             // Post-comma segment is a topic list item only when
@@ -1763,7 +1774,7 @@ export function lockedForbiddenTerms(details) {
                 // ("state-of-the-art rig" must not collapse to
                 // "state art rig" — cycle-4).
                 const words = normalizeForMatch(cleaned.replace(/'s\b/gi, '')).split(' ')
-                    .filter(w => w && !['either', 'already', 'pls', 'all', 'me', 'dwelling'].includes(w) && (cleaned.includes('-') || !LOCKED_NEGATION_STOP.has(w)));
+                    .filter(w => w && !['either', 'already', 'pls', 'all', 'me', 'dwelling', 'thought'].includes(w) && (cleaned.includes('-') || !LOCKED_NEGATION_STOP.has(w)));
                 // A long part means a trailing clause began ("No
                 // more X, we are done for the night and leaving
                 // now") — stop, or clause words like "leaving"

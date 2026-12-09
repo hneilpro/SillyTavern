@@ -1409,5 +1409,14 @@ ok('L74: close-topic/cease-talking/should-mention locks, no-words governance', (
     assert.equal(validateViolations([], { messageText: 'No words were spoken about the harbour lantern festival.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L75: speak-no-more/out-of-mind/does-not-exist locks', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Speak no more of the copper teapot exhibition.'), ['copper teapot exhibition']);
+    assert.deepEqual(t('Banish all thought of the copper teapot exhibition.'), ['copper teapot exhibition']);
+    assert.deepEqual(t('Forget the copper teapot exhibition exists.'), ['copper teapot exhibition']);
+    assert.deepEqual(t('Everything except the copper teapot exhibition.'), ['copper teapot exhibition']);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

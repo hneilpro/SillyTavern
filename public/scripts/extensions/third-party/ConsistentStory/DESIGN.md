@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-68 critic fixes (v1.12.73, 2026-12-09): speak-no-more,
+must-not-spoken, thought strip, out-of-mind, enough-going-on,
+give-it-rest, rest-in-peace, exists strip, does-not-exist,
+kill-talk, save/deliver-us, everything-except locks.
+Governance/reversal fully clean.
+
 Cycle-67 critic fixes (v1.12.72, 2026-12-09): close-topic,
 cease-talking, should-never-mentioned, should-mention,
 agreed-forget, leave-behind, in-past, moved-on,
