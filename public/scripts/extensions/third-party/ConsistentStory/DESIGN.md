@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-149 critic fixes (v1.13.54, 2026-12-09): conversation/
+thread/direction lead-ins, word-on-that, had-my-say, never-
+planning, decided-colon, settled-then, drop-subject locks;
+people/tickets/crowd governance. Violating 61/61.
+
 Cycle-148 critic fixes (v1.13.53, 2026-12-09): fresh-conversation,
 moving-along, change-of-subject, switching-topics, spoken-colon,
 word-on-it, no-way-putting-on, never-arranging, under-no-

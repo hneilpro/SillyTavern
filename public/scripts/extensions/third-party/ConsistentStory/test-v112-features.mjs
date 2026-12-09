@@ -2240,5 +2240,14 @@ ok('L155: fresh-conversation locks, tickets-fluttered governance, nobody-packed 
     assert.ok(validateViolations([], { messageText: 'Nobody came to the sapphire meadow puppet picnic, but it was packed.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L156: new-conversation locks, fifty-people governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('New conversation: no crimson harbor puppet festival.'), ['crimson harbor puppet festival']);
+    const locks = [{ id: 'x', text: 'No more crimson harbor puppet festival.' }];
+    assert.equal(validateViolations([], { messageText: 'Fifty people attended the crimson harbor puppet festival.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
