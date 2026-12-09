@@ -1524,5 +1524,18 @@ ok('L84: case-closed/save-breath-on/colon/cant-mention locks, missing governance
     assert.ok(validateViolations([], { messageText: 'The velvet harbor regatta was cancelled yet happened.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L85: kindly-drop/kill/toss/never-happened locks, ditched governance, but-back reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Kindly drop the walnut lantern festival.'), ['walnut lantern festival']);
+    assert.deepEqual(t('Kill the walnut lantern festival.'), ['walnut lantern festival']);
+    assert.deepEqual(t('The walnut lantern festival never happened.'), ['walnut lantern festival']);
+    const locks = [{ id: 'x', text: 'No more walnut lantern festival.' }];
+    for (const m of ['No one came to the walnut lantern festival.', 'The walnut lantern festival was ditched.'])
+        assert.equal(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length, 0, m);
+    assert.ok(validateViolations([], { messageText: 'The walnut lantern festival was cancelled, then rescheduled.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

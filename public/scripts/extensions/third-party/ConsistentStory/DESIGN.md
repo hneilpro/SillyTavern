@@ -1,5 +1,12 @@
 # Consistent Story — design notes
 
+Cycle-78 critic fixes (v1.12.83, 2026-12-09): kindly-drop,
+halt-all, off-limits colon, won't-hear, consider/treat-
+forgotten, bare kill/toss, lock/seal-away, wipe-mind,
+heard-of, never-happened, idiom locks; junk strips;
+ditched/unremarked/attendance governance; but-back/
+rescheduled/quiet-until reversal.
+
 Cycle-77 critic fixes (v1.12.82, 2026-12-09): case-is-closed,
 save-breath-on, colon not-up/ancient-history, can't/cannot-
 mention locks, to strip; missing/course/flyers/unheard
