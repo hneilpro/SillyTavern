@@ -723,10 +723,13 @@ ok('renderSceneLine: outfits, location, objects — and empty when nothing is kn
     assert.ok(line.includes('Mara is wearing a crimson velvet dress'));
     assert.ok(line.includes('Tom is wearing a keeper\'s uniform (at the lighthouse)')); // elsewhere annotated
     assert.ok(line.includes('in the scene: brass lantern'));
-    // A dropped tracked item joins the scene objects.
+    // A dropped tracked item joins the scene objects. The drop is
+    // grounded in the message (v1.13.93): the message names the
+    // key it sets down — an ungrounded drop of an item in neither
+    // the ledger, an outfit, nor the text is rejected.
     const dropped = applyDelta(withTom, [
-        { op: 'drop_item', item: 'brass key', location: 'the harbour', evidence: 'Tom wore a keeper\'s uniform by the lamp.' },
-    ], 'Tom wore a keeper\'s uniform by the lamp.', 1).state;
+        { op: 'drop_item', item: 'brass key', location: 'the harbour', evidence: 'Tom set the brass key down by the lamp.' },
+    ], 'Tom set the brass key down by the lamp.', 1).state;
     assert.ok(renderSceneLine(dropped).includes('brass key'));
 });
 
@@ -749,9 +752,14 @@ ok('panelSceneView shapes the panel: present first, elsewhere flagged, loose ite
     const { state } = applyDelta(emptyState(), [
         { op: 'set_scene', location: 'the harbour', time: 'dusk', present: ['Mara'], objects: ['brass lantern'], evidence: 'arrived at the harbour' },
         { op: 'set_outfit', entity: 'Mara', outfit: 'a crimson velvet dress', evidence: 'wearing a crimson velvet dress' },
-        { op: 'give_item', item: 'brass key', holder: 'Mara', evidence: 'wearing a crimson velvet dress' },
     ], outfitMsg, 0);
-    const view = panelSceneView(state);
+    // Give Mara the brass key with a message that names it
+    // (grounding, v1.13.93): a give_item for an item in neither
+    // the ledger nor the message is an ungrounded addition.
+    const withKey = applyDelta(state, [
+        { op: 'give_item', item: 'brass key', holder: 'Mara', evidence: 'Mara took the brass key from the hook.' },
+    ], 'Mara took the brass key from the hook.', 0).state;
+    const view = panelSceneView(withKey);
     assert.equal(view.location, 'the harbour');
     assert.equal(view.time, 'dusk');
     assert.deepEqual(view.objects, ['brass lantern']);
@@ -761,7 +769,7 @@ ok('panelSceneView shapes the panel: present first, elsewhere flagged, loose ite
     assert.equal(view.characters[0].elsewhere, false);
     assert.deepEqual(view.characters[0].holding, ['brass key']);
     // A character away from the scene is flagged elsewhere.
-    const away = applyDelta(state, [
+    const away = applyDelta(withKey, [
         { op: 'move', entity: 'Mara', to: 'the lighthouse', evidence: 'the lighthouse lamp room behind her' },
     ], outfitMsg, 1).state;
     assert.equal(panelSceneView(away).characters[0].elsewhere, true);

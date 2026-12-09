@@ -68,8 +68,9 @@ import {
     outfitText, normalizeLockedDetails, renderLockedBlock,
     validateViolations, blockingViolations, userFlagFromViolation,
     pendingFlagFor, resolveUserFlag, escapeHtml, filterLockedOps,
-    verifyLedgerAgainstText, markItemsMentioned,
-} from './story-core.js?v=1.13.91';
+    verifyLedgerAgainstText, markItemsMentioned, validateOp,
+    verifierErrorsText, majorityVoteOps, verifyInvariants,
+} from './story-core.js?v=1.13.93';
 
 const MODULE = 'consistent_story';
 const LOG = '[ConsistentStory]';
@@ -101,6 +102,23 @@ const defaultSettings = {
     // extraction
     extractResponseLength: 1200,  // was hard-coded 600 (audit B6)
     extractAttempts: 2,           // attempt 2+ = repair prompt
+    // Sampling for the extraction call (v1.13.93, report §5):
+    // temperature 0 for the single greedy extraction — the
+    // model's most probable token at each step. It does not make
+    // a wrong argmax right, but it makes the error reproducible
+    // (the same input fails the same way, so a golden-set test
+    // can catch it) and removes sampling noise from the ledger.
+    // Applied only to this extension's own extraction calls via
+    // the TEXT_COMPLETION_SETTINGS_READY hook — the owner's own
+    // generations are never touched. 0 = greedy; raise only to
+    // sample (self-consistency mode uses 0.7 for its samples).
+    extractTemperature: 0,
+    // Self-consistency (v1.13.93, report §2a): OFF by default.
+    // When on, each extraction samples 3 times at temperature 0.7
+    // and majority-votes per op. That is 3x the model calls per
+    // message — only worth it on high-value turns, and only with
+    // the owner's eyes open. The default greedy path never pays it.
+    selfConsistency: false,
     // scene state (v1.5.0)
     sceneEnabled: true,    // track outfits + scene objects; show the panel
     sceneInject: true,     // add the compact "Right now" line to the hot tier
@@ -311,14 +329,24 @@ const SCENE_RULES = [
 ];
 const EXTRACTION_REPAIR_LINE = 'IMPORTANT: your previous reply was not valid JSON ops. Reply with ONLY the JSON object — no prose, no code fences — and keep evidence quotes short.';
 
-// Critic rules (v1.12.2): the SAME extraction response also judges
-// the message — no extra model call per message. The critic checks
-// against the LOCKED DETAILS block (when present) and the CURRENT
-// LEDGER in the prompt; validateViolations in story-core re-checks
-// every claimed violation against the real sources before
-// anything acts on it, so an invented violation dies in validation.
+// Critic rules (v1.12.2, narrowed v1.13.93, report §4b): the SAME
+// extraction response also judges the message — no extra model call
+// per message. The critic checks against the LOCKED DETAILS block
+// (when present) and the CURRENT LEDGER in the prompt;
+// validateViolations in story-core re-checks every claimed
+// violation against the real sources before anything acts on it,
+// so an invented violation dies in validation. Narrowed: one claim
+// at a time, source span first, quote required, ternary verdict —
+// the critic judges each candidate contradiction separately and
+// returns SUPPORT / CONTRADICT / NO-MENTION with the exact source
+// span that decides it; only CONTRADICT is a violation. A broad
+// holistic "is this state correct?" invites the position and
+// verbosity biases the report documents; a per-claim ternary
+// verdict with a required quote does not. The critic advises,
+// code decides: validateViolations drops any verdict that is not
+// CONTRADICT, and any detail that is not a verbatim quote.
 const CRITIC_RULES = [
-    'Critic check (same reply): also return "violations": a list of statements in the message that CONTRADICT a locked detail or the tracked state in the CURRENT LEDGER (a character\'s recorded outfit items and their states, who is present, locations, conditions, held items), or that CHANGE such a tracked state with no evidence in the message itself. Each violation is {"kind": "locked" | "state" | "unevidenced-change", "detail": a verbatim quote of the exact offending sentence or phrase from the message, "conflictsWith": the locked detail text or the ledger claim it contradicts, copied exactly from LOCKED DETAILS / CURRENT LEDGER, "category": "contradiction" | "action", "rewrite": one corrected sentence (optional — only when a single sentence can be fixed cleanly), "establishedBy": {"mesId": the index of an earlier message that established the contradicted state, "quote": a verbatim quote from it} (optional — include it when you can name that message)}. Pinpoint, never generalise: a violation without the exact quote and the exact contradicted text is useless and will be discarded. When the message contradicts nothing, "violations" is []. Never invent a violation to fill the list.',
+    'Critic check (same reply): also return "violations": a list of statements in the message that CONTRADICT a locked detail or the tracked state in the CURRENT LEDGER (a character\'s recorded outfit items and their states, who is present, locations, conditions, held items), or that CHANGE such a tracked state with no evidence in the message itself. Judge ONE claim at a time: for each candidate, put the source span first (the exact sentence from the NEW MESSAGE, then the locked detail or ledger claim it is judged against), quote both verbatim, and give a ternary verdict — "verdict": "SUPPORT" (the message supports the recorded state), "CONTRADICT" (the message contradicts it), or "NO-MENTION" (the message says nothing about it). Only CONTRADICT is a violation: list ONLY the CONTRADICT claims in "violations". Each violation is {"kind": "locked" | "state" | "unevidenced-change", "verdict": "CONTRADICT", "detail": a verbatim quote of the exact offending sentence or phrase from the message, "conflictsWith": the locked detail text or the ledger claim it contradicts, copied exactly from LOCKED DETAILS / CURRENT LEDGER, "category": "contradiction" | "action", "rewrite": one corrected sentence (optional — only when a single sentence can be fixed cleanly), "establishedBy": {"mesId": the index of an earlier message that established the contradicted state, "quote": a verbatim quote from it} (optional — include it when you can name that message)}. Pinpoint, never generalise: a violation without the exact quote and the exact contradicted text is useless and will be discarded. When the message contradicts nothing, "violations" is []. Never invent a violation to fill the list.',
     'Outfits in the ledger may be structured items with states (an item name with its current states in parentheses). A message that shows such an item in a different state (fastened instead of open, removed, suddenly dry) without the message itself showing the change happen contradicts the ledger: kind "state", or "locked" when a locked detail covers it.',
     'For a message from the USER\'s own character: their ACTIONS legitimately change the story (picking something up, going somewhere, deciding something) — mark those "action" and still record their ops normally. Only mark "contradiction" when the message ASSERTS an established fact differently (a clothing state, a place, who is present). Never flag dialogue, opinions, intentions, questions or new choices.',
 ];
@@ -352,9 +380,14 @@ function lockedBlockForPrompt(lockedDetails) {
     return `LOCKED DETAILS (owner-stated current facts — they outrank the ledger; a message statement contradicting one is a "locked" violation):\n${locked.map(d => `- ${d.text}`).join('\n')}`;
 }
 
-function buildExtractionPrompt(baseState, speaker, text, { repair = false, scene = true, lockedDetails = [] } = {}) {
+function buildExtractionPrompt(baseState, speaker, text, { repair = false, scene = true, lockedDetails = [], verifierErrors = '' } = {}) {
     const lines = [...EXTRACTION_RULES, ...(scene ? SCENE_RULES : []), ...CRITIC_RULES];
     if (repair) lines.push(EXTRACTION_REPAIR_LINE);
+    // Verifier-driven re-prompt (v1.13.93, report §4a): the verifier
+    // rejected the previous attempt's ops. Its exact error text is
+    // appended so the model can fix the specific failure — a
+    // re-prompt WITH the error, never a bare "review and improve".
+    if (verifierErrors) lines.push(verifierErrors);
     const lockedBlock = lockedBlockForPrompt(lockedDetails);
     if (lockedBlock) lines.push(lockedBlock);
     lines.push(`CURRENT LEDGER:\n${JSON.stringify(baseState)}`, `NEW MESSAGE (${speaker}):\n${text}`);
@@ -363,9 +396,10 @@ function buildExtractionPrompt(baseState, speaker, text, { repair = false, scene
 
 // Batch form (B16 coalescing): several settled messages, ONE call.
 // Same rules; the evidence pool is the union of the batch's texts.
-function buildBatchExtractionPrompt(baseState, entries, { repair = false, scene = true, lockedDetails = [] } = {}) {
+function buildBatchExtractionPrompt(baseState, entries, { repair = false, scene = true, lockedDetails = [], verifierErrors = '' } = {}) {
     const lines = [...EXTRACTION_RULES, ...(scene ? SCENE_RULES : []), ...CRITIC_RULES];
     if (repair) lines.push(EXTRACTION_REPAIR_LINE);
+    if (verifierErrors) lines.push(verifierErrors);
     const lockedBlock = lockedBlockForPrompt(lockedDetails);
     if (lockedBlock) lines.push(lockedBlock);
     lines.push(`CURRENT LEDGER:\n${JSON.stringify(baseState)}`);
@@ -473,6 +507,10 @@ let debounceTimer = null;
 // in flight; gates the sampler strip in bindEvents so the owner's
 // own generations are never touched.
 let extractionInFlight = false;
+// True only while a self-consistency sample is in flight (v1.13.93):
+// the sampler hook sets temperature 0.7 for those calls (diversity
+// for the vote) instead of the greedy extractTemperature (0).
+let selfConsistencySampling = false;
 
 // True between GENERATION_STARTED and GENERATION_ENDED/STOPPED for a
 // real (non-dry-run) generation (audit B16). Extraction never starts
@@ -512,11 +550,84 @@ function isAbortError(err) {
 // never mark failed, and the queue lives to drain another day.
 const EXTRACT_TIMEOUT_MS = 240000;
 
-async function runExtractionAttempts(promptFor) {
+// Verifier-driven re-prompt and self-consistency (v1.13.93).
+// verifyOps: optional (ops) => string[] — the caller's verifier
+// (validateOp over the base state + message text). When it returns
+// rejection reasons and an attempt remains, the next attempt is
+// re-prompted WITH the verifier's exact error text (cap 2 attempts
+// total, the extractAttempts setting), then the clean ops commit
+// and the rejections are logged — never an unbounded "review and
+// improve" loop, never the model correcting itself on its own say-so.
+// The parse-level retry (invalid JSON / truncation) and the
+// verifier-level retry share the same attempt budget; a verifier
+// rejection consumes one attempt, which is the point — the model
+// gets exactly one chance to fix the specific failure.
+// Self-consistency (opt-in, default OFF): when
+// settings().selfConsistency is true, each extraction samples 3
+// times at temperature 0.7 and majority-votes per op. That is 3x
+// the model calls per message; the default greedy path never pays
+// it. Violations ride the extraction, so they are voted the same
+// way (a violation kept only if ≥2 samples agree on its detail).
+async function runExtractionAttempts(promptFor, { verifyOps = null } = {}) {
     const s = settings();
+    // Self-consistency (v1.13.93, report §2a): 3 samples at
+    // temperature 0.7, majority vote per op. Opt-in, default off.
+    if (s.selfConsistency) {
+        const opSamples = [];
+        const violationSamples = [];
+        extractionInFlight = true;
+        selfConsistencySampling = true;
+        try {
+            for (let n = 0; n < 3; n++) {
+                let timeoutId = null;
+                try {
+                    const raw = await Promise.race([
+                        generateRaw({
+                            prompt: promptFor(false),
+                            systemPrompt: 'You are a precise continuity tracker. Output only the requested JSON.',
+                            responseLength: s.extractResponseLength,
+                        }),
+                        new Promise((_, reject) => {
+                            timeoutId = setTimeout(() => reject(new Error('extraction timed out')), EXTRACT_TIMEOUT_MS);
+                        }),
+                    ]).finally(() => clearTimeout(timeoutId));
+                    const parsed = parseDeltaResponse(raw);
+                    if (parsed) {
+                        opSamples.push(parsed.ops || []);
+                        violationSamples.push(parsed.violations ?? []);
+                    }
+                } catch (err) {
+                    if (isAbortError(err)) return { status: 'aborted' };
+                    if (String(err?.message ?? '') === 'extraction timed out') {
+                        console.warn(LOG, 'self-consistency sample timed out — treating as aborted (re-queue, not failed)');
+                        return { status: 'aborted' };
+                    }
+                    console.warn(LOG, `self-consistency sample ${n + 1} failed`, err);
+                }
+                if (generationInProgress) return { status: 'aborted' };
+            }
+        } finally {
+            extractionInFlight = false;
+            selfConsistencySampling = false;
+        }
+        if (!opSamples.length) return { status: 'failed', lastRaw: '' };
+        // Majority-vote the violations by (kind, detail,
+        // conflictsWith): a violation kept only if ≥2 samples
+        // agree on it — the same ≥2 rule as the ops vote.
+        const vCounts = new Map();
+        const vByKey = new Map();
+        for (const vs of violationSamples) for (const v of vs) {
+            const k = JSON.stringify([v.kind ?? '', v.detail ?? '', v.conflictsWith ?? '']);
+            vCounts.set(k, (vCounts.get(k) ?? 0) + 1);
+            if (!vByKey.has(k)) vByKey.set(k, v);
+        }
+        const violations = [...vCounts.entries()].filter(([, n]) => n >= 2).map(([k]) => vByKey.get(k));
+        return { status: 'ok', ops: majorityVoteOps(opSamples), violations };
+    }
     const attempts = Math.max(1, s.extractAttempts || 2);
     extractionInFlight = true;
     let lastRaw = '';
+    let verifierErrors = '';
     try {
         for (let attempt = 0; attempt < attempts; attempt++) {
             try {
@@ -531,7 +642,7 @@ async function runExtractionAttempts(promptFor) {
                 let timeoutId = null;
                 const raw = await Promise.race([
                     generateRaw({
-                        prompt: promptFor(attempt > 0),
+                        prompt: promptFor(attempt > 0, verifierErrors),
                         systemPrompt: 'You are a precise continuity tracker. Output only the requested JSON.',
                         responseLength: s.extractResponseLength,
                     }),
@@ -546,7 +657,24 @@ async function runExtractionAttempts(promptFor) {
                 // tail never land if it commits as full success.
                 // Retry with the repair prompt; accept salvage only
                 // on the final attempt, where partial beats failed.
-                if (parsed && (!parsed.salvaged || attempt === attempts - 1)) return { status: 'ok', ops: parsed.ops, violations: parsed.violations ?? [] };
+                if (parsed && (!parsed.salvaged || attempt === attempts - 1)) {
+                    // Verifier-driven re-prompt: the verifier
+                    // rejected some ops. Give the model exactly one
+                    // chance to fix the specific failure, with the
+                    // verifier's exact error text in the prompt.
+                    // If this is the last attempt, the clean ops
+                    // commit and the rejections are logged (the
+                    // applyDeltaVerified path) — no-change fallback.
+                    if (verifyOps && attempt < attempts - 1) {
+                        const reasons = verifyOps(parsed.ops || []);
+                        if (reasons.length) {
+                            verifierErrors = verifierErrorsText(reasons.map(r => ({ error: r })));
+                            console.warn(LOG, `verifier rejected ${reasons.length} op(s) — re-prompting with the exact errors`, reasons);
+                            continue;
+                        }
+                    }
+                    return { status: 'ok', ops: parsed.ops, violations: parsed.violations ?? [] };
+                }
                 if (parsed?.salvaged) console.warn(LOG, 'extraction response truncated — salvaged ops held for repair retry');
                 console.warn(LOG, 'extraction response was not a JSON ops object:', String(raw).slice(0, 200));
             } catch (err) {
@@ -916,7 +1044,23 @@ async function extractForMessage(mesId, { force = false, epoch = chatEpoch, stor
     }
 
     const result = await runExtractionAttempts(
-        (repair) => buildExtractionPrompt(ledgerForPrompt(base), message.name || (message.is_user ? 'User' : 'Character'), text, { repair, scene: settings().sceneEnabled, lockedDetails: storeRef.lockedDetails }),
+        (repair, verifierErrors) => buildExtractionPrompt(ledgerForPrompt(base), message.name || (message.is_user ? 'User' : 'Character'), text, { repair, scene: settings().sceneEnabled, lockedDetails: storeRef.lockedDetails, verifierErrors }),
+        {
+            // Verifier-driven re-prompt (v1.13.93): validate each op
+            // against the base state + message text; the rejection
+            // reasons are the re-prompt. The sequential apply in
+            // applyDeltaVerified is the authority at commit time —
+            // this is only the re-prompt signal, so a false positive
+            // costs at most one extra model call, never a wrong commit.
+            verifyOps: (ops) => {
+                const reasons = [];
+                for (const op of ops) {
+                    const err = validateOp(op, base, text);
+                    if (err) reasons.push(err);
+                }
+                return reasons;
+            },
+        },
     );
     if (!stillCurrent()) {
         // The owner switched chats while the model was answering.
@@ -1120,7 +1264,20 @@ async function extractBatch(mesIds, { epoch = chatEpoch, storeRef = store() } = 
     const combinedText = entries.map(e => e.text).join('\n');
     console.log(LOG, `batch extraction: ${entries.length} messages (${first}-${last}) in one call`);
     const result = await runExtractionAttempts(
-        (repair) => buildBatchExtractionPrompt(ledgerForPrompt(base), entries, { repair, scene: settings().sceneEnabled, lockedDetails: storeRef.lockedDetails }),
+        (repair, verifierErrors) => buildBatchExtractionPrompt(ledgerForPrompt(base), entries, { repair, scene: settings().sceneEnabled, lockedDetails: storeRef.lockedDetails, verifierErrors }),
+        {
+            // Verifier-driven re-prompt (v1.13.93): validate each op
+            // against the base state + the combined batch text (the
+            // evidence pool is the union of the batch's texts).
+            verifyOps: (ops) => {
+                const reasons = [];
+                for (const op of ops) {
+                    const err = validateOp(op, base, combinedText);
+                    if (err) reasons.push(err);
+                }
+                return reasons;
+            },
+        },
     );
     if (!stillCurrent()) {
         console.log(LOG, `discarding batch ${first}-${last}: the chat changed during the call`);
@@ -1215,6 +1372,20 @@ async function extractBatch(mesIds, { epoch = chatEpoch, storeRef = store() } = 
     }
     for (const entry of entries.slice(0, -1)) commit(entry, null, base, { coalesced: true, batchTail });
     commit(entries[entries.length - 1], { ops: applied }, state, { repaired: repaired > 0 });
+    // Violation clearing (v1.13.93): a clean batch re-extraction
+    // supersedes each message's stored violations, the same as the
+    // single-message path's "clean re-extraction clears" rule.
+    // The batch path never did this — a message re-extracted via a
+    // batch (a failed single's retry coalesces into one) kept its
+    // stale violation forever, because only extractForMessage
+    // called recordViolations. Live: the msg-18 locked violation
+    // survived a full rebuild that re-extracted the message cleanly
+    // (the critic never re-flagged it; the old entry just never
+    // cleared). A clean batch means no message in it contradicted
+    // anything, so their stored violations are stale by definition.
+    for (const entry of entries) {
+        recordViolations(storeRef, entry.mesId, entry.swipeId, [], { speaker: entry.speaker || 'Character' });
+    }
     persist();
     refreshInjection();
     return 'ok';
@@ -1380,7 +1551,18 @@ function bindEvents() {
             // against the backend, which is the safe direction — a
             // failed extraction retries on its own; an altered
             // owner generation is invisible and unrecoverable.
-            if (extractionInFlight && !generationInProgress) stripUnsupportedSamplers(params);
+            if (extractionInFlight && !generationInProgress) {
+                stripUnsupportedSamplers(params);
+                // Temperature 0 (v1.13.93, report §5): the single
+                // greedy extraction runs at temperature 0 (the
+                // extractTemperature setting, default 0). A
+                // self-consistency sample run sets
+                // selfConsistencySampling instead, which takes
+                // temperature 0.7 for diversity — the two modes
+                // are different calls, not a contradiction.
+                if (selfConsistencySampling) params.temperature = 0.7;
+                else if (typeof settings().extractTemperature === 'number') params.temperature = settings().extractTemperature;
+            }
         });
     }
     eventSource.on(event_types.MESSAGE_RECEIVED, (mesId) => onMessageSettled(mesId));
@@ -2662,6 +2844,8 @@ function renderSettings() {
                     <div class="cs_numrow">
                         <label><span>Response length</span>${helpIconHtml('extractLength')}<input id="cs_extract_len" class="text_pole widthUnset" type="number" min="50" max="10000" value="${s.extractResponseLength}"></label>
                         <label><span>Attempts</span>${helpIconHtml('extractAttempts')}<input id="cs_extract_attempts" class="text_pole widthUnset" type="number" min="1" max="5" value="${s.extractAttempts}"></label>
+                        <label><span>Extraction temperature</span>${helpIconHtml('extractTemperature')}<input id="cs_extract_temp" class="text_pole widthUnset" type="number" min="0" max="2" step="0.1" value="${s.extractTemperature}"></label>
+                        <label><span>Self-consistency (3 samples, majority vote)</span>${helpIconHtml('selfConsistency')}<input id="cs_self_consistency" type="checkbox" ${s.selfConsistency ? 'checked' : ''}></label>
                     </div>
                     <div class="cs_section"><span>Locked details &amp; checks</span>${helpIconHtml('lockedDetails')}</div>
                     <div class="cs_hintline">Locked details and contradiction checks live in the Consistent Story panel (right side) — add, remove and audit them there, or use the lock icon on any message.${helpIconHtml('critic')}${helpIconHtml('auditNow')}</div>
@@ -2718,6 +2902,11 @@ function renderSettings() {
     wireNum('#cs_cold_maxchars', 'coldMaxChars');
     wireNum('#cs_extract_len', 'extractResponseLength', { reinject: false });
     wireNum('#cs_extract_attempts', 'extractAttempts', { reinject: false });
+    wireNum('#cs_extract_temp', 'extractTemperature', { reinject: false });
+    block.querySelector('#cs_self_consistency').addEventListener('change', (e) => {
+        settings().selfConsistency = !!e.target.checked;
+        save();
+    });
     block.querySelector('#cs_enabled').addEventListener('change', (e) => { settings().enabled = e.target.checked; save(); refreshInjection(); syncWandMenuItem(); });
     block.querySelector('#cs_auto').addEventListener('change', (e) => { settings().autoUpdate = e.target.checked; save(); });
     block.querySelector('#cs_scene_enabled').addEventListener('change', (e) => { settings().sceneEnabled = e.target.checked; save(); refreshInjection(); syncWandMenuItem(); });

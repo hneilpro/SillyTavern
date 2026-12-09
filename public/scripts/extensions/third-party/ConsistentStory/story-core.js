@@ -660,6 +660,40 @@ export function validateOp(op, state, messageText) {
             return `item "${op.item}" names a body part, not an object`;
         }
     }
+    // Grounding (v1.13.93, report §3a): a NEW value the model
+    // claims must appear in the source message after normalisation
+    // or be marked as inferred from prior state. Un-grounded
+    // additions are dropped here, never silently accepted. A new
+    // item (give_item) must name something the message mentions,
+    // or already be in the ledger (prior state). A removed item
+    // (drop_item) must have been present: in the ledger, worn in
+    // an outfit, or named in the message — this is also the
+    // "removed item must have been present" invariant.
+    // Clothing grounding is the v1.13.92 prune (pruneSetOutfitItems),
+    // which already rejects unevidenced re-adds; it is not
+    // duplicated here. Scene locations are deliberately NOT
+    // grounded here: a location is persistent scene state carried
+    // across messages, so a single message often does not re-name
+    // it (a strict check rejects legitimate establishments — the
+    // harbour-cafe fixture and a shower implying a bathroom both
+    // fail it). Location specificity is the R11 enrichment's job,
+    // not a rejection. The evidence quote check above is the
+    // report's quote check: every op's evidence must already be a
+    // verbatim substring of the message.
+    if (op.op === 'give_item' && op.item) {
+        const id = itemIdFromName(op.item);
+        if (!state?.items?.[id] && !textMentionsHead(messageText, itemHeadNoun(op.item))) {
+            return `give_item names an item not grounded in the message: "${op.item}"`;
+        }
+    }
+    if (op.op === 'drop_item' && op.item) {
+        const id = itemIdFromName(op.item);
+        const inLedger = !!state?.items?.[id];
+        const inOutfit = Object.values(state?.characters ?? {}).some(c => outfitToItems(c?.outfit).some(it => itemIdFromName(it.name) === id));
+        if (!inLedger && !inOutfit && !textMentionsHead(messageText, itemHeadNoun(op.item))) {
+            return `drop_item names an item not in the ledger, not worn, and not grounded in the message: "${op.item}"`;
+        }
+    }
     // A resolve that matches nothing used to count as applied while
     // changing nothing (defect C2) — reject it so the failure is
     // visible in the rejection log and the extractor's next pass can
@@ -1707,6 +1741,96 @@ function verifierRepairsForSentence(sim, sentence, segmentText, speaker, mesId =
 // the repair ops, in application order. A segment with no provable
 // repair contributes nothing; an empty model delta is a repair
 // trigger here, not a silent success.
+// Invariant checks (v1.13.93, report §3a.4): a small rule table
+// in code, not in the prompt. An item cannot be held by two
+// characters — give_item/drop_item already enforce single-holder
+// when they run, but a stored state can still arrive inconsistent
+// (a batch intermediate, a hand edit), so the verifier re-asserts
+// it: the ledger's recorded holder wins, and a give_item to that
+// holder strips the item from every other character's holding
+// list. Two invariants from the report do NOT apply here and are
+// deliberately not encoded: a character CAN be away from the
+// scene location (a per-character location legitimately differs
+// from the scene), and a worn garment is not a ledger item (outfit
+// garments are not tracked as props; the stripped-garment guard
+// already ensures a worn item is text-supported). Returns repair
+// ops (possibly empty).
+export function verifyInvariants(state, mesId = 0, evidence = '') {
+    const ops = [];
+    const items = state?.items ?? {};
+    const characters = state?.characters ?? {};
+    // Item -> characters holding it (holding lists store item ids).
+    const holdersByItem = new Map();
+    for (const [name, c] of Object.entries(characters)) {
+        for (const h of (c?.holding ?? [])) {
+            if (!holdersByItem.has(h)) holdersByItem.set(h, []);
+            holdersByItem.get(h).push(name);
+        }
+    }
+    for (const [id, holders] of holdersByItem) {
+        if (holders.length < 2) continue;
+        const recorded = items[id]?.holder;
+        const keep = recorded && holders.includes(recorded) ? recorded : holders[0];
+        // Re-asserting the holder via give_item strips it from the
+        // others (give_item clears every holding list first).
+        ops.push({ op: 'give_item', item: items[id]?.name ?? id, holder: keep, evidence: evidence || 'invariant: single holder' });
+    }
+    return ops;
+}
+
+// Format verifier rejections into the exact error text a
+// re-prompt carries (v1.13.93, report §2c/§3a): the model is
+// re-prompted WITH the verifier's complaint, never asked to
+// "review and improve" on its own say-so. Returns '' when there
+// is nothing to re-prompt about.
+export function verifierErrorsText(rejected) {
+    const reasons = (Array.isArray(rejected) ? rejected : [])
+        .map(r => String(r?.error ?? '')).filter(Boolean).slice(0, 5);
+    if (!reasons.length) return '';
+    return 'The verifier rejected these ops — fix them and reply with ONLY the corrected JSON ops: '
+        + reasons.map((r, i) => `${i + 1}. ${r}`).join('; ');
+}
+
+// Canonical JSON for comparing ops across samples: object keys
+// sorted recursively, so the same op in a different key order
+// still counts as the same op.
+function canonicalJson(value) {
+    if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+    if (value && typeof value === 'object') {
+        return `{${Object.keys(value).sort().map(k => `${JSON.stringify(k)}:${canonicalJson(value[k])}`).join(',')}}`;
+    }
+    return JSON.stringify(value);
+}
+
+// Majority vote over parsed structured answers (v1.13.93, report
+// §2a): given one op-array per sample, return the ops that appear
+// in at least two samples. The vote is per-op (not whole-JSON),
+// so one noisy field cannot veto an otherwise-correct extraction,
+// and the evidence quote is ignored for identity — the same op
+// with a different quote is the same op. Used only by the opt-in
+// self-consistency mode; the default greedy path never calls it.
+export function majorityVoteOps(samples) {
+    const counts = new Map();
+    const byKey = new Map();
+    for (const ops of (Array.isArray(samples) ? samples : [])) {
+        const seen = new Set();
+        for (const op of (Array.isArray(ops) ? ops : [])) {
+            if (!op || typeof op !== 'object' || !op.op) continue;
+            const { evidence: _e, ...rest } = op;
+            const key = canonicalJson(rest);
+            if (seen.has(key)) continue;
+            seen.add(key);
+            counts.set(key, (counts.get(key) ?? 0) + 1);
+            if (!byKey.has(key)) byKey.set(key, op);
+        }
+    }
+    const out = [];
+    for (const [key, n] of counts) {
+        if (n >= 2) out.push(byKey.get(key));
+    }
+    return out;
+}
+
 export function verifyLedgerAgainstText(state, segments, mesId = 0) {
     let sim = normalizeState(JSON.parse(JSON.stringify(state ?? emptyState())));
     const ops = [];
@@ -1749,6 +1873,12 @@ export function verifyLedgerAgainstText(state, segments, mesId = 0) {
                 cleanOps.push({ op: 'set_item_status', item: item.name, status: 'gone', evidence: firstSentence });
             }
         }
+        // Invariant repair (v1.13.93): re-assert single-holder for
+        // any item two characters hold. The repair is a give_item
+        // to the ledger's recorded holder, which strips it from
+        // the others; it takes the same validated path as the
+        // tombstone above.
+        for (const invOp of verifyInvariants(sim, mesId, firstSentence)) cleanOps.push(invOp);
         if (cleanOps.length) {
             const r = applyDelta(sim, cleanOps, text, mesId);
             sim = r.state;
@@ -2056,7 +2186,18 @@ export function panelSceneView(state) {
             elsewhere: !!(c.location && s.location && c.location !== s.location),
             holding: (c.holding || []).map(id => state.items?.[id]?.name || id),
         };
-    }).filter(c => present.includes(c.name) || c.location || c.holding.length);
+    }).filter(c => present.includes(c.name) || c.location);
+    // A character renders only when in the scene's present list or
+    // when they have a location (including a location elsewhere
+    // than the scene — a legitimately-elsewhere character still
+    // renders). Holding alone never keeps a character in the
+    // panel: a departed character's location is cleared to '' by
+    // the departure repair and they leave `present`, but a stale
+    // `holding` entry used to keep them rendered anyway (live:
+    // Lock left the room at msg 24, location '' and out of
+    // present, yet still showed in the panel holding the merch
+    // shirt). The holding list is displayed when the character
+    // does render; it is not scene membership.
     const looseItems = [];
     const objectBases = new Set(dedupeSceneObjects(Array.isArray(s.objects) ? s.objects : []).map(sceneObjectBase));
     for (const item of Object.values(state.items || {})) {
@@ -4895,6 +5036,14 @@ export function validateViolations(raw, { messageText = '', lockedDetails = [], 
         if (!conflictsWith) continue;
         const against = findClaim(conflictsWith);
         if (!against) continue;
+        // Ternary verdict (v1.13.93, report §4b): the critic judges
+        // one claim at a time and returns SUPPORT / CONTRADICT /
+        // NO-MENTION. Only CONTRADICT is a violation; a claim the
+        // critic itself marked SUPPORT or NO-MENTION is not one,
+        // even if it arrived in the violations list. The critic
+        // advises, code decides — a verdict that disagrees with
+        // the list is dropped, not trusted.
+        if (typeof v.verdict === 'string' && v.verdict.trim().toUpperCase() !== 'CONTRADICT') continue;
         // Transient-action filter (v1.13.86): a sentence describing
         // a momentary physical action (bracing, gripping, digging
         // in) is compatible with a general condition (spent,
@@ -5537,6 +5686,8 @@ export const HELP_TEXTS = {
     coldMaxChars: 'Most characters of established-facts text sent with each reply. Default: 1200. Raise it if older facts keep getting cut off.',
     extractLength: 'How long the model reply that updates the notes may be, in tokens. Default: 1200. Raise it if updates for busy messages keep failing or coming back cut short.',
     extractAttempts: 'How many times note-taking is tried for one message before giving up. Default: 2 — a failed try is retried once with a stricter format reminder. More attempts cost more time and more model calls.',
+    extractTemperature: 'Sampling temperature for the note-taking call only (your own replies are never touched). Default: 0 — the model takes its single most probable token at each step, so the same message extracts the same way every time and a wrong extraction fails reproducibly instead of randomly. Raise only to sample.',
+    selfConsistency: 'Sample each extraction 3 times at temperature 0.7 and keep only the ops at least 2 samples agree on. Default: off. It triples the model calls per message — only worth it on high-value turns, and only with the cost in mind.',
     status: 'Injecting Msg N, swipe S names the saved snapshot whose notes are added to the next reply — the story state up to that message, never the reply currently being written. The character count is how much prompt space the notes take.',
     sceneSection: 'Scene state is the current moment of the story: what each character is wearing, where everyone is, and the notable objects in the room. The tracker reads it from each message the same way as the rest of the notes.',
     sceneTracking: 'Also track outfits and the objects in the scene, and show them in the Consistent Story panel. Default: on. Turn it off to keep only the older notes (positions, items, facts) — outfits and scene objects stop being recorded.',
