@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-38 critic fixes (v1.12.43, 2026-12-08): could-please-not,
+rather-not-hear, not-get-into, get-me-started, skip-talk,
+heard-quite-enough, no-need-bring-up, steer-clear, keep-off,
+not-a-topic, go-there, lid-on, so-over, count/rule-out,
+anything-except locks; quietly-abandoned governance.
+
 Cycle-37 critic fixes (v1.12.42, 2026-12-08): drop-it-with,
 cut-it-out-with, don't-start-with locks; showed-up, passed-on,
 gave-a-miss governance. 59/62 locks, 32/35 compliant clean.

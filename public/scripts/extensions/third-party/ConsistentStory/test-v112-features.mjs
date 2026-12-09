@@ -1061,5 +1061,17 @@ ok('L44: drop-it/cut-it-out locks, showed-up/passed-on governance', () => {
     }
 });
 
+ok('L45: could-please-not/steer-clear/rule-out locks, quietly-abandoned governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Could we please not discuss the astronomy club?'), ['astronomy club']);
+    assert.deepEqual(t("Let's steer clear of the astronomy club."), ['astronomy club']);
+    assert.deepEqual(t('Rule out the astronomy club.'), ['astronomy club']);
+    const locks = [{ id: 'x', text: 'No more astronomy club.' }];
+    assert.equal(validateViolations([], { messageText: 'The astronomy club was quietly abandoned.', lockedDetails: locks, state: null }).length, 0);
+    assert.equal(validateViolations([], { messageText: 'He turned down the astronomy club.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
