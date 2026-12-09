@@ -1,15 +1,15 @@
 {
     "author": "the owner",
-    "css": "style.css?v=1.12.44",
+    "css": "style.css?v=1.12.45",
     "description": "Auto-generated continuity ledger (items, positions, structured outfits with state attributes, scene objects, conditions, relationships, facts, threads, and a small capped list of free-form story notes) with one snapshot per message per swipe; generation injects the last committed state through owner-configurable per-tier injection controls (position, depth, role, WI scan, size budget), plus owner-authored Locked Details that outrank the ledger and an in-extraction critic that blocks contradicting replies and turns contradictions in the owner's own messages into questions, plus a compact current-scene line and a native right-side scene panel.",
     "display_name": "Consistent Story",
     "homePage": "",
     "hooks": {
         "activate": "init"
     },
-    "js": "index.js?v=1.12.44",
+    "js": "index.js?v=1.12.45",
     "loading_order": 99,
     "optional": [],
     "requires": [],
-    "version": "1.12.44"
+    "version": "1.12.45"
 }

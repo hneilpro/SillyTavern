@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-40 critic fixes (v1.12.45, 2026-12-08): shelve-X-talk,
+stays-off-agenda locks; wide-berth, skirted-around, non-starter,
+put-to-bed, brushed-aside, shut-down governance. 109/111 locks,
+54/60 compliant clean.
+
 Cycle-39 critic fixes (v1.12.44, 2026-12-08): put-to-bed,
 close-book, taboo, turn-page, something-besides, not-one-more,
 keep-mum, shelving/park/retire/banish/strike, hereby-banned,

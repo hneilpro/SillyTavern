@@ -1085,5 +1085,17 @@ ok('L46: put-to-bed/taboo/park locks, retired governance', () => {
     assert.equal(validateViolations([], { messageText: 'They parked the harbor festival for good.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L47: shelve-talk/stays-off locks, wide-berth/put-to-bed governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t("Let's shelve the book fair talk."), ['book fair']);
+    assert.deepEqual(t('The book fair stays off the agenda.'), ['book fair']);
+    const locks = [{ id: 'x', text: 'No more book fair.' }];
+    for (const msg of ['She gave the book fair a wide berth.', 'They put the book fair to bed.', 'They skirted around the book fair.']) {
+        assert.equal(validateViolations([], { messageText: msg, lockedDetails: locks, state: null }).length, 0, msg);
+    }
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
