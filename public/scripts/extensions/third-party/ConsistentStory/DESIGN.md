@@ -1,5 +1,14 @@
 # Consistent Story — design notes
 
+Cycle-3 critic fixes (v1.12.8, 2026-12-08): an explicitly empty
+set_outfit items list is a valid outfit clear (the v1.12.7 rule
+instructed that form but the validator rejected it — stale
+outfit by the fix's own hand); pronoun-led trailing clauses no
+longer mint junk forbidden terms; the prepositional strip is
+temporal-only so hyphenated topics survive; plural forms of
+multi-word forbidden topics match in violation detection and
+ledger filtering.
+
 Cycle-2 critic fixes + outfit accuracy (v1.12.7, 2026-12-08):
 lock parsing now global-matches every negation sentence (two
 "No more X" sentences both parse), stopwords cover

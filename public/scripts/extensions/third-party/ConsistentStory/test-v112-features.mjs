@@ -627,5 +627,19 @@ ok('L9: violations-first truncated reply is not accepted as ops', () => {
     assert.equal(parseDeltaResponse('[{"kind":"locked","detail":"x"}]'), null);
 });
 
+ok('L10: empty items list clears outfit; junk-clause/hyphen/plural lock cases', () => {
+    const applyDelta = need('applyDelta');
+    const emptyState = need('emptyState');
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    let st = applyDelta(emptyState(), [{ op: 'set_outfit', entity: 'Ada', items: [{ name: 'grey coat', states: [] }], evidence: 'grey coat' }], 'Ada wears a grey coat.', 0).state;
+    st = applyDelta(st, [{ op: 'set_outfit', entity: 'Ada', items: [], evidence: 'completely naked' }], 'She stands completely naked.', 1).state;
+    assert.deepEqual(st.characters.Ada.outfit, []);
+    assert.deepEqual(lockedForbiddenTerms([{ id: 'a', text: 'The café is closed. No more harbour bell, we are done and leaving now' }]).map(t => t.term), ['harbour bell']);
+    assert.deepEqual(lockedForbiddenTerms([{ id: 'b', text: 'No more check-in desk' }]).map(t => t.term), ['check in desk']);
+    const locks = [{ id: 'x', text: 'No more harbour bell' }];
+    assert.equal(validateViolations([], { messageText: 'The harbour bells rang.', lockedDetails: locks, state: null }).length, 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

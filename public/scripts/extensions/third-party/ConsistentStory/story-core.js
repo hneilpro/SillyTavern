@@ -342,7 +342,11 @@ function missingField(op) {
             // v1.12.0: outfit may be the legacy free-text string
             // OR a structured items list [{name, states[]}].
             if (typeof op.outfit === 'string') return null;
-            if (Array.isArray(op.items) && normalizeOutfitItems(op.items).length) return null;
+            // An explicitly empty items list is a valid CLEAR
+            // (undressed/naked — v1.12.8): the extraction rules
+            // instruct exactly this form, so rejecting it kept the
+            // stale outfit standing.
+            if (Array.isArray(op.items) && (op.items.length === 0 || normalizeOutfitItems(op.items).length)) return null;
             return 'set_outfit requires outfit (string) or items (structured list)';
         case 'set_condition':
             if (!needText(op.entity)) return 'set_condition requires entity';
@@ -1125,10 +1129,15 @@ export function lockedForbiddenTerms(details) {
             for (const m of detail.text.matchAll(pattern)) {
             const parts = m[1].replace(/[.!?…;]+$/, '').split(/\s*(?:,|\bor\b|\band\b|\/)\s*/i);
             for (const part of parts) {
+                // A pronoun-led part is a trailing clause, not a
+                // topic ("No more X, we are done and leaving"):
+                // stop, or clause fragments mint junk terms that
+                // block innocent replies (critic cycle-3 M2).
+                if (/^\s*(?:we|i|you|she|he|they|it)\b/i.test(part)) break;
                 // Strip a trailing prepositional clause ("harbour
                 // bell at dawn" -> "harbour bell") and a repeated
                 // negation ("and no more foghorn" split residue).
-                const cleaned = part.replace(/\b(?:at|in|on|during|before|after)\b.*$/i, '')
+                const cleaned = part.replace(/\s+(?:at|during|before|after)\s+.*$/i, '')
                     .replace(/^\s*no more\s+/i, '');
                 const words = normalizeForMatch(cleaned).split(' ')
                     .filter(w => w && !LOCKED_NEGATION_STOP.has(w));
@@ -1158,6 +1167,7 @@ function textNamesTerm(text, term) {
     const norm = normalizeForMatch(text);
     if (!norm || !term) return false;
     if (` ${norm} `.includes(` ${term} `)) return true;
+    if (` ${norm} `.includes(` ${term}s `) || ` ${norm} `.includes(` ${term}es `)) return true;
     const squashedTerm = term.replace(/ /g, '');
     if (squashedTerm.length < 6) return false;
     // Word-boundary on the squashed form: "harbourbell" and its
@@ -1193,7 +1203,8 @@ export function deterministicLockedViolations(messageText, lockedDetails) {
             const termWords = term.split(' ');
             let ungoverned = false;
             for (let wi = 0; wi + termWords.length <= words.length; wi++) {
-                if (!termWords.every((tw, k) => words[wi + k] === tw)) continue;
+                if (!termWords.every((tw, k) => words[wi + k] === tw
+                    || (k === termWords.length - 1 && (words[wi + k] === `${tw}s` || words[wi + k] === `${tw}es`)))) continue;
                 const before = words.slice(Math.max(0, wi - 2), wi).join(' ');
                 if (!/(?:^| )(?:no more|no longer|not|never|without|no)$/.test(before)) { ungoverned = true; break; }
             }
