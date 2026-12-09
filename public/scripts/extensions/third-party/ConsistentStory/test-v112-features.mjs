@@ -2221,5 +2221,14 @@ ok('L153: fresh-topic locks, tickets-twitch governance', () => {
     assert.equal(validateViolations([], { messageText: "Tickets didn't twitch for the velvet orchard puppet show.", lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L154: fresh-topic-colon locks, tickets-flutter governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Fresh topic: no amber willow kite parade.'), ['amber willow kite parade']);
+    const locks = [{ id: 'x', text: 'No more amber willow kite parade.' }];
+    assert.equal(validateViolations([], { messageText: "Tickets didn't flutter for the amber willow kite parade.", lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

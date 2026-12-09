@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-147 critic fixes (v1.13.52, 2026-12-09): fresh-topic,
+other-conversation, switch-topics, moving-on, next-topic,
+spoken, word-final, no-way-showing, never-showing, under-no-
+circumstances, decided, settled-then locks; tickets/people/
+buzz/enthusiasm/atmosphere governance. Violating 60/60.
+
 Cycle-146 critic fixes (v1.13.51, 2026-12-09): other-subject,
 fresh-topic, spoken-colon, no-way-presenting, never-staging,
 under-no-circumstances-raise, new-conversation, have-decided
