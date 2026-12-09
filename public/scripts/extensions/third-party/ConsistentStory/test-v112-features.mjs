@@ -2203,5 +2203,14 @@ ok('L151: another-topic locks, tickets-budge governance', () => {
     assert.equal(validateViolations([], { messageText: "Tickets didn't budge for the tangerine harbor book swap.", lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L152: other-topic locks, tickets-stir governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Other topic, no copper finch garden concert.'), ['copper finch garden concert']);
+    const locks = [{ id: 'x', text: 'No more copper finch garden concert.' }];
+    assert.equal(validateViolations([], { messageText: "Tickets didn't stir for the copper finch garden concert.", lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

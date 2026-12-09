@@ -1,5 +1,13 @@
 # Consistent Story — design notes
 
+Cycle-145 critic fixes (v1.13.50, 2026-12-09): other-topic,
+spoken-colon, dumped-for-good, no-way-putting-on, never-staging,
+under-no-circumstances, done-settled, voted-against, let-rest,
+never-again, give-break, behind-her, turning-page, case-closed,
+decision-colon, no-words-on, close-book-for-good, never-
+happening, let-go-colon locks; happening filter; tickets/
+people/buzz/hype/mood governance. Violating 61/61.
+
 Cycle-144 critic fixes (v1.13.49, 2026-12-09): another-topic,
 have-spoken, dumped-for-good, no-way-hosting, under-no-
 circumstances, cancelled-settled, voted-down, let-rest,
