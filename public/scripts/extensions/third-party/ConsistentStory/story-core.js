@@ -493,6 +493,32 @@ const NOTE_SUMMARY_RES = [
 export function noteIsSummaryLike(text) {
     return NOTE_SUMMARY_RES.some(re => re.test(String(text ?? '')));
 }
+// Motif clusters (v1.13.92): word-overlap dedupe cannot merge
+// notes that share a narrative motif in different words — a
+// "moth to the flame" note (vulnerable, accepting, self-
+// destruction) and a "body moves involuntarily to meet his
+// thrusts" note (involuntarily, resistance, broken) are the same
+// loss-of-control motif, so the panel showed 3 notes for 2 motifs.
+// Clusters are generic narrative motifs, stemmed with noteStem so
+// they match the same stems noteMotifWords produces. First note
+// per cluster wins, matching the existing dedupe semantics.
+const NOTE_MOTIF_CLUSTERS = [
+    { name: 'loss-of-control', seeds: ['vulnerable', 'involuntarily', 'involuntary', 'resistance', 'resisting', 'resist', 'broken', 'surrender', 'surrendering', 'helpless', 'overwhelmed', 'powerless', 'submission', 'submitting', 'consumed', 'overtaken', 'desperate', 'desperation'] },
+    { name: 'professional-duty', seeds: ['professional', 'appearance', 'curiosity', 'deliberate', 'deliberately', 'prioritizing', 'responsibility', 'manager', 'competence', 'competent'] },
+    { name: 'shame-guilt', seeds: ['guilty', 'embarrassed', 'humiliated', 'humiliation'] },
+    { name: 'fear-anxiety', seeds: ['afraid', 'anxious', 'anxiety', 'panicked', 'terrified'] },
+    { name: 'affection-attachment', seeds: ['affection', 'attached', 'attachment', 'tenderness', 'tender'] },
+];
+const NOTE_MOTIF_CLUSTER_STEMS = NOTE_MOTIF_CLUSTERS.map(c => ({ name: c.name, stems: new Set(c.seeds.map(noteStem).filter(s => s.length >= 6)) }));
+function noteClusters(text) {
+    const motifs = noteMotifWords(text);
+    const out = new Set();
+    for (const c of NOTE_MOTIF_CLUSTER_STEMS) {
+        for (const s of c.stems) if (motifs.has(s)) { out.add(c.name); break; }
+    }
+    return out;
+}
+
 // Note dedupe on read (v1.13.86): stored notes that repeat a motif
 // or read like summaries are hidden from the panel and the prompt,
 // even when they predate the validateOp enforcement — the ledger
@@ -502,6 +528,7 @@ export function noteIsSummaryLike(text) {
 function dedupeNotes(notes) {
     const out = [];
     const seen = new Set();
+    const seenClusters = new Set();
     for (const n of Array.isArray(notes) ? notes : []) {
         if (!n || typeof n !== 'object') continue;
         const text = String(n.text ?? '').trim();
@@ -510,8 +537,12 @@ function dedupeNotes(notes) {
         const motifs = noteMotifWords(text);
         let dup = false;
         for (const m of motifs) if (seen.has(m)) { dup = true; break; }
+        if (!dup) {
+            for (const c of noteClusters(text)) if (seenClusters.has(c)) { dup = true; break; }
+        }
         if (dup) continue;
         for (const m of motifs) seen.add(m);
+        for (const c of noteClusters(text)) seenClusters.add(c);
         out.push(n);
     }
     return out;
@@ -525,6 +556,11 @@ function dedupeNotes(notes) {
 // only a problem when the phrase is a clause (gerund + possessive
 // or "and"); a descriptive participle before a garment ("dripping
 // wet shirt") is a real outfit.
+// Body-part nouns (v1.13.92): hoisted to module scope from
+// outfitTextIsGarbage so validateOp and the verifier share the
+// same list — a body part is never an item (a "hands" item is
+// garbage, not a held object).
+const BODY_PARTS = new Set(['shoulders', 'shoulder', 'arms', 'arm', 'chest', 'breasts', 'breast', 'legs', 'leg', 'thighs', 'thigh', 'hips', 'hip', 'back', 'stomach', 'belly', 'waist', 'neck', 'face', 'skin', 'midriff', 'cleavage', 'buttocks', 'bottom', 'feet', 'foot', 'hands', 'hand', 'fingers', 'finger', 'toes', 'toe', 'hair', 'eyes', 'eye', 'ears', 'ear', 'mouth', 'lips', 'lip', 'tongue', 'teeth', 'nose']);
 export function outfitTextIsGarbage(text) {
     const s = String(text ?? '').trim().replace(/^wearing\s+/i, '');
     if (!s) return false;
@@ -542,7 +578,6 @@ export function outfitTextIsGarbage(text) {
     // A nudity word plus a body part is a partial-nudity description
     // ("bare shoulders") — a real outfit-state string, not garbage.
     const NUDITY_WORDS = new Set(['bare', 'naked', 'nude', 'exposed', 'uncovered', 'topless', 'bottomless']);
-    const BODY_PARTS = new Set(['shoulders', 'shoulder', 'arms', 'arm', 'chest', 'breasts', 'breast', 'legs', 'leg', 'thighs', 'thigh', 'hips', 'hip', 'back', 'stomach', 'belly', 'waist', 'neck', 'face', 'skin', 'midriff', 'cleavage', 'buttocks', 'bottom', 'feet', 'foot', 'hands', 'hand']);
     if (words.some(w => NUDITY_WORDS.has(w)) && words.some(w => BODY_PARTS.has(w))) return false;
     if (!hasGarment && !hasGeneric) return true;
     const first = words[0] ?? '';
@@ -559,6 +594,16 @@ export function outfitTextIsGarbage(text) {
         if (['her', 'his', 'their', 'my', 'the', 'a', 'and'].includes(second)) return true;
     }
     return false;
+}
+
+// Head noun of an item/outfit name: the last word before any
+// "with ..." qualifier ("lanyard with backstage pass" -> "lanyard",
+// "dark grey pleated mini skirt" -> "skirt", "hands" -> "hands").
+function itemHeadNoun(name) {
+    const s = String(name ?? '').trim().replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+    const base = s.split(/\s+with\s+/i)[0].trim();
+    const words = base.split(/\s+/).filter(Boolean);
+    return (words[words.length - 1] ?? '').toLowerCase().replace(/[.,;:!?]+$/, '');
 }
 
 export function validateOp(op, state, messageText) {
@@ -600,6 +645,20 @@ export function validateOp(op, state, messageText) {
         const item = state.items[itemIdFromName(op.item)];
         if (!item) return 'set_item_status names an item that is not in the ledger';
         if (item.status === 'gone' && op.status === 'gone') return 'item already tombstoned';
+    }
+    // Body-part items (v1.13.92): a body part is never an item —
+    // the model mints "hands" as a held object from a sentence
+    // about a hand on a neck, and it lands in the scene objects as
+    // garbage ("hands (at cleared from presence)"). Reject the
+    // give/drop/status for it; the one exception is set_item_status
+    // to 'gone', which is the tombstone the verifier uses to clear
+    // an already-stored body-part item.
+    if ((op.op === 'give_item' || op.op === 'drop_item' || op.op === 'set_item_status') && op.item) {
+        if (op.op === 'set_item_status' && op.status === 'gone') {
+            // Tombstone: allowed, it removes the garbage item.
+        } else if (BODY_PARTS.has(itemHeadNoun(op.item))) {
+            return `item "${op.item}" names a body part, not an object`;
+        }
     }
     // A resolve that matches nothing used to count as applied while
     // changing nothing (defect C2) — reject it so the failure is
@@ -757,6 +816,20 @@ function applyOpUnchecked(state, op, mesId) {
             for (const c of Object.values(state.characters)) {
                 c.holding = (c.holding ?? []).filter(x => x !== id);
             }
+            // A dropped garment leaves the outfit too (v1.13.92):
+            // the item is on the floor, not worn — dropping it used
+            // to leave it in the outfit, so the panel showed it worn
+            // AND on the floor at once (a sleep shirt dropped to the
+            // tile still rendered as worn). Applies to every
+            // character's outfit, structured or legacy string form.
+            for (const c of Object.values(state.characters)) {
+                if (Array.isArray(c.outfit)) {
+                    c.outfit = c.outfit.filter(it => itemIdFromName(typeof it === 'string' ? it : (it?.name ?? '')) !== id);
+                } else if (typeof c.outfit === 'string' && c.outfit) {
+                    const items = parseOutfitItems(c.outfit).filter(it => itemIdFromName(it.name) !== id);
+                    c.outfit = items.length ? outfitText(items) : [];
+                }
+            }
             if (!state.items[id]) state.items[id] = { name: String(op.item), holder: null, location: null, status: 'dropped' };
             state.items[id].holder = null;
             state.items[id].location = String(op.location ?? state.scene.location ?? '');
@@ -851,12 +924,134 @@ function normalizeOpEntity(state, op) {
     }
     return out;
 }
+// ---------- stripped-garment guard (v1.13.92) ----------
+// The model re-adds arrival clothes after a strip because it sees
+// the garment names in the message (a discarded-clothes list) and
+// mistakes mention for wearing. A set_outfit item is kept only
+// when the text supports it being worn now: it is already in the
+// character's current outfit (continuity), or the text shows it
+// worn (a wearing verb + the garment's head noun in the same
+// sentence). A garment the ledger marks dropped/discarded/gone, or
+// that the text marks discarded, is pruned unless the text
+// explicitly re-dresses it. A garment the text never mentions at
+// all is an unevidenced re-add and is pruned. Wearing evidence is
+// the ground truth: a garment the text shows worn is never pruned,
+// even when it is also named in a discarded list (the merch shirt
+// she pulls tighter, alongside the discarded clothes she gathers).
+const GARMENT_SYNONYMS = {
+    blazer: ['jacket', 'coat'], jacket: ['blazer', 'coat'], coat: ['blazer', 'jacket'],
+    heels: ['stilettos', 'pumps'], shirt: ['t-shirt', 'tshirt', 'top', 'blouse'],
+    't-shirt': ['shirt', 'tshirt', 'top', 'blouse'], top: ['shirt', 'blouse'],
+    pants: ['trousers', 'jeans', 'slacks'], trousers: ['pants', 'jeans', 'slacks'],
+    jeans: ['pants', 'trousers'], dress: ['gown'], gown: ['dress'],
+    panties: ['underwear', 'thong'], underwear: ['panties', 'thong'],
+    bra: ['bralette'], bralette: ['bra'], shoes: ['sneakers', 'boots'],
+    boots: ['shoes'], sneakers: ['shoes', 'trainers'], glasses: ['spectacles', 'sunglasses'],
+    spectacles: ['glasses'],
+};
+const DISCARD_WORD_RES = /\b(?:discarded|discard|dropped|removed|taken off|stripped|stripped off|not wearing|not worn|unworn|sheds?|shed|peels? off|peeled off|doffs?|doffed)\b/i;
+const WEAR_WORD_RES = /\b(?:wearing|wears|worn|stayed on|pulls?|puts? on|slips? on|slides? on|dressed|has on|dons?|donned)\b/i;
+function textHasWord(text, word) {
+    const re = new RegExp(`\\b${String(word).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+    return re.test(String(text ?? ''));
+}
+function headNounForms(head) {
+    const forms = new Set([head]);
+    for (const part of String(head).split('-')) if (part.length >= 3) forms.add(part);
+    for (const syn of GARMENT_SYNONYMS[head] ?? []) forms.add(syn);
+    return [...forms];
+}
+function sentenceMentionsHead(sentence, head) {
+    return headNounForms(head).some(f => textHasWord(sentence, f));
+}
+function textMentionsHead(text, head) {
+    return verifierSentences(text).some(st => sentenceMentionsHead(st, head));
+}
+function textShowsWorn(text, head) {
+    return verifierSentences(text).some(st => sentenceMentionsHead(st, head) && WEAR_WORD_RES.test(st));
+}
+function textMarksDiscarded(text, head) {
+    return verifierSentences(text).some(st => sentenceMentionsHead(st, head) && DISCARD_WORD_RES.test(st));
+}
+// Whether the message describes the state of dress at all: a
+// wearing verb + a garment noun, a discard word + a garment noun,
+// or a nudity word. Only then is an unmentioned garment an
+// unevidenced re-add — otherwise the model may be stating the
+// outfit from context ("adjusts his collar" implies a shirt the
+// sentence never names), and pruning it would break a legitimate
+// first-time outfit statement.
+function textDescribesOutfit(text) {
+    for (const st of verifierSentences(text)) {
+        if (WEAR_WORD_RES.test(st) && verifierGarmentsIn(st).length) return true;
+        if (DISCARD_WORD_RES.test(st) && verifierGarmentsIn(st).length) return true;
+        if (/\b(?:naked|nude|bare|exposed|unclothed)\b/i.test(st)) return true;
+    }
+    return false;
+}
+// Prune a set_outfit op to the garments the message text supports
+// being worn now. Returns the (possibly pruned) op, the op
+// unchanged when nothing prunes, or null when every item prunes
+// (the op is entirely unevidenced — reject it rather than apply
+// an empty outfit clear by accident). An explicitly empty items
+// list and a nudity-word outfit are clears, not re-adds, and pass
+// through untouched.
+function pruneSetOutfitItems(op, state, messageText) {
+    if (!op || op.op !== 'set_outfit') return op;
+    if (Array.isArray(op.items) && op.items.length === 0) return op;
+    if (typeof op.outfit === 'string' && /^(?:completely |fully |totally |stark )?(naked|none|nothing|nude|bare|unclothed)\b/i.test(op.outfit.trim())) return op;
+    const entity = String(op.entity ?? '');
+    const currentIds = new Set(outfitToItems(state?.characters?.[entity]?.outfit ?? []).map(it => itemIdFromName(it.name)));
+    const outfitDescriptive = textDescribesOutfit(messageText);
+    const keep = (items) => {
+        const out = [];
+        for (const it of items) {
+            const name = typeof it === 'string' ? it : (it?.name ?? '');
+            if (!name) continue;
+            const id = itemIdFromName(name);
+            if (currentIds.has(id)) { out.push(it); continue; }
+            const head = itemHeadNoun(name);
+            const worn = textShowsWorn(messageText, head);
+            const ledger = state?.items?.[id];
+            const ledgerDropped = ledger && /\b(?:dropped|discarded|gone)\b/i.test(String(ledger.status ?? ''));
+            if (ledgerDropped && !worn) continue;
+            if (textMarksDiscarded(messageText, head) && !worn) continue;
+            // Unmentioned garments prune only when the message
+            // describes the state of dress (see textDescribesOutfit).
+            if (outfitDescriptive && !textMentionsHead(messageText, head)) continue;
+            out.push(it);
+        }
+        return out;
+    };
+    if (Array.isArray(op.items)) {
+        const pruned = keep(op.items);
+        if (!pruned.length) return null;
+        if (pruned.length === op.items.length) return op;
+        return { ...op, items: pruned };
+    }
+    if (typeof op.outfit === 'string' && op.outfit) {
+        const items = parseOutfitItems(op.outfit);
+        const pruned = keep(items);
+        if (!pruned.length) return null;
+        if (pruned.length === items.length) return op;
+        return { ...op, outfit: outfitText(pruned) };
+    }
+    return op;
+}
+
 export function applyDelta(baseState, ops, messageText, mesId) {
     const state = normalizeState(JSON.parse(JSON.stringify(baseState ?? emptyState())));
     const applied = [];
     const rejected = [];
     for (const rawOp of Array.isArray(ops) ? ops : []) {
-        const op = normalizeOpEntity(state, rawOp);
+        let op = normalizeOpEntity(state, rawOp);
+        // Stripped-garment guard (v1.13.92): prune a set_outfit
+        // that re-adds dropped/discarded garments the text does
+        // not show worn, before validation applies it.
+        if (op?.op === 'set_outfit') {
+            const pruned = pruneSetOutfitItems(op, state, messageText);
+            if (!pruned) { rejected.push({ op, error: 'set_outfit names only dropped/discarded garments the text does not show worn' }); continue; }
+            op = pruned;
+        }
         const error = validateOp(op, state, messageText);
         if (error) { rejected.push({ op, error }); continue; }
         applyOpUnchecked(state, op, mesId);
@@ -983,6 +1178,11 @@ const VERIFIER_DEPARTURE_RES = [
     /\bleaves?\s+(?:the\s+)?(?:room|house|building|venue|green\s+room|garden\s+room)\b/i,
     /\bexits?\b/i,
     /\bdeparts?\b/i,
+    // Leaving someone behind (v1.13.92): "turns toward the door,
+    // leaving her there on the couch" is a departure even when the
+    // sentence's only movement verb is the turn — the "leaving
+    // her there" clause names the departure outright.
+    /\bleav(?:e|es|ing)\s+(?:her|him|them|me|us)\s+(?:there|behind|alone)\b/i,
 ];
 
 // Words that may appear capitalised in a departure subject without
@@ -1327,15 +1527,57 @@ function verifierRepairsForSentence(sim, sentence, segmentText, speaker, mesId =
             if (item.status === 'gone') continue;
             if (!verifierNameInText(item.name, sentence) && !verifierHeadNounMatch(item.name, sentence, cur.items)) continue;
             if (!verifierMentions(segmentText, item.holder) && !verifierMentions(speaker, item.holder) && !verifierMentions(item.holder, speaker)) continue;
-            drops.push({ op: 'drop_item', item: item.name, location: verifierDropLocation(sentence, cur.scene?.location ?? ''), evidence: sentence });
+            // A set-aside item goes on the floor when the sentence
+            // names no placement (v1.13.92) — the scene location
+            // alone is not a place for it, and R10 would only
+            // re-drop it a moment later.
+            const placed = verifierDropLocation(sentence, cur.scene?.location ?? '');
+            const dropLoc = placed === (cur.scene?.location ?? '') ? verifierFloorLocation(cur.scene?.location ?? '') : placed;
+            drops.push({ op: 'drop_item', item: item.name, location: dropLoc, evidence: sentence });
         }
         emit(drops);
+    }
+
+    // R10 — dropped item's unevidenced location (v1.13.92): the
+    // model drops an item and invents a location the text never
+    // states (a "beside the room" for an item the message only
+    // "sets aside"). A dropped item named in this message whose
+    // location is not grounded in the sentence repairs to the
+    // placement the sentence names, or to the floor of the scene
+    // when the sentence names none. Only items dropped or updated
+    // in this message are in scope — an older item's location is
+    // not re-litigated on a mere mention.
+    {
+        const sceneLoc = cur.scene?.location ?? '';
+        for (const item of Object.values(cur?.items ?? {})) {
+            if (!item?.name || item.status !== 'dropped') continue;
+            if (item.lastMentioned !== mesId) continue;
+            if (!verifierNameInText(item.name, sentence) && !verifierHeadNounMatch(item.name, sentence, cur.items)) continue;
+            const placed = verifierDropLocation(sentence, sceneLoc);
+            const floorLoc = verifierFloorLocation(sceneLoc);
+            const target = placed === sceneLoc ? floorLoc : placed;
+            if (item.location === target || item.location === floorLoc) continue;
+            if (item.location && sentence.toLowerCase().includes(String(item.location).toLowerCase())) continue;
+            emit([{ op: 'drop_item', item: item.name, location: target, evidence: sentence }]);
+        }
     }
 
     // R5 — departure: the named characters leave present, and their
     // location clears (an empty `to` is the departure clear — see
     // missingField — so the panel drops a location-less, absent
     // character instead of showing a stale place).
+    // Departure candidates (v1.13.92) are present PLUS any
+    // character holding a location: the model's set_scene may
+    // already have dropped the leaver from present, and resolving
+    // only against present left nobody for the pronoun fallback
+    // to find, so the departure never fired.
+    const departureCandidates = () => {
+        const out = [...present()];
+        for (const [name, c] of Object.entries(chars())) {
+            if (c?.location && !out.includes(name)) out.push(name);
+        }
+        return out;
+    };
     for (const re of VERIFIER_DEPARTURE_RES) {
         const m = re.exec(sentence);
         if (!m) continue;
@@ -1345,7 +1587,7 @@ function verifierRepairsForSentence(sim, sentence, segmentText, speaker, mesId =
         for (const cap of subject.match(/[A-Z][a-z]+/g) ?? []) {
             const low = cap.toLowerCase();
             if (VERIFIER_SUBJECT_STOPWORDS.has(low)) continue;
-            const hit = present().find(n => verifierMentions(cap, n));
+            const hit = departureCandidates().find(n => verifierMentions(cap, n));
             if (hit) { if (!resolved.includes(hit)) resolved.push(hit); }
             else vetoed = true;
         }
@@ -1354,7 +1596,7 @@ function verifierRepairsForSentence(sim, sentence, segmentText, speaker, mesId =
         // toward the door" and "he turns toward the door" both
         // leave, and neither names its subject outright.
         if (!vetoed && !resolved.length) {
-            resolved = verifierDepartureFallback(sentence, segmentText, speaker, present(), subject);
+            resolved = verifierDepartureFallback(sentence, segmentText, speaker, departureCandidates(), subject);
         }
         if (vetoed || !resolved.length) continue;
         const newPresent = present().filter(n => !resolved.includes(n));
@@ -1434,6 +1676,26 @@ function verifierRepairsForSentence(sim, sentence, segmentText, speaker, mesId =
         }
     }
 
+    // R11 — scene location enrichment (v1.13.92): a bare room name
+    // ("bathroom") is enriched when the sentence names the
+    // atmosphere that fills it ("through the steam", "in the steamy
+    // air" -> "steam-filled bathroom"). Only a bare room noun is
+    // enriched — an already-qualified location is never rewritten —
+    // and only from a qualifier the sentence states verbatim, so
+    // the verifier never invents an atmosphere.
+    {
+        const loc = String(cur.scene?.location ?? '').trim();
+        const bare = /^(?:the\s+)?(bathroom|kitchen|bedroom|living room|dining room|shower|bath|laundry room|office|study|hallway|corridor|basement|attic|garage|green room|garden room)$/i.exec(loc);
+        if (bare) {
+            const room = bare[1].toLowerCase();
+            const qual = /\b(steam|steamy|smoke|smoky|fog|foggy|mist|misty)\b/i.exec(sentence);
+            if (qual) {
+                const base = { steam: 'steam', steamy: 'steam', smoke: 'smoke', smoky: 'smoke', fog: 'fog', foggy: 'fog', mist: 'mist', misty: 'mist' }[qual[1].toLowerCase()];
+                if (base) emit([{ op: 'set_scene', location: `${base}-filled ${room}`, evidence: sentence }]);
+            }
+        }
+    }
+
     return { ops, state: cur };
 }
 
@@ -1472,6 +1734,19 @@ export function verifyLedgerAgainstText(state, segments, mesId = 0) {
             }
             if (typeof c?.outfit === 'string' && c.outfit && outfitTextIsGarbage(c.outfit)) {
                 cleanOps.push({ op: 'set_outfit', entity: name, outfit: '', evidence: evidenceFor(name) });
+            }
+        }
+        // Body-part tombstone (v1.13.92): an already-stored item
+        // whose head noun is a body part ("hands") is garbage the
+        // model minted from a sentence about a hand on a neck. The
+        // verifier tombstones it ('gone') so the panel stops
+        // listing it as a scene object; validateOp allows the
+        // tombstone set_item_status and rejects any other
+        // body-part item op, so this never re-fires once gone.
+        for (const item of Object.values(sim.items ?? {})) {
+            if (!item?.name || item.status === 'gone') continue;
+            if (BODY_PARTS.has(itemHeadNoun(item.name))) {
+                cleanOps.push({ op: 'set_item_status', item: item.name, status: 'gone', evidence: firstSentence });
             }
         }
         if (cleanOps.length) {
@@ -1801,6 +2076,103 @@ export function panelSceneView(state) {
             .map(n => (typeof n === 'string' ? n : String(n?.text ?? '')).trim())
             .filter(Boolean),
     };
+}
+
+// ---------- regression guard (v1.13.92) ----------
+// A rebuild re-rolls the model's extraction, so it can fix two
+// facts and break others (v1.13.91 fixed two gaps and regressed
+// nine panel facts). The guard captures the panel facts before a
+// rebuild and diffs them after; a rebuild that makes a
+// previously-correct fact worse is flagged, never shipped blind.
+// capturePanelFacts is the panel view itself (the canonical facts
+// the user sees). diffPanelFacts returns { regressions, changes }:
+// a regression is a fact that got strictly worse, a change is
+// anything else that moved (a legitimate strip, a departure, a
+// dedupe collapse) for the operator to review. Only regressions
+// block a ship. The guard is relative to the captured baseline —
+// it cannot restore a fact that was already regressed when the
+// baseline was taken; the verifier rules are what fix those.
+export function capturePanelFacts(state) {
+    return panelSceneView(state);
+}
+export function diffPanelFacts(before, after) {
+    const regressions = [];
+    const changes = [];
+    const b = before ?? {};
+    const a = after ?? {};
+    // Location: a strict simplification is a regression; a move to
+    // a different place is a change.
+    if (b.location && a.location && b.location !== a.location) {
+        if (b.location.toLowerCase().includes(a.location.toLowerCase()) && b.location.length > a.location.length) {
+            regressions.push(`location simplified: "${b.location}" -> "${a.location}"`);
+        } else {
+            changes.push(`location changed: "${b.location}" -> "${a.location}"`);
+        }
+    } else if (b.location && !a.location) {
+        regressions.push(`location lost: "${b.location}" -> ""`);
+    } else if (!b.location && a.location) {
+        changes.push(`location set: "" -> "${a.location}"`);
+    }
+    // Time: losing a set time is a regression; changing it is a change.
+    if (b.time && !a.time) regressions.push(`time lost: "${b.time}" -> ""`);
+    else if (b.time && a.time && b.time !== a.time) changes.push(`time changed: "${b.time}" -> "${a.time}"`);
+    else if (!b.time && a.time) changes.push(`time set: "" -> "${a.time}"`);
+    // Characters and outfits.
+    const bChars = new Map((b.characters ?? []).map(c => [c.name, c]));
+    const aChars = new Map((a.characters ?? []).map(c => [c.name, c]));
+    for (const [name, ac] of aChars) {
+        if (!bChars.has(name)) {
+            changes.push(`character appeared in the panel: ${name}${ac.location ? ` (${ac.location})` : ''}`);
+            continue;
+        }
+        const bc = bChars.get(name);
+        const bItems = Array.isArray(bc.outfitItems) ? bc.outfitItems : null;
+        const aItems = Array.isArray(ac.outfitItems) ? ac.outfitItems : null;
+        if (bItems && aItems) {
+            if (bItems.length === 0 && aItems.length > 0) {
+                regressions.push(`${name} regained an outfit after being bare: ${outfitText(aItems)}`);
+            } else if (bItems.length !== aItems.length || outfitText(bItems) !== outfitText(aItems)) {
+                changes.push(`${name} outfit changed: ${outfitText(bItems) || '(bare)'} -> ${outfitText(aItems) || '(bare)'}`);
+            }
+        } else if ((bc.outfit ?? '') !== (ac.outfit ?? '')) {
+            changes.push(`${name} outfit changed: ${bc.outfit || '(bare)'} -> ${ac.outfit || '(bare)'}`);
+        }
+        if ((bc.location ?? '') !== (ac.location ?? '')) {
+            changes.push(`${name} location changed: ${bc.location || '(none)'} -> ${ac.location || '(none)'}`);
+        }
+    }
+    for (const [name] of bChars) {
+        if (!aChars.has(name)) changes.push(`character left the panel: ${name}`);
+    }
+    // Notes: a lost note is a regression unless it shares a motif
+    // or cluster with a kept note (a dedupe collapse, not a loss).
+    const aNoteMotifs = (a.notes ?? []).map(n => ({ motifs: noteMotifWords(n), clusters: noteClusters(n) }));
+    for (const n of b.notes ?? []) {
+        if ((a.notes ?? []).includes(n)) continue;
+        const motifs = noteMotifWords(n);
+        const clusters = noteClusters(n);
+        const covered = aNoteMotifs.some(x => [...motifs].some(m => x.motifs.has(m)) || [...clusters].some(c => x.clusters.has(c)));
+        if (!covered) regressions.push(`story note lost: "${n}"`);
+        else changes.push(`story note deduped: "${n}"`);
+    }
+    // Objects / loose items: losing a real object is a regression;
+    // losing a body-part item is garbage leaving (an improvement).
+    const aObjects = new Set((a.objects ?? []).map(o => sceneObjectBase(o)));
+    for (const o of b.objects ?? []) {
+        if (!aObjects.has(sceneObjectBase(o)) && !BODY_PARTS.has(itemHeadNoun(o))) {
+            regressions.push(`scene object lost: "${o}"`);
+        }
+    }
+    const aLoose = new Map((a.looseItems ?? []).map(i => [itemIdFromName(i.name), i]));
+    for (const i of b.looseItems ?? []) {
+        const id = itemIdFromName(i.name);
+        if (BODY_PARTS.has(itemHeadNoun(i.name))) continue;
+        if (!aLoose.has(id)) regressions.push(`loose item lost: "${i.name}" (${i.location || 'no location'})`);
+        else if (aLoose.get(id).location !== i.location) {
+            changes.push(`loose item location changed: "${i.name}" ${i.location || '(none)'} -> ${aLoose.get(id).location || '(none)'}`);
+        }
+    }
+    return { regressions, changes };
 }
 
 // Render the ledger as compact prompt text in two tiers.
@@ -4534,6 +4906,25 @@ export function validateViolations(raw, { messageText = '', lockedDetails = [], 
             const transient = /\b(?:digs?|digging|braces?|bracing|grips?|gripping|clutches?|clutching|clings?|clinging|holds?|holding|presses?|pressing|pushes?|pushing|pulls?|pulling|reaches?|reaching|grabs?|grabbing|leans?|leaning|kneels?|kneeling|bends?|bending|shifts?|shifting|trembles?|trembling|shakes?|shaking|shivers?|shivering|gasps?|gasping)\b/i.test(detail);
             const stateAssert = /\b(?:steady|restored|recovered|energetic|alert|composed|calm|relaxed|refreshed|strong|stable|clear-headed|focused|unshaken|unaffected|wide awake|fully recovered|back to normal)\b/i.test(detail);
             if (transient && !stateAssert) continue;
+        }
+        // Posture filter for kind 'locked' (v1.13.92): the same
+        // logic, extended to posture — lying/resting/sprawled on
+        // the couch does not contradict a "pack up and leave" lock,
+        // it is a momentary posture before leaving. The critic
+        // flags the posture as a contradiction and vetoes the whole
+        // reply; drop it. A detail that ALSO asserts a contrary
+        // state (naked, refuses to leave, an encore, "not getting
+        // up") still counts, as does a detail naming a garment the
+        // lock is about (a garment lock is not bypassed by a
+        // garment mention).
+        if (kind === 'locked' && against.type === 'locked') {
+            const posture = /\b(?:lies?|lying|lay|sprawls?|sprawled|sprawling|rests?|resting|sits?|sitting|sat|reclines?|reclining|slumps?|slumping|drapes?|draping|curls?|curling|stretches?|stretching|breathes?|breathing|heaves?|heaving|digs?|digging|braces?|bracing|grips?|gripping|clutches?|clutching|clings?|clinging|holds?|holding|presses?|pressing|pushes?|pushing|pulls?|pulling|reaches?|reaching|grabs?|grabbing|leans?|leaning|kneels?|kneeling|bends?|bending|shifts?|shifting|trembles?|trembling|shakes?|shaking|shivers?|shivering|gasps?|gasping)\b/i.test(detail);
+            const contrary = /\b(?:naked|nude|bare|exposed|uncovered|topless|bottomless|not|never|no\s+longer|refuses?|refusing|stays?|staying|remains?|remaining|decides?|deciding|continues?|continuing|encore)\b/i.test(detail);
+            const stateAssert = /\b(?:steady|restored|recovered|energetic|alert|composed|calm|relaxed|refreshed|strong|stable|clear-headed|focused|unshaken|unaffected|wide awake|fully recovered|back to normal)\b/i.test(detail);
+            const lockGarments = verifierGarmentsIn(against.text);
+            const detailGarments = verifierGarmentsIn(detail);
+            const namesLockGarment = lockGarments.some(g => detailGarments.includes(g));
+            if (posture && !contrary && !stateAssert && !namesLockGarment) continue;
         }
         // A 'locked' kind must actually be against a locked
         // detail — a kind that disagrees with its own source is
