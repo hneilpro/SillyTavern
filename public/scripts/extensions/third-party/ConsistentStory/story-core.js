@@ -1251,7 +1251,7 @@ export function deterministicLockedViolations(messageText, lockedDetails) {
                 if (!termWords.every((tw, k) => words[wi + k] === tw
                     || (k === termWords.length - 1 && (words[wi + k] === `${tw}s` || words[wi + k] === `${tw}es`)))) continue;
                 wordFormFound = true;
-                const FILLER = new Set(['the', 'a', 'an', 'any', 'another', 'again', 'further', 'more', 'longer', 'sign', 'sound', 'sight', 'of', 'mention', 'mentioned', 'talk', 'about', 'or', 'nor', 't', 'single', 'one', 'harbour', 'bell', 'foghorn']);
+                const FILLER = new Set(['the', 'a', 'an', 'any', 'another', 'again', 'further', 'more', 'longer', 'sign', 'sound', 'sight', 'of', 'mention', 'mentioned', 'talk', 'about', 'or', 'nor', 't', 'single', 'one', ...terms.flatMap(x => x.term.split(' '))]);
                 let governed = false;
                 for (let bi = wi - 1; bi >= Math.max(0, wi - 8); bi--) {
                     if (['no', 'not', 'never', 'without', 'didnt', 'dont', 'wont', 'wasnt', 'isnt', 'couldnt', 'arent', 'neither', 'wasn', 'isn', 'couldn', 'didn', 'don', 'won', 'aren'].includes(words[bi])) {

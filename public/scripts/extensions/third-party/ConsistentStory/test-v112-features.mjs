@@ -712,5 +712,13 @@ ok('L15: post-term negation, neither-articles, either, unclothed', () => {
     assert.equal(validateViolations([], { messageText: 'The harbour bell rang.', lockedDetails: locks, state: null }).length, 1);
 });
 
+ok('L16: governed list walk-back uses actual lock terms, not fixtures', () => {
+    const validateViolations = need('validateViolations');
+    const locks = [{ id: 'x', text: 'No more lantern glow or drum beat or anything' }];
+    assert.equal(validateViolations([], { messageText: 'There was no lantern glow or drum beat tonight.', lockedDetails: locks, state: null }).length, 0);
+    assert.equal(validateViolations([], { messageText: 'Neither lantern glow nor drum beat came up.', lockedDetails: locks, state: null }).length, 0);
+    assert.equal(validateViolations([], { messageText: 'The drum beat sounded.', lockedDetails: locks, state: null }).length, 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

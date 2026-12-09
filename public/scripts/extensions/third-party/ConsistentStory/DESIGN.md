@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-9 critic fix (v1.12.14, 2026-12-08): governed-negation
+walk-back filler is built from the lock's actual terms, not
+hardcoded fixture words — a compliant reply naming two real
+forbidden topics under one negation was flagged.
+
 Cycle-8 critic fixes (v1.12.13, 2026-12-08): post-term negation
 governs ("did not ring"); neither/nor with articles and
 not-a-single forms exempt; "either" is a stopword; unclothed
