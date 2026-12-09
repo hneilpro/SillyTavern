@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-178 critic fixes (v1.13.83, 2026-12-09): lock-door/
+embargo verb locks, topic-goner predicates, no-asking-after
+mention bans; shutter/animal junk suppression; wonder/
+thrill governance; crowds-swarmed reversal.
+
 Cycle-177 critic fixes (v1.13.82, 2026-12-09): close-ranks/
 deaf-ear verb locks, topic-outdated predicates, no-carrying-on
 mention bans; segment/body junk suppression; thrill/faded-down

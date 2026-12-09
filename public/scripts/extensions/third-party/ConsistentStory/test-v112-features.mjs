@@ -2505,5 +2505,14 @@ ok('L184: close-ranks locks, thrill-fizzled governance', () => {
     assert.equal(validateViolations([], { messageText: 'Thrill fizzled for the amber willow puppet market.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L185: lock-door locks, wonder-fizzled governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.ok(t('We should lock the door on the scarlet maple puppet carnival.').includes('scarlet maple puppet carnival'));
+    const locks = [{ id: 'x', text: 'No more scarlet maple puppet carnival.' }];
+    assert.equal(validateViolations([], { messageText: 'Wonder fizzled for the scarlet maple puppet carnival.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
