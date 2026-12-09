@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-175 critic fixes (v1.13.80, 2026-12-09): brakes/heave-ho
+verb locks, topic-relic predicates, stop-breathing mention
+bans; venture/party junk suppression; melted-into-nothing
+governance; tickets-flew reversal.
+
 Cycle-174 critic fixes (v1.13.79, 2026-12-09): kibosh/
 leave-in-dust/break-ties verb locks, topic-moot predicates,
 no-going-over mention bans; predicament junk suppression;

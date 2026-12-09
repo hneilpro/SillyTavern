@@ -2478,5 +2478,14 @@ ok('L181: kibosh locks, interest-petered-away governance', () => {
     assert.equal(validateViolations([], { messageText: 'Interest petered away for the quilted otter parade.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L182: brakes locks, interest-melted-into-nothing governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.ok(t('We should put the brakes on the silver birch puppet fete.').includes('silver birch puppet fete'));
+    const locks = [{ id: 'x', text: 'No more silver birch puppet fete.' }];
+    assert.equal(validateViolations([], { messageText: 'Interest melted into nothing for the silver birch puppet fete.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
