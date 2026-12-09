@@ -1,5 +1,9 @@
 # Consistent Story — design notes
 
+Cycle-72 critic fixes (v1.12.77, 2026-12-09): lead-in/colon
+bare-no, from/starting-today strips, buried/dead declaratives,
+talks-about locks. Governance/reversal fully clean.
+
 Cycle-71 critic fixes (v1.12.76, 2026-12-09): away strip,
 non-starter/dormant/idle governance, made/ran narrowing,
 invitations governor removal, then-packed/comeback reversal.

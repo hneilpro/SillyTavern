@@ -1779,6 +1779,13 @@ export function lockedForbiddenTerms(details) {
         /\bwill not speak of\s+(?:the\s+)?([^.!?…;,]+?)\s+again\b/gi,
         /\bagree not to mention\s+(?:the\s+)?([^.!?…;?]+)/gi,
         /\blast time we mention\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /(?:^|[.!?…;]\s*)(?:starting now|from today|as of now|right|okay|ok|listen|seriously|so|well|now|today),\s*no\s+(?:the\s+)?([^.!?…;,]+)/gi,
+        /(?:^|[.!?…;]\s*)(?:agreed|that'?s final|note|rule):\s*no\s+(?:the\s+)?([^.!?…;,]+)/gi,
+        /(?:^|[.!?…;]\s*)(?:off limits|banned|forbidden|dead to me):\s*(?:the\s+)?([^.!?…;,]+)/gi,
+        /(?:^|[.!?…;]\s*)(?:the\s+)?([^.!?…;,]+?)\s+(?:must stay buried|stays buried)\b/gi,
+        /\bkeep\s+(?:the\s+)?([^.!?…;,]+?)\s+dead\b/gi,
+        /\blet\s+(?:the\s+)?([^.!?…;,]+?)\s+stay dead\b/gi,
+        /\b(?:nobody|no one) talks about\s+(?:the\s+)?([^.!?…;]+)/gi,
         /\bcan we please not\s+(?:talk about|mention|discuss)\s+(?:the\s+)?([^.!?…;?]+)/gi,
         /\bcould we not\s+(?:talk about|mention|discuss)\s+(?:the\s+)?([^.!?…;?]+)/gi,
         /\bthat is enough of\s+(?:the\s+)?([^.!?…;]+)/gi,
@@ -1805,7 +1812,7 @@ export function lockedForbiddenTerms(details) {
                 .replace(/\([^)]*\)/g, '')
                 .replace(/^\s*(?:going on about|going to|mentions of|topic of|hearing about|references? to|discussion of|conversations? about|talk of|mention of|subject of)\s+(?:the\s+)?/i, '')
                 .replace(/\s+(?:in|on) this (?:story|scene|trip|chat)\s*$/i, '')
-                .replace(/\s+(?:discussion|subject|conversation|topic|chatter|showing up|nights?|nonsense)\s*$/i, '').replace(/\s+again\s*$/i, '').replace(/\s+(?:this year|this weekend|tomorrow|this week|this month)\s*$/i, '').replace(/\s+under any circumstances\s*$/i, '').replace(/\s+to (?:me|anyone|anybody|him|her|them)\s*$/i, '').replace(/\s+in scenes?\s*$/i, '').replace(/^(?:all|whole|henceforth|speaking|word|one|raising|dwelling|out|me|may|reviving|comments|commentary|debate|point|must|should|thought|away)\s+/i, '').replace(/\s+(?:thing|allowed)\s*$/i, '').replace(/^arguments? about\s+(?:the\s+)?/i, '').replace(/\s+(?:for now|whatsoever|at all|going forward|from now on|here|etc\.?|scenes?|references?|entirely|further|from|exists|out|off|outright|forever|ever|away)\s*$/i, '')
+                .replace(/\s+(?:discussion|subject|conversation|topic|chatter|showing up|nights?|nonsense)\s*$/i, '').replace(/\s+again\s*$/i, '').replace(/\s+(?:this year|this weekend|tomorrow|this week|this month)\s*$/i, '').replace(/\s+under any circumstances\s*$/i, '').replace(/\s+to (?:me|anyone|anybody|him|her|them)\s*$/i, '').replace(/\s+in scenes?\s*$/i, '').replace(/^(?:all|whole|henceforth|speaking|word|one|raising|dwelling|out|me|may|reviving|comments|commentary|debate|point|must|should|thought|away)\s+/i, '').replace(/\s+(?:thing|allowed)\s*$/i, '').replace(/^arguments? about\s+(?:the\s+)?/i, '').replace(/\s+(?:for now|whatsoever|at all|going forward|from now on|here|etc\.?|scenes?|references?|entirely|further|from|exists|out|off|outright|forever|ever|away|from today|starting today)\s*$/i, '')
                 .replace(/\s+(?:for the rest of (?:the|this) \w+|in this chapter|in any form|of any kind)\s*$/i, '')
                 .split(/\s+(?:because|since|now that|as)\s+|\s*[—:]\s*|\s+-\s+/i)[0];
             // Post-comma segment is a topic list item only when
@@ -1837,7 +1844,7 @@ export function lockedForbiddenTerms(details) {
                 // ("state-of-the-art rig" must not collapse to
                 // "state art rig" — cycle-4).
                 const words = normalizeForMatch(cleaned.replace(/'s\b/gi, '')).split(' ')
-                    .filter(w => w && !['either', 'already', 'pls', 'all', 'me', 'dwelling', 'thought', 'on', 'chatter', 'word', 'discussion', 'conversation', 'further', 'future'].includes(w) && (cleaned.includes('-') || !LOCKED_NEGATION_STOP.has(w)));
+                    .filter(w => w && !['either', 'already', 'pls', 'all', 'me', 'dwelling', 'thought', 'on', 'chatter', 'word', 'talks', 'discussion', 'conversation', 'further', 'future'].includes(w) && (cleaned.includes('-') || !LOCKED_NEGATION_STOP.has(w)));
                 // A long part means a trailing clause began ("No
                 // more X, we are done for the night and leaving
                 // now") — stop, or clause words like "leaving"

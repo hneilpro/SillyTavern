@@ -1459,5 +1459,15 @@ ok('L78: file-away strip, dormant governance, ads/comeback flag', () => {
         assert.ok(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length > 0, m);
 });
 
+ok('L79: lead-in/colon bare-no, buried/dead, talks-about locks', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Starting now, no marble orchard picnic.'), ['marble orchard picnic']);
+    assert.deepEqual(t('Off limits: the marble orchard picnic.'), ['marble orchard picnic']);
+    assert.deepEqual(t('No marble orchard picnic from today.'), ['marble orchard picnic']);
+    assert.deepEqual(t('The marble orchard picnic must stay buried.'), ['marble orchard picnic']);
+    assert.deepEqual(t('No one talks about the marble orchard picnic.'), ['marble orchard picnic']);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
