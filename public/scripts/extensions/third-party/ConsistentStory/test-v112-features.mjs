@@ -1207,5 +1207,16 @@ ok('L57: go-back/closed-chapter/keep-off locks, slipped governance', () => {
     assert.equal(validateViolations([], { messageText: 'The winter solstice market slipped from the schedule.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L58: need-stop/draw-line/must-avoid locks, quietly-vanished governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('I need the pumpkin carving contest to stop coming up.'), ['pumpkin carving contest']);
+    assert.deepEqual(t('We must avoid the pumpkin carving contest.'), ['pumpkin carving contest']);
+    assert.deepEqual(t('Henceforth the pumpkin carving contest is banned.'), ['pumpkin carving contest']);
+    const locks = [{ id: 'x', text: 'No more pumpkin carving contest.' }];
+    assert.equal(validateViolations([], { messageText: 'The pumpkin carving contest quietly vanished from the calendar.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

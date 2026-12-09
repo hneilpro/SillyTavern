@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-51 critic fixes (v1.12.56, 2026-12-09): need-stop-coming,
+needs-stay-out, draw-line, asking-drop, leaving-behind,
+subject-avoiding, rather-left-alone, shall-not-discussed,
+let-rest, please-move-on, must-avoid, let's-forget locks;
+henceforth prefix strip; quietly-vanished governance.
+
 Cycle-50 critic fixes (v1.12.55, 2026-12-09): not-go-back,
 don't-revisit, closed-chapter, won't-speak-again,
 not-to-be-discussed, agree-settled, keep-off,
