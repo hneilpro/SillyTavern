@@ -1588,5 +1588,15 @@ ok('L90: will-not-hear-word/close-discussion-of/lock-away/let-us-not locks', () 
     assert.deepEqual(t('Bringing up the emerald marble symposium is forbidden.'), ['emerald marble symposium']);
 });
 
+ok('L91: nobody-is-to/may-mention/for-good locks, postponed governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Nobody is to mention the crimson telescope auction.'), ['crimson telescope auction']);
+    assert.deepEqual(t('Shelve the crimson telescope auction for good.'), ['crimson telescope auction']);
+    const locks = [{ id: 'x', text: 'No more crimson telescope auction.' }];
+    assert.equal(validateViolations([], { messageText: 'The crimson telescope auction was postponed.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

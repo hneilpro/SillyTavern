@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-84 critic fixes (v1.12.89, 2026-12-09): nobody-is-to/
+may-mention, must-not-speak-of, ancient-history comma,
+for-good, pack-away locks; bring strip; postponed (not-to)
+and attendance governance. Reversal fully clean.
+
 Cycle-83 critic fixes (v1.12.88, 2026-12-09): will-not-hear-
 word, close-discussion-of, don't-speak-of, lock-away,
 refrain-from, let-us-not, quit-bringing-up, not-be-brought-up
