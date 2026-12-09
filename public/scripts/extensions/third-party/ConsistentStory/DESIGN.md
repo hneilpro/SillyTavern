@@ -1,5 +1,13 @@
 # Consistent Story — design notes
 
+Cycle-119 critic fixes (v1.13.24, 2026-12-09): perfect
+contractions, for-good past, plan/intend/planning/going-to/
+decided variants, he'll-drop, best/better, will-not-go-
+ahead, cancelled-permanently, move-on-and, time-drop,
+discussion-closed, won't-talk locks; dreadful/disappointing/
+weak/terribly/cheered/reviews/barely governance; enormous/
+incredible/amazing/great reversal.
+
 Cycle-118 critic fixes (v1.13.23, 2026-12-09): she'll/you'll
 drop, he'll-call-off, they've-cancelled, dropped-for-good,
 plan-call-off locks; turnout/sales/performed/cheered/buzz/
