@@ -1,5 +1,9 @@
 # Consistent Story — design notes
 
+Cycle-17 critic fixes (v1.12.22, 2026-12-08): leave-alone /
+stay-away / steer-clear / lay-off locks; refused/kept-quiet/
+brought-up/no-mention-was-made governance.
+
 Cycle-16 critic fixes (v1.12.21, 2026-12-08): no-X-no-Y and
 neither-nor locks, avoid-any-mention/should-not-be-mentioned/
 must-not-include/exclude/without-from-here forms, subject/all

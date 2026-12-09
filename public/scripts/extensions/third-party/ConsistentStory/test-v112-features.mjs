@@ -816,5 +816,17 @@ ok('L23: no-X-no-Y, neither-nor locks, avoided/word governance', () => {
     assert.equal(validateViolations([], { messageText: 'Not a word about karaoke or the office party.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L24: leave-alone/stay-away locks, refused/brought-up governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Leave the garden gate alone'), ['garden gate']);
+    assert.deepEqual(t('Stay away from the blue door'), ['blue door']);
+    const locks = [{ id: 'x', text: 'No more card tricks or garden gates or blue doors' }];
+    for (const msg of ['She never brought up the garden gate.', 'He refused to talk about the card trick.', 'She kept quiet about the garden gate.', 'No mention was made of the garden gate.']) {
+        assert.equal(validateViolations([], { messageText: msg, lockedDetails: locks, state: null }).length, 0, msg);
+    }
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
