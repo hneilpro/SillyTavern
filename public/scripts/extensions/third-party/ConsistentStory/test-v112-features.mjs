@@ -2044,5 +2044,15 @@ ok('L134: everybody-call-off locks, sales-bleak governance, broke-every-record r
     assert.ok(validateViolations([], { messageText: 'Attendance at the quartz meadow puppet gala broke every record.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L135: everybody-must locks, turnout-weak governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Everybody must call off the birchwood lantern festival.'), ['birchwood lantern festival']);
+    assert.deepEqual(t("Let's not have the birchwood lantern festival."), ['birchwood lantern festival']);
+    const locks = [{ id: 'x', text: 'No more birchwood lantern festival.' }];
+    assert.equal(validateViolations([], { messageText: 'Turnout was weak for the birchwood lantern festival.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

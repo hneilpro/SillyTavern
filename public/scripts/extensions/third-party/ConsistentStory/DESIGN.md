@@ -1,5 +1,13 @@
 # Consistent Story — design notes
 
+Cycle-128 critic fixes (v1.13.33, 2026-12-09): everybody/
+all-of-us/we-all/everyone modal, pronoun-already, cancelled-
+yes, banned-for-good, took-off, want/planning/decided,
+isn't-spoken/raised, ending/closing/dropping, done-emphatic,
+could-call-off, not-have, won't-do, don't-need locks; weak/
+modest/miserable/vacant/empty/drew-scant governance.
+Violating 99/99.
+
 Cycle-127 critic fixes (v1.13.32, 2026-12-09): everybody/
 all-of-us/we-all, pronoun-already/this, cancelled-got-it,
 banned-for-good, took-off, want, gonna/planning-on, 'd-
