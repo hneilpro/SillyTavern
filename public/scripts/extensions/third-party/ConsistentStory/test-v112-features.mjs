@@ -1933,5 +1933,16 @@ ok('L124: contraction locks, sales-low governance, attendance-excellent reversal
     assert.ok(validateViolations([], { messageText: 'Attendance at the willow creek pottery workshop was excellent.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L125: she-ll-drop locks, sales-dreadful governance, big-success reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t("She'll drop the pinecrest robotics showcase."), ['pinecrest robotics showcase']);
+    assert.deepEqual(t("They've cancelled the pinecrest robotics showcase."), ['pinecrest robotics showcase']);
+    const locks = [{ id: 'x', text: 'No more pinecrest robotics showcase.' }];
+    assert.equal(validateViolations([], { messageText: 'Sales were dreadful for the pinecrest robotics showcase.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: 'The pinecrest robotics showcase was a big success.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

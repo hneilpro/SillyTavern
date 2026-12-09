@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-118 critic fixes (v1.13.23, 2026-12-09): she'll/you'll
+drop, he'll-call-off, they've-cancelled, dropped-for-good,
+plan-call-off locks; turnout/sales/performed/cheered/buzz/
+reviews governance; massive/fantastic/big-success reversal.
+Locks 260/270.
+
 Cycle-117 critic fixes (v1.13.22, 2026-12-09): contraction
 variants forgot/forgotten/given-up/done-with/not-going/
 decided/planning/intend-drop/plan-call-off/going-to/will,
