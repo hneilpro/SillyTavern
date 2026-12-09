@@ -1,5 +1,14 @@
 # Consistent Story — design notes
 
+Cycle-108 critic fixes (v1.13.13, 2026-12-09): have/I/she-
+cancelled, got/has-been-called-off, voted/chose/against
+decision, frankly/today/here lead-ins, don't-want-anyone,
+pronoun-topic, not-allowed, rather-not, anything-but,
+finished, nobody-discuss, move-on, stop-reminding,
+not-going-happen, there-is-no locks; hardly/handful/
+almost/minimal/cared governance (PRE slice to 8);
+put-on-anyway reversal.
+
 Cycle-107 critic fixes (v1.13.12, 2026-12-09): past-
 cancelled/called-off, calling-off, agreed-cancel,
 decision/final, honestly/look/today lead-ins, don't-want-
