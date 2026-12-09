@@ -1,5 +1,14 @@
 # Consistent Story — design notes
 
+Cycle-121 critic fixes (v1.13.26, 2026-12-09): just/simply/
+kindly-cancel, enough-talking, must-not-talked, want, rule,
+need/have/ought, gonna/planning-on, 'd, lead-ins, let's/can/
+will, told-you, closing/closed, has-finished/ending/no-more,
+ended, down-with, put-past, over, no-interest, ever-happened,
+off-calendar locks; storytelling -ing exempt, night suffix
+kept; pitiful/miserable/negative/meagre/buzz/half-empty/
+cheered/drew/few governance; stellar reversal.
+
 Cycle-120 critic fixes (v1.13.25, 2026-12-09): decided
 contractions, really-should, best/better, time-call-off,
 move-on, discussion's-closed, future-talk, isn't-going,
