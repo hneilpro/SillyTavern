@@ -1229,5 +1229,14 @@ ok('L59: should-stay-out/said-enough/stop-with locks, dropped-off governance', (
     assert.equal(validateViolations([], { messageText: 'No guests arrived for the vintage tractor rally.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L60: kindly-leave/exhausted/omit/steer-away locks', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Kindly leave the copper kettle auction alone.'), ['copper kettle auction']);
+    assert.deepEqual(t('Please omit the copper kettle auction.'), ['copper kettle auction']);
+    assert.deepEqual(t('No copper kettle auction chatter, please.'), ['copper kettle auction']);
+    assert.deepEqual(t('The copper kettle auction must remain unmentioned.'), ['copper kettle auction']);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

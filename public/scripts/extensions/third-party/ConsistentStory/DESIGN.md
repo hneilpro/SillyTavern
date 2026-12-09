@@ -1,5 +1,12 @@
 # Consistent Story — design notes
 
+Cycle-53 critic fixes (v1.12.58, 2026-12-09): kindly-leave,
+exhausted, not-for-discussion, omit, should-not-raised,
+let-us-not-speak, steer-away, not-touching, keep-to-yourself,
+closing-discussion, will-not-revisit, hereby-off-agenda,
+need-not-go-into, not-get-started, must-remain locks; chatter
+strip. Governance 45/45 clean.
+
 Cycle-52 critic fixes (v1.12.57, 2026-12-09): should-stay-out,
 not-open-discussion, said-enough, do-not-speak, will-not-mention,
 want-dropped, stop-with, do-not-need-talk locks; dropped-off,
