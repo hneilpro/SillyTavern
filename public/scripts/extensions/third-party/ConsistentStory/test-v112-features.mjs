@@ -2137,5 +2137,15 @@ ok('L144: should-we-drop locks, interest-low governance, huge-attendance reversa
     assert.ok(validateViolations([], { messageText: 'Huge attendance at the harbor lantern bake sale.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L145: should-we-forget locks, interest-weak governance, enormous-attendance reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Should we forget the juniper street craft market?'), ['juniper street craft market']);
+    const locks = [{ id: 'x', text: 'No more juniper street craft market.' }];
+    assert.equal(validateViolations([], { messageText: 'Interest was weak in the juniper street craft market.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: 'Enormous attendance at the juniper street craft market.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

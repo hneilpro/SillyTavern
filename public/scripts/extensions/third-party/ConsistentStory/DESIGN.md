@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-138 critic fixes (v1.13.43, 2026-12-09): done-and-final,
+should-we-forget, will-we, canceling, subject-closed,
+doesn't-want, this-is-it, forever-no, no-ok locks; arguments
+filter; interest/tickets/handful/reviews governance; enormous-
+attendance guard.
+
 Cycle-137 critic fixes (v1.13.42, 2026-12-09): done-and-that,
 should-we-drop, she-canceling, topic-closed, will-we-cancel,
 don't-want, must-go, has-been-banned, that's-it, for-good-no,
