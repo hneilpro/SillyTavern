@@ -2054,5 +2054,12 @@ ok('L135: everybody-must locks, turnout-weak governance', () => {
     assert.equal(validateViolations([], { messageText: 'Turnout was weak for the birchwood lantern festival.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L136: everybody-has-to/pronoun-for-good locks', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Everybody has to call off the copper willow kite fair.'), ['copper willow kite fair']);
+    assert.deepEqual(t('Shut it down for good, the copper willow kite fair.'), ['copper willow kite fair']);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

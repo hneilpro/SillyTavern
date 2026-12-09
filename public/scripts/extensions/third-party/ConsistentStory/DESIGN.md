@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-129 critic fixes (v1.13.34, 2026-12-09): modal
+call-off subjects, pronoun-for-good, cancelled-clear,
+banned-for-good, closing/ending, done-emphatic, don't-need-
+mention locks. Governance 73/73, violating 31/31.
+
 Cycle-128 critic fixes (v1.13.33, 2026-12-09): everybody/
 all-of-us/we-all/everyone modal, pronoun-already, cancelled-
 yes, banned-for-good, took-off, want/planning/decided,
