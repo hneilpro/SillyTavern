@@ -854,5 +854,15 @@ ok('L26: prep tails, cancelled/banned governance, closed topic', () => {
     }
 });
 
+ok('L27: comma lead-in locks, finished/off-limits forms', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('The show is done, no more karaoke.'), ['karaoke']);
+    assert.deepEqual(t("We won't be discussing gardening."), ['gardening']);
+    assert.deepEqual(t('There will be no more karaoke tonight.'), ['karaoke']);
+    assert.deepEqual(t('Karaoke is off-limits.'), ['karaoke']);
+    assert.deepEqual(t('Anything but karaoke.'), ['karaoke']);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

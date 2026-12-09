@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-20 critic fixes (v1.12.25, 2026-12-08): comma lead-in
+clauses before no-more, won't-be-discussing, there-will-be,
+that's-enough, finished, off-limits, topic-of-closed,
+not-another-word, anything-but lock forms.
+
 Cycle-19 critic fixes (v1.12.24, 2026-12-08): for/from/between
 prepositional tails strip; cancelled/called-off/banned/skipped
 governance; never-wants/should-not-talk/closed-topic/speak-about

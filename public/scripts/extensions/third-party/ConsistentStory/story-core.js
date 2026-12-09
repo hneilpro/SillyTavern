@@ -1186,6 +1186,19 @@ export function lockedForbiddenTerms(details) {
         /\bshould not\s+(?:talk about|mention|discuss)\s+(?:the\s+)?([^.!?…;]+)/gi,
         /(?:^|[.!?…;]\s*)(?:the\s+)?([^.!?…;]+?)\s+is a closed topic\b/gi,
         /\bnever speak about\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /,\s*(?:but\s+)?no more\s+([^.!?…;]+)/gi,
+        /(?:^|[.!?…;]\s*)but no more\s+([^.!?…;]+)/gi,
+        /\bwon'?t be discussing\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bwill not be discussing\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bthere will be no more\s+([^.!?…;]+)/gi,
+        /\bthat'?s enough\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bfinished with\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /(?:^|[.!?…;]\s*)(?:the\s+)?([^.!?…;]+?)\s+is finished\b/gi,
+        /(?:^|[.!?…;]\s*)(?:the\s+)?([^.!?…;]+?)\s+is off-limits\b/gi,
+        /\btopic of\s+(?:the\s+)?([^.!?…;]+?)\s+is closed\b/gi,
+        /\bnot another word about\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bsay nothing about\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /(?:^|[.!?…;]\s*)anything but\s+(?:the\s+)?([^.!?…;]+)/gi,
     ];
     for (const detail of normalizeLockedDetails(details)) {
         for (const pattern of patterns) {
@@ -1204,14 +1217,14 @@ export function lockedForbiddenTerms(details) {
                 .replace(/\([^)]*\)/g, '')
                 .replace(/^\s*(?:going to|hearing about|references? to|discussion of|conversations? about|talk of|mention of|subject of)\s+(?:the\s+)?/i, '')
                 .replace(/\s+(?:in|on) this (?:story|scene|trip|chat)\s*$/i, '')
-                .replace(/\s+(?:discussion|subject|showing up|nights?)\s*$/i, '').replace(/\s+in scenes?\s*$/i, '').replace(/^all\s+/i, '').replace(/\s+(?:for now|whatsoever|at all|going forward|from now on|here|etc\.?|scenes?|references?)\s*$/i, '')
+                .replace(/\s+(?:discussion|subject|showing up|nights?|nonsense)\s*$/i, '').replace(/\s+in scenes?\s*$/i, '').replace(/^all\s+/i, '').replace(/\s+(?:for now|whatsoever|at all|going forward|from now on|here|etc\.?|scenes?|references?)\s*$/i, '')
                 .replace(/\s+(?:for the rest of (?:the|this) \w+|in this chapter|in any form|of any kind)\s*$/i, '')
                 .split(/\s+(?:because|since|now that|as)\s+|\s*[—:]\s*|\s+-\s+/i)[0];
             // Post-comma segment is a topic list item only when
             // short, pronoun/verb-free ("foghorn" in an Oxford
             // list); an instruction clause ("pack up or leave")
             // is dropped whole (cycle-5).
-            const ACTION = new Set(['pack', 'leave', 'go', 'come', 'move', 'head', 'walk', 'run', 'stop', 'start', 'get', 'put', 'take', 'bring', 'sing', 'sang', 'do', 'gave', 'is', 'are', 'was', 'were']);
+            const ACTION = new Set(['pack', 'leave', 'go', 'come', 'move', 'head', 'walk', 'run', 'stop', 'start', 'get', 'put', 'take', 'bring', 'sing', 'sang', 'do', 'gave', 'turned', 'down', 'instead', 'chose', 'stayed', 'off', 'is', 'are', 'was', 'were']);
             const segments = capture.split(',');
             capture = [segments[0], ...segments.slice(1).filter(seg => {
                 const w = normalizeForMatch(seg).split(' ').filter(Boolean);
@@ -1318,7 +1331,7 @@ export function deterministicLockedViolations(messageText, lockedDetails) {
                 if (!termWords.every((tw, k) => words[wi + k] === tw
                     || (k === termWords.length - 1 && (words[wi + k] === `${tw}s` || words[wi + k] === `${tw}es`)))) continue;
                 wordFormFound = true;
-                const FILLER = new Set(['the', 'a', 'an', 'any', 'another', 'again', 'further', 'more', 'longer', 'sign', 'sound', 'sight', 'of', 'mention', 'mentioned', 'talk', 'about', 'or', 'nor', 'and', 't', 'single', 'one', 'see', 'find', 'could', 'can', 'did', 'saw', 'heard', 'noticed', 'found', 'seen', 'one', 'had', 'mentioning', 'talking', 'discussing', 'said', 'hear', 'talked', 'spoke', 'refused', 'to', 'avoided', 'word', 'made', 'kept', 'brought', 'up', 'bring', 'sing', 'sang', 'do', 'gave', 'quiet', 'silent', 'say', 'was', 'stayed', 'out', 'both', 'cancelled', 'canceled', 'body', 'thing', 'once', 'she', 'he', 'they', 'we', 'i', 'you', ...terms.flatMap(x => x.term.split(' ').flatMap(w => [w, `${w}s`, `${w}es`]))]);
+                const FILLER = new Set(['the', 'a', 'an', 'any', 'another', 'again', 'further', 'more', 'longer', 'sign', 'sound', 'sight', 'of', 'mention', 'mentioned', 'talk', 'about', 'or', 'nor', 'and', 't', 'single', 'one', 'see', 'find', 'could', 'can', 'did', 'saw', 'heard', 'noticed', 'found', 'seen', 'one', 'had', 'mentioning', 'talking', 'discussing', 'said', 'hear', 'talked', 'spoke', 'refused', 'to', 'avoided', 'word', 'made', 'kept', 'brought', 'up', 'bring', 'sing', 'sang', 'do', 'gave', 'turned', 'down', 'instead', 'chose', 'stayed', 'off', 'quiet', 'silent', 'say', 'was', 'stayed', 'out', 'both', 'cancelled', 'canceled', 'body', 'thing', 'once', 'she', 'he', 'they', 'we', 'i', 'you', ...terms.flatMap(x => x.term.split(' ').flatMap(w => [w, `${w}s`, `${w}es`]))]);
                 let governed = false;
                 for (let bi = wi - 1; bi >= Math.max(0, wi - 8); bi--) {
                     if (['no', 'not', 'never', 'without', 'didnt', 'dont', 'wont', 'wasnt', 'isnt', 'couldnt', 'arent', 'neither', 'wasn', 'isn', 'couldn', 'didn', 'don', 'won', 'aren', 'weren', 'hadn', 'hasn', 'nobody', 'nothing', 'avoided', 'refused', 'kept', 'stopped', 'quit', 'skipped'].includes(words[bi])) {
