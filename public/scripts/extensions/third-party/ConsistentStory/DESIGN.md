@@ -1,5 +1,13 @@
 # Consistent Story — design notes
 
+Cycle-123 critic fixes (v1.13.28, 2026-12-09): look-drop,
+said-forget, should/must-call-off, all-of-us, end/stop/kill-it,
+cancelled-full-stop, banned, took-off-schedule, want-cancel,
+new-rule, have/ought-call-off, gonna/planning-on, 'd, lead-ins,
+would-call-off, told-you, cannot-talked, skip/closed-for-good,
+she-ended locks; record-low/minimal/mixed/seemed/empty/drew/
+sold governance; record-high reversal.
+
 Cycle-122 critic fixes (v1.13.27, 2026-12-09): can't-talked,
 want-drop, new-rule-comma, have/ought/need, gonna/planning-on,
 'd, lead-ins, questions, told-you, from-now-cancel, for-good,
