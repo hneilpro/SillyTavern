@@ -2219,6 +2219,18 @@ export function panelSceneView(state) {
     };
 }
 
+// Story Notes collapse (v1.13.94): the panel's Story Notes section
+// is collapsed by default — the owner checks the notes on demand
+// while their quality is still being proven. The setting is a plain
+// boolean in extension settings; anything but an explicit `false`
+// collapses (missing key, null, undefined all collapse, so existing
+// installs get the collapsed default through the settings
+// migration). The render uses this helper for the initial state;
+// the click handler in index.js flips the stored setting.
+export function isNotesSectionCollapsed(settings) {
+    return settings?.notesCollapsed !== false;
+}
+
 // ---------- regression guard (v1.13.92) ----------
 // A rebuild re-rolls the model's extraction, so it can fix two
 // facts and break others (v1.13.91 fixed two gaps and regressed

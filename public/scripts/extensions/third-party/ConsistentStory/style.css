@@ -559,6 +559,14 @@
 .cs_scene_panel .cs_sec_characters { border-left-color: #7fb069; }
 .cs_scene_panel .cs_sec_objects { border-left-color: #8d6e63; }
 .cs_scene_panel .cs_sec_notes { border-left-color: #9575cd; }
+/* Story Notes collapse (v1.13.94): collapsed by default — the
+   owner checks the notes on demand while their quality is still
+   being proven. The header (label + count + chevron) stays
+   visible; only the note list hides. */
+.cs_scene_panel .cs_sec_notes .cs_panel_label { cursor: pointer; }
+.cs_scene_panel .cs_sec_notes.cs_collapsed .cs_panel_notes_body { display: none; }
+.cs_scene_panel .cs_sec_count { opacity: 0.6; font-weight: 400; }
+.cs_scene_panel .cs_sec_chevron { margin-left: auto; opacity: 0.7; font-size: 0.85em; }
 .cs_scene_panel .cs_sec_locked {
     border-left-color: var(--SmartThemeQuoteColor, #d9a441);
     background: color-mix(in srgb, var(--SmartThemeQuoteColor, #d9a441) 7%, transparent);

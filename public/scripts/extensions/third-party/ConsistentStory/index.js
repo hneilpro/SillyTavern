@@ -63,14 +63,14 @@ import {
     canStepSnapshot, snapshotLabel, stripUnsupportedSamplers,
     parseDeltaResponse, pruneBeyondLength, pruneDeadSwipes, helpIconHtml,
     reconstructState, migrateSnapshotIndex, descendantKeys,
-    planExtractionBatches, panelSceneView, locationPhrase, CHECKPOINT_INTERVAL, isCheckpointDepth, normalizeState,
+    planExtractionBatches, panelSceneView, isNotesSectionCollapsed, locationPhrase, CHECKPOINT_INTERVAL, isCheckpointDepth, normalizeState,
     compactLedgerForPrompt, EXTRACT_LEDGER_TOKEN_BUDGET,
     outfitText, normalizeLockedDetails, renderLockedBlock,
     validateViolations, blockingViolations, userFlagFromViolation,
     pendingFlagFor, resolveUserFlag, escapeHtml, filterLockedOps,
     verifyLedgerAgainstText, markItemsMentioned, validateOp,
     verifierErrorsText, majorityVoteOps, verifyInvariants,
-} from './story-core.js?v=1.13.93';
+} from './story-core.js?v=1.13.94';
 
 const MODULE = 'consistent_story';
 const LOG = '[ConsistentStory]';
@@ -129,6 +129,12 @@ const defaultSettings = {
     // the owner wants the panel to stay active until HE closes it.
     // Unpinning in the panel restores core's autoclose by his own
     // explicit act — nothing else may take the panel down.
+    // Story Notes collapse (v1.13.94): the notes section is
+    // collapsed by default — the owner checks them on demand while
+    // their quality is still being proven. Persisted like
+    // scenePanelOpen; the settings migration fills it for existing
+    // installs, so everyone gets the collapsed default.
+    notesCollapsed: true,
 };
 
 function settings() {
@@ -1932,9 +1938,11 @@ let lockedDraft = '';
 // is its own card — accent border + icon + clear header + a
 // one-line purpose — so the sections read apart at a glance.
 // Types: scene / characters / objects / notes / locked / checks.
-function panelSection(body, type, label, purpose, icon) {
+function panelSection(body, type, label, purpose, icon, opts = {}) {
     const sec = document.createElement('div');
     sec.classList.add('cs_panel_section', `cs_sec_${type}`);
+    if (opts.collapsible) sec.classList.add('cs_collapsible');
+    if (opts.collapsible && opts.collapsed) sec.classList.add('cs_collapsed');
     const lab = document.createElement('div');
     lab.classList.add('cs_panel_label');
     if (icon) {
@@ -1945,6 +1953,17 @@ function panelSection(body, type, label, purpose, icon) {
     const t = document.createElement('span');
     t.textContent = label;
     lab.appendChild(t);
+    if (opts.collapsible) {
+        if (opts.count) {
+            const c = document.createElement('span');
+            c.classList.add('cs_sec_count');
+            c.textContent = `(${opts.count})`;
+            lab.appendChild(c);
+        }
+        const chev = document.createElement('i');
+        chev.classList.add('fa-solid', opts.collapsed ? 'fa-chevron-right' : 'fa-chevron-down', 'cs_sec_chevron');
+        lab.appendChild(chev);
+    }
     sec.appendChild(lab);
     if (purpose) {
         const p = document.createElement('div');
@@ -2495,7 +2514,7 @@ function refreshScenePanel() {
     // names, one labelled row per character detail. Same data as
     // before — every string below is a ledger string verbatim; only
     // the grouping and chrome changed.
-    const section = (type, label, purpose, icon) => panelSection(body, type, label, purpose, icon);
+    const section = (type, label, purpose, icon, opts) => panelSection(body, type, label, purpose, icon, opts);
     const detailRow = (parent, label, text) => {
         const r = document.createElement('div');
         r.classList.add('cs_panel_detail');
@@ -2556,13 +2575,42 @@ function refreshScenePanel() {
         sec.appendChild(items);
     }
     if (view.notes?.length) {
-        const sec = section('notes', 'Story Notes', 'Small details the tracker is remembering.', 'fa-note-sticky');
+        // Story Notes is collapsible and collapsed by default
+        // (v1.13.94): the header (label + count + chevron) stays
+        // visible, the note list hides until the owner expands it.
+        // The choice persists in settings; the default is collapsed.
+        const collapsed = isNotesSectionCollapsed(settings());
+        const sec = section('notes', 'Story Notes', 'Small details the tracker is remembering.', 'fa-note-sticky', { collapsible: true, collapsed, count: view.notes.length });
+        const notesBody = document.createElement('div');
+        notesBody.classList.add('cs_panel_notes_body');
         for (const note of view.notes) {
             const el = document.createElement('div');
             el.classList.add('cs_panel_items');
             el.textContent = note;
-            sec.appendChild(el);
+            notesBody.appendChild(el);
         }
+        sec.appendChild(notesBody);
+        const lab = sec.querySelector('.cs_panel_label');
+        lab.setAttribute('role', 'button');
+        lab.setAttribute('tabindex', '0');
+        lab.setAttribute('aria-expanded', String(!collapsed));
+        lab.title = collapsed ? 'Show story notes' : 'Hide story notes';
+        const toggleNotes = () => {
+            const nowCollapsed = sec.classList.toggle('cs_collapsed');
+            settings().notesCollapsed = nowCollapsed;
+            getContext().saveSettingsDebounced();
+            lab.setAttribute('aria-expanded', String(!nowCollapsed));
+            lab.title = nowCollapsed ? 'Show story notes' : 'Hide story notes';
+            const chev = lab.querySelector('.cs_sec_chevron');
+            if (chev) {
+                chev.classList.toggle('fa-chevron-right', nowCollapsed);
+                chev.classList.toggle('fa-chevron-down', !nowCollapsed);
+            }
+        };
+        lab.addEventListener('click', toggleNotes);
+        lab.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleNotes(); }
+        });
     }
     if (!view.characters.length && !sceneBits.length && !view.location && !view.notes?.length) {
         line('Nothing recorded for the current scene yet.');
