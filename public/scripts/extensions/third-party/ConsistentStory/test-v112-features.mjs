@@ -2487,5 +2487,14 @@ ok('L182: brakes locks, interest-melted-into-nothing governance', () => {
     assert.equal(validateViolations([], { messageText: 'Interest melted into nothing for the silver birch puppet fete.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L183: gate locks, interest-wilted governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.ok(t('We should shut the gate on the cobalt meadow puppet bazaar.').includes('cobalt meadow puppet bazaar'));
+    const locks = [{ id: 'x', text: 'No more cobalt meadow puppet bazaar.' }];
+    assert.equal(validateViolations([], { messageText: 'Interest wilted for the cobalt meadow puppet bazaar.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-176 critic fixes (v1.13.81, 2026-12-09): gate/cold-
+shoulder verb locks, topic-dead-end predicates, no-whispering
+mention bans; page/ticket junk suppression; wilted/died
+governance; crowds-flocked reversal.
+
 Cycle-175 critic fixes (v1.13.80, 2026-12-09): brakes/heave-ho
 verb locks, topic-relic predicates, stop-breathing mention
 bans; venture/party junk suppression; melted-into-nothing
