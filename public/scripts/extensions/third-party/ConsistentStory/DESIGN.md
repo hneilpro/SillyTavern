@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-22 critic fixes (v1.12.27, 2026-12-08): not-cancelled/
+not-banned/not-over no longer exempt; declined/cancelled/
+dropped/banned/want governance; tired-of/fed-up/had-enough/
+can-we-drop/spare-me/knock-it-off lock forms; two-letter topics.
+
 Cycle-21 critic fixes (v1.12.26, 2026-12-08): hyphenated topics
 with trailing either; declarative is/are done/over/cancelled
 locks (sentence-alone only, so lead-in clauses mint nothing).

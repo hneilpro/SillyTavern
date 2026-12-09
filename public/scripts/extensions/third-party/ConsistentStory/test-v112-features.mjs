@@ -873,5 +873,17 @@ ok('L28: hyphen-either, declarative done/over locks', () => {
     assert.deepEqual(t('Done with rehearsals.'), ['rehearsal']);
 });
 
+ok('L29: not-cancelled not exempt, declined/cancelled governance, tired-of locks', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t("I'm tired of hearing about football."), ['football']);
+    assert.deepEqual(t('No more AI.'), ['ai']);
+    const locks = [{ id: 'x', text: 'No more overtime.' }];
+    assert.equal(validateViolations([], { messageText: 'Overtime was not cancelled, sadly.', lockedDetails: locks, state: null }).length, 1);
+    assert.equal(validateViolations([], { messageText: 'He cancelled overtime for tonight.', lockedDetails: locks, state: null }).length, 0);
+    assert.equal(validateViolations([], { messageText: 'She declined to discuss overtime.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
