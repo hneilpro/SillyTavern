@@ -1,5 +1,13 @@
 # Consistent Story — design notes
 
+Cycle-112 critic fixes (v1.13.17, 2026-12-09): are-calling-
+off, decided/plan/intend/about-cancel, getting/being/will-
+be-called-off, must/should-forget, subject-closed,
+skipping, anything-else, he/I-dropped, bring-up-final,
+there-won't-be, moved-on, subject-please, gave-up, axed,
+final/leave-it/should-talk/time-forget locks; barely-soul
+governance. Violating 48/48.
+
 Cycle-111 critic fixes (v1.13.16, 2026-12-09): they-
 scrapped, nobody-talking, all-of-us-forget, decided/plan/
 going-to/will-cancel, will-be/being-cancelled, subject-

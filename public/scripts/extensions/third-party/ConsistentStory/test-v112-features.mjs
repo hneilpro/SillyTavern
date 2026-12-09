@@ -1873,5 +1873,15 @@ ok('L118: they-scrapped/going-to-cancel/something-else locks', () => {
     assert.deepEqual(t("We're going to cancel the juniper hill farmers market."), ['juniper hill farmers market']);
 });
 
+ok('L119: are-calling-off/intend-cancel locks, barely-soul governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('We are calling the amber orchard picnic off.'), ['amber orchard picnic']);
+    assert.deepEqual(t('We intend to cancel the amber orchard picnic.'), ['amber orchard picnic']);
+    const locks = [{ id: 'x', text: 'No more amber orchard picnic.' }];
+    assert.equal(validateViolations([], { messageText: 'Barely a soul came to the amber orchard picnic.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
