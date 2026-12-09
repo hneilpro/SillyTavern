@@ -1,4 +1,4 @@
-// Consistent Story v1.13.90 — auto-generated continuity ledger for the
+// Consistent Story v1.13.91 — auto-generated continuity ledger for the
 // current chat: who is where, who holds what, conditions, relationships,
 // facts and open threads. See DESIGN.md for the full design and the
 // research behind it. Short version:
@@ -69,7 +69,7 @@ import {
     validateViolations, blockingViolations, userFlagFromViolation,
     pendingFlagFor, resolveUserFlag, escapeHtml, filterLockedOps,
     verifyLedgerAgainstText, markItemsMentioned,
-} from './story-core.js?v=1.13.90';
+} from './story-core.js?v=1.13.91';
 
 const MODULE = 'consistent_story';
 const LOG = '[ConsistentStory]';
@@ -416,6 +416,42 @@ function applyDeltaVerified(base, ops, fullText, mesId, { lockedDetails = [], se
     // play) from a stale one (v1.13.90).
     markItemsMentioned(state, fullText, mesId);
     return { state, applied, rejected, repaired };
+}
+
+// Stored-state revalidation (v1.13.91): a sticky owner-edited
+// snapshot is never re-extracted — the model never sees it again —
+// so a fact the stored state gets wrong never heals, and later
+// rules build on the wrong fact (live: Hana 8:0 stored the umbrella
+// as held with no location, although the message says she sets it
+// on a nearby table; msg 23's motionless rule then dropped it to
+// the floor). Revalidating the stored state against its OWN message
+// text with the verifier repairs exactly the text-supported facts
+// (R4 sets the umbrella on the table) and nothing else: the
+// owner's corrections survive unless the message text itself
+// contradicts them, the repair takes the same filtered + validated
+// path as model ops, and the snapshot is marked repaired so the
+// fix is visible. Deterministic and idempotent — a repaired state
+// yields no further ops on re-run — so it is safe to run on every
+// sticky touch (rebuild, backfill, chain repair, batch). Returns
+// the number of applied repair ops.
+function revalidateStoredState(storeRef, key, text, speaker, mesId) {
+    const snap = storeRef?.snapshots?.[key];
+    if (!snap?.state) return 0;
+    const repair = verifyLedgerAgainstText(snap.state, [{ text, speaker }], mesId);
+    if (!repair.ops.length) return 0;
+    const second = applyDelta(snap.state, filterLockedOps(filterSceneOps(repair.ops), storeRef.lockedDetails ?? []), text, mesId);
+    if (!second.applied.length) return 0;
+    snap.state = second.state;
+    snap.repaired = true;
+    // Record the repair ops on the delta so the snapshot's delta
+    // stays an honest record of the ops that produced this state
+    // (the applyDeltaVerified convention); reconstruction reads the
+    // stored state, not the delta, so this never double-applies.
+    if (snap.delta && Array.isArray(snap.delta.ops)) snap.delta.ops.push(...second.applied);
+    else snap.delta = { ops: [...second.applied] };
+    markItemsMentioned(snap.state, text, mesId);
+    console.log(LOG, `snapshot ${key}: revalidated stored state, repaired ${second.applied.length} op(s)`, second.applied.map(o => o.op));
+    return second.applied.length;
 }
 
 function filterSceneOps(ops) {
@@ -790,8 +826,14 @@ async function extractForMessage(mesId, { force = false, epoch = chatEpoch, stor
             // earlier truncate. Clear it here (and only here is the
             // flag cleared without re-extraction; the sticky state
             // itself is never overwritten).
-            if (existing.stale) {
-                existing.stale = false;
+            const wasStale = !!existing.stale;
+            if (wasStale) existing.stale = false;
+            // v1.13.91: revalidate the stored state against its own
+            // message text (see revalidateStoredState) — a sticky
+            // snapshot is never re-extracted, so without this a
+            // wrong stored fact never heals.
+            const repaired = revalidateStoredState(storeRef, key, text, message.name || (message.is_user ? 'User' : 'Character'), mesId);
+            if (repaired > 0 || wasStale) {
                 mirrorSnapshot(message, swipeId, existing);
                 persist();
                 refreshInjection();
@@ -805,9 +847,18 @@ async function extractForMessage(mesId, { force = false, epoch = chatEpoch, stor
         // in place (refresh hash, clear stale) instead of leaving a
         // permanently diverged snapshot that chain repair kept
         // truncating descendants over (2026-12-08 rebuild loop).
-        if (existing.hash !== hashText(text) || existing.stale) {
+        const hashChanged = existing.hash !== hashText(text);
+        const wasStale = !!existing.stale;
+        if (hashChanged || wasStale) {
             existing.hash = hashText(text);
             existing.stale = false;
+        }
+        // v1.13.91: revalidate the stored state (see
+        // revalidateStoredState) — the sticky state is never
+        // re-extracted, so this is the only live path that heals
+        // a wrong stored fact.
+        const repaired = revalidateStoredState(storeRef, key, text, message.name || (message.is_user ? 'User' : 'Character'), mesId);
+        if (repaired > 0 || hashChanged || wasStale) {
             mirrorSnapshot(message, swipeId, existing);
             persist();
             refreshInjection();
@@ -1110,6 +1161,11 @@ async function extractBatch(mesIds, { epoch = chatEpoch, storeRef = store() } = 
                 atKey.hash = hashText(entry.text);
                 atKey.stale = false;
             }
+            // v1.13.91: revalidate the stored state (see
+            // revalidateStoredState) — the batch never overwrites an
+            // owner-edited snapshot, so this is the only live path
+            // that heals a wrong stored fact mid-batch.
+            revalidateStoredState(storeRef, snapshotKey(entry.mesId, entry.swipeId), entry.text, entry.speaker, entry.mesId);
             prevKey = snapshotKey(entry.mesId, entry.swipeId);
             prevSnap = atKey;
             return;
