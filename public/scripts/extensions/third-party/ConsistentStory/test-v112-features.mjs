@@ -1120,5 +1120,13 @@ ok('L49: agreed-mention/give-rest/set-aside locks, materialised governance', () 
     assert.equal(validateViolations([], { messageText: 'The model railway exhibition never materialised.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L50: need-not/no-need-discuss locks', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('We need not discuss the harvest parade.'), ['harvest parade']);
+    assert.deepEqual(t('No need to discuss the harvest parade.'), ['harvest parade']);
+    assert.deepEqual(t('There is no need to discuss the harvest parade.'), ['harvest parade']);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

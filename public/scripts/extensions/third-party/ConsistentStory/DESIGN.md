@@ -1,5 +1,9 @@
 # Consistent Story — design notes
 
+Cycle-43 critic fixes (v1.12.48, 2026-12-08): need-not and
+no-need-to-discuss locks. 69/72 locks, 44/44 compliant, 12/12
+violating clean this cycle.
+
 Cycle-42 critic fixes (v1.12.47, 2026-12-08): agreed-mention,
 don't-raise, give-a-rest, set/put-aside, keep-bringing-up,
 discussion-end, should-avoid, want-no-mention, close-discussion

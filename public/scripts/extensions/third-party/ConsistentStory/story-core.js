@@ -1366,6 +1366,8 @@ export function lockedForbiddenTerms(details) {
         /\bshould avoid\s+(?:the\s+)?([^.!?…;,]+?)\s+altogether\b/gi,
         /\bwant no mention of\s+(?:the\s+)?([^.!?…;]+)/gi,
         /\bclose\s+(?:the\s+)?([^.!?…;,]+?)\s+discussion\b/gi,
+        /\bneed not (?:discuss|mention)\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bno need to (?:discuss|mention|bring up)\s+(?:the\s+)?([^.!?…;]+)/gi,
         /\bcan we please not\s+(?:talk about|mention|discuss)\s+(?:the\s+)?([^.!?…;?]+)/gi,
         /\bcould we not\s+(?:talk about|mention|discuss)\s+(?:the\s+)?([^.!?…;?]+)/gi,
         /\bthat is enough of\s+(?:the\s+)?([^.!?…;]+)/gi,
