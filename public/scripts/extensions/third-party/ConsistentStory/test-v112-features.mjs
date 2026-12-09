@@ -1097,5 +1097,17 @@ ok('L47: shelve-talk/stays-off locks, wide-berth/put-to-bed governance', () => {
     }
 });
 
+ok('L48: bare-avoid/not-a-word/history locks, for-the leak fixed', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('Avoid the garden show.'), ['garden show']);
+    assert.deepEqual(t('Not a word about the garden show.'), ['garden show']);
+    assert.deepEqual(t("Let's shelve the garden show."), ['garden show']);
+    const locks = [{ id: 'x', text: 'No more garden show.' }];
+    assert.equal(validateViolations([], { messageText: 'He bought tickets for the garden show.', lockedDetails: locks, state: null }).length, 1);
+    assert.equal(validateViolations([], { messageText: 'No one showed up for the garden show.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

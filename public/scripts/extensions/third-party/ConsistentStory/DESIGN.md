@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-41 critic fixes (v1.12.46, 2026-12-08): bare avoid,
+not-a-word, is-history, let's-shelve locks; for-the governance
+leak fixed (showed-up-for kept as explicit exception).
+130/134 locks, 64/64 compliant clean.
+
 Cycle-40 critic fixes (v1.12.45, 2026-12-08): shelve-X-talk,
 stays-off-agenda locks; wide-berth, skirted-around, non-starter,
 put-to-bed, brushed-aside, shut-down governance. 109/111 locks,
