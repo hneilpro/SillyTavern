@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-158 critic fixes (v1.13.63, 2026-12-09): change-subject-
+colon, is-closed colon, done-with-that-discussion, close-this-
+topic colon, bare-decided locks; attendance/people governance;
+thousands-watched reversal (now in reversal regex).
+
 Cycle-157 critic fixes (v1.13.62, 2026-12-09): move-on/enough/
 stop/seriously lead-ins, issue-finished, done-with-that-topic,
 matter-closed, close-this-topic, do-we-talk-about, bare-decided
