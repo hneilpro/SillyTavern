@@ -1004,5 +1004,18 @@ ok('L39: had-it/closed-subject/not-up-for-discussion locks, disbanded governance
     }
 });
 
+ok('L40: agreed-not/cancel-imperative locks, opted-out governance, postponed guard', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('We agreed not to discuss the violin practice.'), ['violin practice']);
+    assert.deepEqual(t('Cancel the violin practice.'), ['violin practice']);
+    assert.deepEqual(t('No violin practice allowed.'), ['violin practice']);
+    const locks = [{ id: 'x', text: 'No more violin practice.' }];
+    assert.equal(validateViolations([], { messageText: 'He opted out of the violin practice.', lockedDetails: locks, state: null }).length, 0);
+    assert.equal(validateViolations([], { messageText: 'The violin practice was voted down.', lockedDetails: locks, state: null }).length, 0);
+    assert.equal(validateViolations([], { messageText: 'The violin practice was postponed to Sunday, and everyone came.', lockedDetails: locks, state: null }).length, 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

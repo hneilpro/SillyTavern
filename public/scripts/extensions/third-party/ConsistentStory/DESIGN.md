@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-33 critic fixes (v1.12.38, 2026-12-08): agreed-not,
+don't-say-a-word, end-of-discussion, stop-reminding,
+could-you-not, promise-not, imperative cancel/call-off/scrap/
+shelve locks; opted-out/voted-down/rejected/unremarked
+governance; postponed-to-day no longer exempts.
+
 Cycle-32 critic fixes (v1.12.37, 2026-12-08): had-it-with,
 end-of-story, talk-stops, not-mentioning, closed-subject,
 will-not-hear, has-to-go, behind-us, not-up-for-discussion
