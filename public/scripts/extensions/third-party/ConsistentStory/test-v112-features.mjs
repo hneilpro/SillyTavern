@@ -1911,5 +1911,16 @@ ok('L122: axed-forgotten/decision locks, sales-terrible governance', () => {
     assert.equal(validateViolations([], { messageText: 'Sales were terrible for the tulip lane night market.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L123: forgot/done-with locks, sales-poor governance, attendance-huge reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('You forgot the bramblewood harvest parade.'), ['bramblewood harvest parade']);
+    assert.deepEqual(t("You're done with the bramblewood harvest parade."), ['bramblewood harvest parade']);
+    const locks = [{ id: 'x', text: 'No more bramblewood harvest parade.' }];
+    assert.equal(validateViolations([], { messageText: 'Sales were poor for the bramblewood harvest parade.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: 'Attendance at the bramblewood harvest parade was huge.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

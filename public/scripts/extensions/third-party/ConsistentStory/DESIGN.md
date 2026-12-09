@@ -1,5 +1,12 @@
 # Consistent Story — design notes
 
+Cycle-116 critic fixes (v1.13.21, 2026-12-09): forgot/
+given-up/done-with subjects, not-going-hold, giving-up,
+decision subjects, plan-drop, will-drop/call-off, should-
+drop, leave-this-alone, scrapped/axed passive, settled,
+another locks; turnout/sales/tiny/reviews/buzz/applauded
+governance; attendance-huge/sales-excellent reversal.
+
 Cycle-115 critic fixes (v1.13.20, 2026-12-09): axed/
 forgotten perfects, not-holding, decision subjects,
 nobody-bringing, must-drop, pronoun colon, subject-please,
