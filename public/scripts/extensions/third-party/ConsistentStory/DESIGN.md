@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-117 critic fixes (v1.13.22, 2026-12-09): contraction
+variants forgot/forgotten/given-up/done-with/not-going/
+decided/planning/intend-drop/plan-call-off/going-to/will,
+settled-comma locks; turnout/audience/sales/did-badly/
+cheered governance; still-happened/excellent/huge reversal.
+
 Cycle-116 critic fixes (v1.13.21, 2026-12-09): forgot/
 given-up/done-with subjects, not-going-hold, giving-up,
 decision subjects, plan-drop, will-drop/call-off, should-
