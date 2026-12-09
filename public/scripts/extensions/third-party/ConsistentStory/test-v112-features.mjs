@@ -2460,5 +2460,14 @@ ok('L179: put-to-bed locks, anticipation-fizzled governance', () => {
     assert.equal(validateViolations([], { messageText: 'Anticipation fizzled for the marigold harbor puppet picnic.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L180: turn-backs locks, fervour-fizzled governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.ok(t('We should turn our backs on the tangerine lighthouse puppet regatta.').includes('tangerine lighthouse puppet regatta'));
+    const locks = [{ id: 'x', text: 'No more tangerine lighthouse puppet regatta.' }];
+    assert.equal(validateViolations([], { messageText: 'Fervour fizzled for the tangerine lighthouse puppet regatta.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

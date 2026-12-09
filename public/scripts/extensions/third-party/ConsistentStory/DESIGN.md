@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-173 critic fixes (v1.13.78, 2026-12-09): turn-backs/
+wide-berth verb locks, topic-done-for predicates, no-alluding
+mention bans; curtain/situation junk suppression; fervour/
+dwindled-away governance; everyone-loved-it reversal.
+
 Cycle-172 critic fixes (v1.13.77, 2026-12-09): put-to-bed/
 stifle verb locks, topic-kaput predicates, stop-chatting
 mention bans; plug/material/content junk suppression;
