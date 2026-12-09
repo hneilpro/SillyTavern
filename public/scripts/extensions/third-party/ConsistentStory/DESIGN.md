@@ -1,5 +1,11 @@
 # Consistent Story — design notes
 
+Cycle-48 critic fixes (v1.12.53, 2026-12-09): -ing noun topics
+(tasting/signing class) preserved; insist-on-no, henceforth,
+shall-not-be-mentioned, hear-no-more, silence-on, closing-door,
+chapter-closed, mean-it, tolerate, hereby-cancelled,
+here-on-out, favour-drop, hear-nothing locks.
+
 Cycle-47 critic fixes (v1.12.52, 2026-12-09): appreciate-if,
 not-something-we-discuss, stays-unmentioned, want-left-alone,
 not-another-word-on, must-stay-out, asking-not-to,

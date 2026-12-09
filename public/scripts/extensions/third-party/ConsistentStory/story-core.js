@@ -1429,6 +1429,19 @@ export function lockedForbiddenTerms(details) {
         /(?:^|[.!?…;]\s*)(?:the\s+)?([^.!?…;,]+?)\s+is not to come up\b/gi,
         /(?:^|[.!?…;]\s*)(?:the\s+)?([^.!?…;,]+?)\s+conversation ends now\b/gi,
         /\bputting\s+(?:the\s+)?([^.!?…;,]+?)\s+behind us\b/gi,
+        /\binsist on no\s+([^.!?…;]+)/gi,
+        /\bhenceforth,\s*no\s+([^.!?…;]+)/gi,
+        /(?:^|[.!?…;]\s*)(?:the\s+)?([^.!?…;,]+?)\s+shall not be mentioned\b/gi,
+        /\bhear no more of\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bsilence on\s+(?:the\s+)?([^.!?…;,]+)/gi,
+        /\bclosing the door on\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /(?:^|[.!?…;]\s*)(?:the\s+)?([^.!?…;,]+?)\s+chapter is closed\b/gi,
+        /(?:^|[.!?…;]\s*)no\s+([^.!?…;,]+),\s*and i mean it\b/gi,
+        /\bwill not tolerate\s+([^.!?…;,]+?)\s+talk\b/gi,
+        /(?:^|[.!?…;]\s*)(?:the\s+)?([^.!?…;,]+?)\s+is hereby cancelled\b/gi,
+        /\bfrom here on out,\s*no\s+([^.!?…;]+)/gi,
+        /\bdo me a favou?r and drop\s+(?:the\s+)?([^.!?…;]+)/gi,
+        /\bhear nothing more about\s+(?:the\s+)?([^.!?…;]+)/gi,
         /\bcan we please not\s+(?:talk about|mention|discuss)\s+(?:the\s+)?([^.!?…;?]+)/gi,
         /\bcould we not\s+(?:talk about|mention|discuss)\s+(?:the\s+)?([^.!?…;?]+)/gi,
         /\bthat is enough of\s+(?:the\s+)?([^.!?…;]+)/gi,
@@ -1482,7 +1495,7 @@ export function lockedForbiddenTerms(details) {
                 // negation ("and no more foghorn" split residue).
                 const cleaned = part.replace(/\s+(?:at|during|before|after)\s+.*$/i, '').replace(/\s+(?:in|on|for|from|between)\s+(?:the|this|that|her|his|their|us|work|home)\b.*$/i, '')
                     .replace(/^\s*(?:no more|also)\s+/i, '')
-                    .replace(/^(?!\s*(?:the|a|an)\s+\w+ing\s*$)(.*?)\s+(?!wedding|meeting|king|ring|building|morning|evening|thing|string|spring)\w+ing\s*$/i, '$1');
+                    .replace(/^(?!\s*(?:the|a|an)\s+\w+ing\s*$)(.*?)\s+(?!wedding|meeting|king|ring|building|morning|evening|thing|string|spring|tasting|signing|reading|painting|drawing|screening|showing|opening|gathering|outing|shopping|fishing|hunting|camping|hiking|swimming|training|coaching|tutoring|gardening|knitting|sewing|baking|cooking|dancing|singing|acting|writing|planning|fundraising)\w+ing\s*$/i, '$1');
                 // Hyphenated topics keep their stopwords
                 // ("state-of-the-art rig" must not collapse to
                 // "state art rig" — cycle-4).

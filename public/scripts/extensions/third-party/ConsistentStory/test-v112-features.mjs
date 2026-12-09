@@ -1176,5 +1176,16 @@ ok('L54: appreciate/stays-unmentioned/left-alone locks, forgot-not guard', () =>
     assert.equal(validateViolations([], { messageText: 'No discussion of the moonlit bookbinding workshop occurred.', lockedDetails: locks, state: null }).length, 0);
 });
 
+ok('L55: ing-noun topics preserved, insist/henceforth locks', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('No more cider tasting.'), ['cider tasting']);
+    assert.deepEqual(t('I insist on no orchard tour.'), ['orchard tour']);
+    assert.deepEqual(t('Henceforth, no orchard tour.'), ['orchard tour']);
+    const locks = [{ id: 'x', text: 'No more cider tasting.' }];
+    assert.equal(validateViolations([], { messageText: 'The cider tasting was cancelled.', lockedDetails: locks, state: null }).length, 0);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
