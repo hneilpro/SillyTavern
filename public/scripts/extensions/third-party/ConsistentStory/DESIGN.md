@@ -1,5 +1,8 @@
 # Consistent Story — design notes
 
+Cycle-73 critic fixes (v1.12.78, 2026-12-09): no-discussion-
+occurred-about governance. Locks/reversal fully clean.
+
 Cycle-72 critic fixes (v1.12.77, 2026-12-09): lead-in/colon
 bare-no, from/starting-today strips, buried/dead declaratives,
 talks-about locks. Governance/reversal fully clean.

@@ -1469,5 +1469,12 @@ ok('L79: lead-in/colon bare-no, buried/dead, talks-about locks', () => {
     assert.deepEqual(t('No one talks about the marble orchard picnic.'), ['marble orchard picnic']);
 });
 
+ok('L80: no-discussion-occurred-about governance', () => {
+    const validateViolations = need('validateViolations');
+    const locks = [{ id: 'x', text: 'No more amber willow bookbindery.' }];
+    for (const m of ['No discussion occurred about the amber willow bookbindery.', 'No mention occurred of the amber willow bookbindery.'])
+        assert.equal(validateViolations([], { messageText: m, lockedDetails: locks, state: null }).length, 0, m);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
