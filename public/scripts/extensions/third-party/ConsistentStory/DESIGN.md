@@ -1,5 +1,16 @@
 # Consistent Story — design notes
 
+Cycle-96 critic fixes (v1.13.1, 2026-12-09): six-feet-
+under/grave, as-buried/dead, file-archived, zero-word,
+chapter/curtain/silence-talk, matter-finished, vault,
+score-out, over-with, change-topic, all-but, verboten,
+nobody-bring, thou-shalt, pledge/resolve, deal/house,
+outside/elsewhere/away/begone/adieu/RIP/inter/entomb,
+hold-forever, kill/destroy verb cluster locks; shrugs/
+yawns/claps/stir/thrill/hype/unbooked/flop/halted/killed
+governance; then-praised/hailed reversal; year/week
+double-negation.
+
 Cycle-95 critic fixes (v1.13.0, 2026-12-09): laid-to-rest,
 as-settled, file-closed, shall-speak, pretend-real,
 zero-talk, bid-adieu, away/archives/past, score-through,

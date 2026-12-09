@@ -1711,5 +1711,16 @@ ok('L102: laid-to-rest/zero-talk/nix locks, shrugs governance, ignored-applauded
     assert.ok(validateViolations([], { messageText: 'The crimson accordion regatta was ignored, then applauded.', lockedDetails: locks, state: null }).length >= 1);
 });
 
+ok('L103: six-feet-under/verboten/destroy locks, shrugs-met governance, praised reversal', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('The violet trombone picnic is six feet under.'), ['violet trombone picnic']);
+    assert.deepEqual(t('Destroy the violet trombone picnic.'), ['violet trombone picnic']);
+    const locks = [{ id: 'x', text: 'No more violet trombone picnic.' }];
+    assert.equal(validateViolations([], { messageText: 'Shrugs met the violet trombone picnic.', lockedDetails: locks, state: null }).length, 0);
+    assert.ok(validateViolations([], { messageText: 'The violet trombone picnic was ignored, then praised.', lockedDetails: locks, state: null }).length >= 1);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
