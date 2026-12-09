@@ -957,5 +957,17 @@ ok('L35: for-the-last-time/refuse locks, has-been governance, scoped ban', () =>
     assert.equal(validateViolations([], { messageText: 'The chess tournament was banned from the hall, so they held it outside.', lockedDetails: locks, state: null }).length, 1);
 });
 
+ok('L36: forbid/cancelled-from-now locks, was-off/stayed-away governance', () => {
+    const lockedForbiddenTerms = need('lockedForbiddenTerms');
+    const validateViolations = need('validateViolations');
+    const t = text => lockedForbiddenTerms([{ id: 'a', text }]).map(x => x.term);
+    assert.deepEqual(t('I forbid any mention of the dentist.'), ['dentist']);
+    assert.deepEqual(t('Dentist appointments are cancelled from now on.'), ['dentist appointment']);
+    const locks = [{ id: 'x', text: 'No more dentist appointments.' }];
+    for (const msg of ['The dentist appointment was off the table.', 'He stayed away from the dentist appointment.', "There won't be a dentist appointment.", 'Discussion of the dentist appointment was avoided.']) {
+        assert.equal(validateViolations([], { messageText: msg, lockedDetails: locks, state: null }).length, 0, msg);
+    }
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

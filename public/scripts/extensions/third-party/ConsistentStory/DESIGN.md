@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-29 critic fixes (v1.12.34, 2026-12-08): forbid-mention
+and cancelled-from-now-on locks; was-off-table, stayed-away,
+won't-be, discussion-avoided governance. Lock parsing 38/40
+clean this cycle.
+
 Cycle-28 critic fixes (v1.12.33, 2026-12-08): for-the-last-time,
 seriously-drop, give-a-miss, is-out/no-go, not-going, refuse,
 don't-even-think, never-again-suffix, please-stop-with locks;
