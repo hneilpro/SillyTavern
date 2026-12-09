@@ -283,10 +283,15 @@ function repairedState(state, text, speaker) {
 await test('G11: a strip with no outfit op is repaired to an empty outfit', () => {
     const { state, ops } = repairedState(verifierState(),
         'Mara slides the crimson dress down and stands there, completely naked.', 'Mara');
-    assert.equal(ops.length, 1, `expected exactly one repair op, got ${JSON.stringify(ops)}`);
+    // v1.13.86: stripping also drops what she was holding (R6) — the
+    // emerald silk scarf is set aside with the outfit.
+    assert.equal(ops.length, 2, `expected two repair ops, got ${JSON.stringify(ops)}`);
     assert.equal(ops[0].op, 'set_outfit');
     assert.deepEqual(ops[0].items, []);
+    assert.equal(ops[1].op, 'drop_item');
+    assert.equal(ops[1].item, 'emerald silk scarf');
     assert.deepEqual(state.characters['Mara'].outfit, []);
+    assert.equal(state.items['emerald-silk-scarf'].status, 'dropped');
     assert.equal(state.characters['Tom'].outfit[0].name, 'linen shirt', 'repair must not touch another character');
 });
 

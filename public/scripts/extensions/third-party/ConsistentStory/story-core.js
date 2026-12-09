@@ -169,8 +169,41 @@ export function outfitItemStates(outfit, itemName) {
 // (normalizeState) and on render (panel / scene line), so a
 // ledger already holding duplicates cleans up everywhere it is
 // shown or injected without a storage rewrite.
+// Location words that mark a trailing place qualifier (v1.13.86):
+// "shirt on the floor" and "shirt (on the floor in the green room)"
+// are the same object — the qualifier is a state of the item, not a
+// second item. Only a phrase that reads as a place counts, so a
+// colour or material qualifier ("shirt in red") never collapses.
+const SCENE_OBJECT_PLACE_WORDS = new Set([
+    'floor', 'table', 'room', 'bathroom', 'kitchen', 'bedroom', 'tile',
+    'ground', 'shelf', 'counter', 'desk', 'chair', 'couch', 'bed',
+    'nightstand', 'door', 'window', 'wall', 'corner', 'hallway', 'venue',
+    'stage', 'bus', 'shower', 'sink', 'closet', 'wardrobe', 'dresser',
+    'sofa',
+]);
 export function sceneObjectBase(entry) {
-    return String(entry ?? '').replace(/\s*\([^)]*\)\s*$/, '').trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ');
+    let s = String(entry ?? '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+    // Strip a trailing location-phrase qualifier: "shirt on the
+    // floor" -> "shirt". Only when the phrase after the preposition
+    // names a place (see SCENE_OBJECT_PLACE_WORDS).
+    const m = /\s+(on|in|at|near|beside|under|behind|inside)\s+(.+)$/i.exec(s);
+    if (m) {
+        const tailWords = m[2].toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
+        if (tailWords.some(w => SCENE_OBJECT_PLACE_WORDS.has(w))) {
+            const head = s.slice(0, m.index).trim();
+            if (head) s = head;
+        }
+    }
+    return s.toLowerCase().replace(/[^a-z0-9]+/g, ' ');
+}
+
+// True when the entry carries a qualifier the base strips (a
+// trailing parenthetical or a trailing location phrase) — the
+// qualified form carries strictly more information, so it wins
+// a dedupe collision.
+function sceneObjectIsQualified(entry) {
+    const full = String(entry ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ');
+    return sceneObjectBase(entry) !== full;
 }
 
 export function dedupeSceneObjects(list) {
@@ -181,14 +214,17 @@ export function dedupeSceneObjects(list) {
         if (!entry) continue;
         const base = sceneObjectBase(entry);
         if (!base) continue;
-        const qualified = /\([^)]*\)\s*$/.test(entry);
+        const qualified = sceneObjectIsQualified(entry);
         if (!indexByBase.has(base)) {
             indexByBase.set(base, out.length);
             out.push(entry);
             continue;
         }
         const idx = indexByBase.get(base);
-        if (qualified && !/\([^)]*\)\s*$/.test(out[idx])) out[idx] = entry;
+        // When both are qualified, the longer one wins — it carries
+        // more information ("shirt (on the floor in the green room)"
+        // over "shirt on the floor").
+        if (qualified && (!sceneObjectIsQualified(out[idx]) || entry.length > out[idx].length)) out[idx] = entry;
     }
     return out;
 }
@@ -211,6 +247,7 @@ export function emptyState() {
 export function normalizeState(state) {
     if (!state || typeof state !== 'object') return emptyState();
     if (!Array.isArray(state.notes)) state.notes = [];
+    state.notes = dedupeNotes(state.notes);
     // Note-id repair (gap fix G1, 2026-12-05): states stored before
     // the minting fix can hold duplicate note ids (two notes minted
     // at the cap in one message). Re-mint each later duplicate with
@@ -398,14 +435,115 @@ function missingField(op) {
 // check is deliberately narrow — a leading movement verb, an
 // origin ("from ..."), or a direction ("toward ...") — so real
 // places ("inside the garden room", "behind Mara") pass.
-const MOVEMENT_OPENERS = new Set(['moved', 'went', 'came', 'stepped', 'walked', 'ran', 'headed', 'turned', 'emerged', 'advanced', 'retreated', 'slipped', 'crept', 'rushed', 'dashed', 'strolled', 'wandered', 'approached', 'followed', 'shifted', 'slid', 'drifted', 'hurried', 'marched', 'strode', 'tiptoed', 'stumbled', 'lunged', 'darted', 'raced', 'ambled', 'shuffled', 'limped', 'hobbled', 'crawled', 'climbed', 'descended', 'crossed', 'entered', 'exited', 'arrived', 'returned', 'stood', 'sat', 'lay', 'knelt', 'crouched', 'rose', 'sank', 'fell']);
+const MOVEMENT_OPENERS = new Set(['moved', 'went', 'came', 'stepped', 'walked', 'ran', 'headed', 'turned', 'emerged', 'advanced', 'retreated', 'slipped', 'crept', 'rushed', 'dashed', 'strolled', 'wandered', 'approached', 'followed', 'shifted', 'slid', 'drifted', 'hurried', 'marched', 'strode', 'tiptoed', 'stumbled', 'lunged', 'darted', 'raced', 'ambled', 'shuffled', 'limped', 'hobbled', 'crawled', 'climbed', 'descended', 'crossed', 'entered', 'exited', 'arrived', 'returned', 'stood', 'sat', 'lay', 'knelt', 'crouched', 'rose', 'sank', 'fell', 'kneeling', 'standing', 'sitting', 'lying', 'crouching', 'leaning', 'bowing', 'bending', 'squatting', 'reclining', 'perching']);
 export function looksLikeMovementPhrase(text) {
     const t = String(text ?? '').trim().toLowerCase();
     if (!t) return false;
     const first = t.split(/\s+/, 1)[0].replace(/[^a-z]/g, '');
     if (MOVEMENT_OPENERS.has(first)) return true;
+    // A "X position" is a posture, not a place ("kneeling position
+    // in front of Mara" is where the body is, not where it is).
+    if (/\bposition\b/.test(t)) return true;
     if (t.startsWith('from ')) return true;
     if (t.includes(' toward ') || t.includes(' towards ')) return true;
+    return false;
+}
+
+// Note-motif words (v1.13.86): the distinctive stemmed content
+// words of a note. Two notes sharing one are the same motif — the
+// rule is one note per motif, so a second note on the same motif
+// is a duplicate, not a new detail. Stems are light (common
+// suffixes only); the 6-letter bar keeps short generic words
+// ("band", "used", "shame") from counting as a motif.
+const NOTE_STOPWORDS = new Set(['the', 'a', 'an', 'and', 'or', 'but', 'of', 'to', 'in', 'on', 'for', 'with', 'as', 'at', 'by', 'from', 'that', 'this', 'these', 'those', 'she', 'her', 'he', 'his', 'him', 'they', 'their', 'them', 'it', 'its', 'is', 'was', 'are', 'were', 'be', 'been', 'has', 'have', 'had', 'will', 'would', 'can', 'could', 'not', 'no', 'very', 'just', 'about', 'into', 'over', 'under', 'after', 'before', 'when', 'while', 'you', 'your', 'i', 'my', 'me', 'we', 'our', 'us', 'who', 'whom', 'which', 'what', 'where', 'why', 'how', 'all', 'any', 'some', 'none', 'each', 'every', 'both', 'either', 'neither', 'one', 'two', 'first', 'second', 'something', 'anything', 'everything', 'nothing', 'someone', 'anyone', 'everyone', 'another', 'because', 'through', 'between', 'without', 'within', 'around', 'during', 'still', 'again', 'never', 'always', 'often', 'quite', 'really', 'actually', 'simply', 'almost', 'already', 'finally', 'suddenly', 'slowly', 'quickly', 'gently', 'softly', 'quietly', 'carefully', 'completely', 'entirely', 'totally', 'fully', 'mostly', 'nearly', 'detail', 'details', 'number', 'worth', 'remember', 'remembering', 'remembered', 'thing', 'things', 'stuff', 'moment', 'moments', 'scene', 'message', 'story', 'event', 'events', 'place', 'time', 'way', 'ways', 'part', 'parts', 'fact', 'facts', 'note', 'notes']);
+function noteStem(word) {
+    let w = String(word ?? '').toLowerCase().replace(/[^a-z]/g, '');
+    if (w.length > 5 && w.endsWith('ing')) w = w.slice(0, -3);
+    else if (w.length > 4 && w.endsWith('ed')) w = w.slice(0, -2);
+    else if (w.length > 4 && w.endsWith('ism')) w = w.slice(0, -3);
+    else if (w.length > 4 && w.endsWith('ity')) w = w.slice(0, -3);
+    else if (w.length > 4 && w.endsWith('ies')) w = w.slice(0, -3) + 'y';
+    else if (w.length > 3 && w.endsWith('ly')) w = w.slice(0, -2);
+    else if (w.length > 3 && w.endsWith('es')) w = w.slice(0, -2);
+    else if (w.length > 3 && w.endsWith('s')) w = w.slice(0, -1);
+    if (w.length > 5 && w.endsWith('e')) w = w.slice(0, -1);
+    return w;
+}
+export function noteMotifWords(text) {
+    const words = normalizeForMatch(text).split(' ').filter(Boolean);
+    const out = new Set();
+    for (const w of words) {
+        if (NOTE_STOPWORDS.has(w)) continue;
+        const stem = noteStem(w);
+        if (stem.length >= 6) out.add(stem);
+    }
+    return out;
+}
+// Meta-summary phrasing (v1.13.86): a note that says what the
+// message ESTABLISHED or REVEALED is a summary of the message,
+// not the rare specific detail the rule requires.
+const NOTE_SUMMARY_RES = [
+    /\bis\s+(?:established|revealed|shown|confirmed|made clear)\b/i,
+    /\bwe\s+learn\b/i,
+    /\bthis\s+(?:shows|reveals|establishes|moment|scene|message|confession)\b/i,
+    /\bin\s+this\s+(?:scene|message|moment)\b/i,
+    /\braw\s+confession\b/i,
+    /\bis\s+a\s+summary\b/i,
+];
+export function noteIsSummaryLike(text) {
+    return NOTE_SUMMARY_RES.some(re => re.test(String(text ?? '')));
+}
+// Note dedupe on read (v1.13.86): stored notes that repeat a motif
+// or read like summaries are hidden from the panel and the prompt,
+// even when they predate the validateOp enforcement — the ledger
+// already holding duplicates cleans up everywhere it is shown or
+// injected without a storage rewrite. First note per motif wins;
+// summary-like notes drop.
+function dedupeNotes(notes) {
+    const out = [];
+    const seen = new Set();
+    for (const n of Array.isArray(notes) ? notes : []) {
+        if (!n || typeof n !== 'object') continue;
+        const text = String(n.text ?? '').trim();
+        if (!text) continue;
+        if (noteIsSummaryLike(text)) continue;
+        const motifs = noteMotifWords(text);
+        let dup = false;
+        for (const m of motifs) if (seen.has(m)) { dup = true; break; }
+        if (dup) continue;
+        for (const m of motifs) seen.add(m);
+        out.push(n);
+    }
+    return out;
+}
+
+// Outfit hygiene (v1.13.86): an outfit is garments/accessories,
+// never a verb phrase or a description of what the character is
+// doing. "stretching and fixing his collar" names no garment and
+// starts with a gerund — it is not an outfit, and storing it makes
+// the panel present an action as clothing. A leading gerund is
+// only a problem when the phrase is a clause (gerund + possessive
+// or "and"); a descriptive participle before a garment ("dripping
+// wet shirt") is a real outfit.
+export function outfitTextIsGarbage(text) {
+    const s = String(text ?? '').trim().replace(/^wearing\s+/i, '');
+    if (!s) return false;
+    if (/^(?:completely |fully |totally |stark )?(naked|none|nothing|nude|bare|unclothed)\b/i.test(s)) return false;
+    const words = normalizeForMatch(s).split(' ').filter(Boolean);
+    const hasGarment = words.some(w => VERIFIER_GARMENTS.has(w));
+    const first = words[0] ?? '';
+    // Gerund-led only: an action, not an outfit. A bare "no garment
+    // noun" test was too strict — "outfit number 0", "a red outfit"
+    // and "her travelling clothes" name no garment from the
+    // verifier's list but are still outfits. The gerund is the
+    // signal: "stretching and fixing his collar" and "adjusting her
+    // blazer" are clauses; a descriptive participle before a garment
+    // ("dripping wet shirt") is a real outfit.
+    if (/ing$/.test(first) && first.length >= 5) {
+        if (!hasGarment) return true;
+        const second = words[1] ?? '';
+        if (['her', 'his', 'their', 'my', 'the', 'a', 'and'].includes(second)) return true;
+    }
     return false;
 }
 
@@ -417,6 +555,12 @@ export function validateOp(op, state, messageText) {
     const missing = missingField(op);
     if (missing) return missing;
     if (op.op === 'move' && looksLikeMovementPhrase(op.to)) return 'move target is a movement description, not a place';
+    if (op.op === 'set_outfit' && typeof op.outfit === 'string' && outfitTextIsGarbage(op.outfit)) return 'set_outfit text is a verb phrase or names no garment, not an outfit';
+    if (op.op === 'set_outfit' && Array.isArray(op.items)) {
+        for (const it of op.items) {
+            if (it && typeof it.name === 'string' && outfitTextIsGarbage(it.name)) return 'set_outfit item name is a verb phrase or names no garment, not an outfit';
+        }
+    }
     if (op.op === 'set_scene' && typeof op.location === 'string' && looksLikeMovementPhrase(op.location)) return 'scene location is a movement description, not a place';
     if (op.op === 'add_note') {
         // Notes stay SMALL by validation, not by clipping after the
@@ -425,6 +569,18 @@ export function validateOp(op, state, messageText) {
         if (String(op.text).trim().length > NOTE_MAX_CHARS) return `add_note text exceeds ${NOTE_MAX_CHARS} characters`;
         const notes = Array.isArray(state?.notes) ? state.notes : [];
         if (notes.some(n => String(n?.text ?? '').trim() === String(op.text).trim())) return 'duplicate note';
+        // Motif + summary enforcement (v1.13.86): one note per
+        // motif, and never a summary of the message. Four notes on
+        // the same professionalism-eroding motif all landed because
+        // only exact-text duplicates were rejected.
+        if (noteIsSummaryLike(op.text)) return 'add_note reads like a summary of the message, not a rare specific detail';
+        const newMotifs = noteMotifWords(op.text);
+        for (const n of notes) {
+            const oldMotifs = noteMotifWords(n?.text ?? '');
+            for (const m of newMotifs) {
+                if (oldMotifs.has(m)) return `add_note repeats the motif "${m}" an earlier note already recorded`;
+            }
+        }
     }
     if (op.op === 'set_item_status' && op.item) {
         const item = state.items[itemIdFromName(op.item)];
@@ -471,6 +627,38 @@ export function validateOp(op, state, messageText) {
     return null;
 }
 
+// Scene-time hygiene (v1.13.86): a time is a phase or a clock
+// reading, never an action clause. The model writes mid-scene
+// framing into the time field ("after Joren has finished, during
+// Ren's use of Mara") — that is not a time, and storing it makes
+// the panel state the story's action as its clock. cleanSceneTime
+// drops the non-time segments (action clauses, bare state words,
+// parenthetical hedges) and returns the remaining time, or null
+// when nothing time-like survives — in which case the stored time
+// is left alone (an empty or invalid time never clobbers a good one).
+const SCENE_TIME_BAD_SEGMENT_RES = [
+    /\bduring\b[^,]*\b(use|thrust|kiss|sex|fuck)\b/i,
+    /\buse\s+of\b/i,
+    /\bwhile\b/i,
+    /\bhas\s+(?:finished|just)\b/i,
+    /^\s*as\s+(?:he|she|they)\b/i,
+    /^\s*as\s+\S+\s+\w+s\b/i,
+];
+const SCENE_TIME_STATE_WORDS = new Set(['recovering', 'exhausted', 'spent', 'resting', 'waiting', 'standing', 'sitting', 'lying', 'kneeling']);
+export function cleanSceneTime(time) {
+    const s = String(time ?? '').trim();
+    if (!s) return null;
+    const segments = s.split(',').map(x => x.trim().replace(/\s*\([^)]*\)\s*/g, '').trim()).filter(Boolean);
+    const kept = [];
+    for (const seg of segments) {
+        if (SCENE_TIME_BAD_SEGMENT_RES.some(re => re.test(seg))) continue;
+        const words = seg.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
+        if (words.length === 1 && SCENE_TIME_STATE_WORDS.has(words[0])) continue;
+        kept.push(seg);
+    }
+    return kept.length ? kept.join(', ') : null;
+}
+
 // Apply ONE already-validated op to state, mutating it. Shared by
 // applyDelta (live extraction) and replayDelta (checkpoint
 // reconstruction) so the two paths can never drift apart: replaying
@@ -481,7 +669,10 @@ function applyOpUnchecked(state, op, mesId) {
     switch (op.op) {
         case 'set_scene':
             if (typeof op.location === 'string') state.scene.location = op.location;
-            if (typeof op.time === 'string') state.scene.time = op.time;
+            if (typeof op.time === 'string') {
+                const cleaned = cleanSceneTime(op.time);
+                if (cleaned) state.scene.time = cleaned;
+            }
             if (Array.isArray(op.present)) state.scene.present = op.present.filter(x => typeof x === 'string');
             // Scene objects (v1.5.0): the full current list of notable
             // physical objects in the scene, replaced wholesale like
@@ -516,7 +707,14 @@ function applyOpUnchecked(state, op, mesId) {
             // message never mentions clothing. A hedge is not a fact —
             // drop the op instead of storing prose as an outfit.
             if (/^(not specified|unspecified|unknown|not mentioned|not stated)\b/i.test(outfit)) break;
-            ensureCharacter(state, op.entity).outfit = /^(?:completely |fully |totally |stark )?(naked|none|nothing|nude|bare|unclothed)(?: at all)?$/i.test(outfit) ? [] : outfit;
+            // A string that STARTS with a nudity word is a nude
+            // outfit even when the model appends a parenthetical
+            // ("naked (bare, dark hair...)") — the old test required
+            // the string to END with the word, so it stored the prose
+            // verbatim and the panel rendered "wearing naked (...)".
+            // A bare adjective after the word ("bare shoulders") is
+            // partial and does NOT count.
+            ensureCharacter(state, op.entity).outfit = /^(?:completely |fully |totally |stark )?(naked|none|nothing|nude|bare|unclothed)(?:\s+at all)?(?:\s*\([^)]*\))?\s*$/i.test(outfit) ? [] : outfit;
             break;
         }
         case 'set_condition':
@@ -535,6 +733,7 @@ function applyOpUnchecked(state, op, mesId) {
             if (!state.items[id]) state.items[id] = { name: String(op.item), holder: null, location: null, status: 'held' };
             state.items[id].holder = holder || null;
             state.items[id].location = null;
+            state.items[id].lastMentioned = mesId;
             if (state.items[id].status === 'gone') state.items[id].status = 'held';
             if (holder) ensureCharacter(state, holder).holding.push(id);
             break;
@@ -548,12 +747,14 @@ function applyOpUnchecked(state, op, mesId) {
             state.items[id].holder = null;
             state.items[id].location = String(op.location ?? state.scene.location ?? '');
             state.items[id].status = 'dropped';
+            state.items[id].lastMentioned = mesId;
             break;
         }
         case 'set_item_status': {
             const id = itemIdFromName(op.item);
             if (state.items[id]) {
                 state.items[id].status = String(op.status ?? state.items[id].status);
+                state.items[id].lastMentioned = mesId;
                 if (op.status === 'gone') {
                     state.items[id].holder = null;
                     for (const c of Object.values(state.characters)) {
@@ -693,18 +894,21 @@ const VERIFIER_NUDITY_RES = [
     /\b(?:completely|fully|totally|stark|utterly)\s+(?:naked|nude|bare)\b/i,
     /\b(?:stands?|standing|lies|lying)\s+there,?\s+(?:completely\s+)?(?:naked|nude|bare)\b/i,
     /\bstripped\s+bare\b/i,
+    // A sentence that IS just the word ("Bare." after a look) is a
+    // total-nudity statement, not a fragment.
+    /^\s*(?:naked|nude|bare)\s*[.!?…]?\s*$/i,
 ];
 
 // Removal verbs. The garment match is the real guard (a verb alone
 // proves nothing — "she removes the charcoal from the grill" is
 // not an undressing), so adjacency to the garment is not required.
 const VERIFIER_REMOVAL_VERB_RE =
-    /\b(?:slides?|slips?|steps?\s+out\s+of|removes?|takes?\s+off|pulls?\s+off|strips?\s+off|peels?\s+off|sheds?|discards?|doffs?)\b/i;
+    /\b(?:slides?|slips?|steps?\s+out\s+of|removes?|takes?\s+off|takes?\s+down|takes?\s+away|pulls?\s+off|pulls?\b[^.]{0,20}\bup\b|lifts?\s+(?:off|up|away)|strips?\s+off|peels?\s+off|sheds?|discards?|doffs?)\b/i;
 
 // Drop / set-aside verbs. "eases ... free" is the one
 // non-adjacent form: the item sits between the verb and "free".
 const VERIFIER_DROP_VERB_RE =
-    /\b(?:sets?\s+aside|puts?\s+down|puts?\s+aside|puts?\s+away|drops?|tosses?\s+aside|lays?\s+down|places?\s+down|eases?\b[^.]{0,40}\bfree)\b/i;
+    /\b(?:sets?\s+aside|sets?\s+down|puts?\s+down|puts?\s+aside|puts?\s+away|drops?|tosses?\b[^.]{0,30}\baside\b|lays?\s+down|places?\s+down|eases?\b[^.]{0,40}\bfree)\b/i;
 
 // Departure verbs. The subject (the names before the verb) is
 // resolved separately — a bare "they are gone" names nobody.
@@ -714,6 +918,19 @@ const VERIFIER_DEPARTURE_RES = [
     /\bhas\s+left\b/i,
     /\bhave\s+left\b/i,
     /\bleft\s+the\s+(?:room|house|building|venue|garden\s+room|green\s+room)\b/i,
+    // Movement-form departures (v1.13.86): the story says "steps
+    // away", "turns toward the door", "heads toward the door" far
+    // more often than "is gone" — the narrow list missed every one.
+    /\bsteps?\s+away\b/i,
+    /\bturns?\s+away\b/i,
+    /\bturns?\s+toward\s+the\s+door\b/i,
+    /\bheads?\s+toward\s+the\s+door\b/i,
+    /\bheads?\s+out\b/i,
+    /\bsteps?\s+out\b/i,
+    /\bwalks?\s+(?:out|away)\b/i,
+    /\bleaves?\s+(?:the\s+)?(?:room|house|building|venue|green\s+room|garden\s+room)\b/i,
+    /\bexits?\b/i,
+    /\bdeparts?\b/i,
 ];
 
 // Words that may appear capitalised in a departure subject without
@@ -842,6 +1059,120 @@ function verifierSameItems(a, b) {
         && JSON.stringify([...item.states].sort()) === JSON.stringify([...nb[i].states].sort()));
 }
 
+// Ledger-aware head-noun match (v1.13.86): a sentence may name a
+// held item by its bare head noun ("umbrella" for "black umbrella")
+// when that noun is UNIQUE among the ledger's items — no other
+// item shares it. The full-name / two-word-run rule stays the
+// default (a bare "shirt" must never match a merch t-shirt when
+// another shirt is in play), and a head noun shared by two items
+// is ambiguous, so it never matches either.
+function verifierHeadNounMatch(name, sentence, items) {
+    const words = normalizeForMatch(name).split(' ').filter(Boolean);
+    const head = words[words.length - 1];
+    if (!head || head.length < 5) return false;
+    const norm = ` ${normalizeForMatch(sentence)} `;
+    if (!norm.includes(` ${head} `)) return false;
+    for (const other of Object.values(items ?? {})) {
+        if (!other?.name || other.name === name) continue;
+        const owords = normalizeForMatch(other.name).split(' ').filter(Boolean);
+        if (owords[owords.length - 1] === head) return false;
+    }
+    return true;
+}
+
+// Where the sentence says the item goes (v1.13.86): "sets it down
+// on a nearby table" names the place; without one, the scene
+// location is the fallback (the old behaviour).
+function verifierDropLocation(sentence, sceneLocation) {
+    const m = /\b(?:on|in|at|near|beside|under|behind)\s+(?:(?:a|an|the|nearby)\s+)*(table|floor|couch|bed|desk|counter|shelf|chair|nightstand|dresser|ground|tile|box|boxes)\b/i.exec(sentence);
+    if (!m) return sceneLocation ?? '';
+    return m[0].trim();
+}
+
+// The floor of a scene, for items set aside when a character is
+// stripped or goes limp: "inside the green room" -> "on the floor
+// in the green room"; "steam-filled bathroom" -> "on the floor in
+// the steam-filled bathroom".
+function verifierFloorLocation(sceneLocation) {
+    const loc = String(sceneLocation ?? '').trim().replace(/^(inside|in)\s+/i, '');
+    return loc ? `on the floor in ${loc}` : 'on the floor';
+}
+
+// Resolve a message's speaker name to the ledger character it
+// is: the user writes as "Ren" while the ledger keys the
+// character "you (Ren)". Either direction of a name-token match
+// resolves it; an already-present name passes through.
+function verifierResolveSpeaker(speaker, present) {
+    if (!speaker) return null;
+    if (present.includes(speaker)) return speaker;
+    for (const n of present) {
+        if (verifierMentions(speaker, n) || verifierMentions(n, speaker)) return n;
+    }
+    return null;
+}
+
+// Last whole-word position of any of a name's tokens in text, or
+// -1 — the pronoun-antecedent search ("he" = the most recently
+// named present character before the departure sentence).
+function verifierLastMentionPos(text, name) {
+    const norm = ` ${normalizeForMatch(text)} `;
+    let best = -1;
+    for (const tok of verifierNameTokens(name)) {
+        const pos = norm.lastIndexOf(` ${tok} `);
+        if (pos > best) best = pos;
+    }
+    return best;
+}
+
+// Departure attribution when the subject names nobody (v1.13.86):
+// first-person narration ("I turn toward the door") is the
+// speaker; "she/her" in a non-user speaker's message is the
+// speaker (third-person self-narration); otherwise the most
+// recently named present character before this sentence in the
+// message (the pronoun's antecedent). Quoted dialogue is stripped
+// before the first-person test, so a quoted "I" never attributes
+// the speaker's departure to someone else's words.
+function verifierDepartureFallback(sentence, segmentText, speaker, present, subject = '') {
+    const who = verifierResolveSpeaker(speaker, present);
+    const narration = String(sentence ?? '').replace(/"[^"]*"/g, ' ').replace(/'[^']*'/g, ' ');
+    if (/\b(I|my|me|we|us|our|myself|ourselves)\b/.test(narration)) {
+        if (who) return [who];
+    }
+    // The pronoun is the SUBJECT's (before the verb), not any
+    // pronoun later in the sentence: "he turns toward the door,
+    // leaving her there" is his departure, not hers.
+    const subj = subject || sentence;
+    const pron = /\b(she|her)\b/i.test(subj) ? 'she' : (/\b(he|him|they|them)\b/i.test(subj) ? 'he' : null);
+    if (!pron) return [];
+    if (pron === 'she' && who && !verifierIsUser(who)) return [who];
+    const idx = segmentText.indexOf(sentence);
+    const before = idx >= 0 ? segmentText.slice(0, idx) : '';
+    let best = null, bestPos = -1;
+    for (const n of present) {
+        if (n === who) continue;
+        const pos = verifierLastMentionPos(before, n);
+        if (pos > bestPos) { bestPos = pos; best = n; }
+    }
+    if (best) return [best];
+    return [];
+}
+
+// Mark the items a message names (v1.13.86): the motionless rule
+// must not drop an item mentioned recently, so the ledger records
+// the last message that named each item. Called by the commit path
+// after the final state is computed — never by the verifier's
+// simulation, which reads the previous messages' marks.
+export function markItemsMentioned(state, text, mesId) {
+    if (!state || typeof state !== 'object' || typeof mesId !== 'number') return state;
+    for (const item of Object.values(state.items ?? {})) {
+        if (!item?.name) continue;
+        if (verifierNameInText(item.name, text) || verifierHeadNounMatch(item.name, text, state.items)) {
+            item.lastMentioned = mesId;
+        }
+    }
+    return state;
+}
+
 // Repair ops for ONE sentence, against the simulation state.
 // Order inside a sentence: strip, remove, drop, depart, then
 // re-dress — so a message that strips then re-dresses ends
@@ -852,7 +1183,7 @@ function verifierSameItems(a, b) {
 // caller takes the returned state forward to the next sentence).
 // Returns { ops, state }: the applied repair ops and the
 // simulation state after them.
-function verifierRepairsForSentence(sim, sentence, segmentText, speaker) {
+function verifierRepairsForSentence(sim, sentence, segmentText, speaker, mesId = 0) {
     let cur = sim;
     const ops = [];
     const emit = (ruleOps) => {
@@ -865,13 +1196,54 @@ function verifierRepairsForSentence(sim, sentence, segmentText, speaker) {
     const chars = () => cur?.characters ?? {};
 
     // R1 — total nudity: the whole outfit is gone.
+    let strippedWho = null;
     if (VERIFIER_NUDITY_RES.some(re => re.test(sentence))) {
         const who = verifierAttribute(sentence, speaker, present());
         if (who && chars()[who]) {
             const items = outfitToItems(chars()[who].outfit ?? []);
             if (items.length) {
                 emit([{ op: 'set_outfit', entity: who, items: [], evidence: sentence }]);
+                strippedWho = who;
             }
+        }
+    }
+
+    // R6 — strip: when the outfit is cleared (R1), anything the
+    // character was still HOLDING is set aside too — a stripped
+    // character is not holding a badge and an umbrella. Only items
+    // the message does not name (a named item is still in play);
+    // the drop goes to the floor of the current scene.
+    if (strippedWho) {
+        const drops = [];
+        for (const item of Object.values(cur?.items ?? {})) {
+            if (!item?.name || item.holder !== strippedWho) continue;
+            if (item.status === 'gone') continue;
+            if (verifierNameInText(item.name, segmentText) || verifierHeadNounMatch(item.name, segmentText, cur.items)) continue;
+            drops.push({ op: 'drop_item', item: item.name, location: verifierFloorLocation(cur.scene?.location ?? ''), evidence: sentence });
+        }
+        emit(drops);
+    }
+
+    // R6b — motionless: a holder who goes limp, motionless, or
+    // unconscious cannot keep holding things. Only items the
+    // message does not name, and only items not mentioned in the
+    // last few messages (lastMentioned) — an item mentioned
+    // recently is still in play even if the holder is down. A
+    // legacy item with no lastMentioned counts as stale.
+    const VERIFIER_INCAPACITATED_RE = /\b(?:lies?\s+motionless|motionless|goes?\s+limp|gone\s+limp|\blimp\b|unconscious|passed\s+out|unresponsive|collapses?|collapsed)\b/i;
+    if (VERIFIER_INCAPACITATED_RE.test(sentence)) {
+        const who = verifierAttribute(sentence, speaker, present());
+        if (who && chars()[who]) {
+            const drops = [];
+            for (const item of Object.values(cur?.items ?? {})) {
+                if (!item?.name || item.holder !== who) continue;
+                if (item.status === 'gone') continue;
+                if (verifierNameInText(item.name, segmentText) || verifierHeadNounMatch(item.name, segmentText, cur.items)) continue;
+                const last = typeof item.lastMentioned === 'number' ? item.lastMentioned : null;
+                if (last !== null && (mesId - last) < 3) continue;
+                drops.push({ op: 'drop_item', item: item.name, location: verifierFloorLocation(cur.scene?.location ?? ''), evidence: sentence });
+            }
+            emit(drops);
         }
     }
 
@@ -896,9 +1268,9 @@ function verifierRepairsForSentence(sim, sentence, segmentText, speaker) {
         for (const item of Object.values(cur?.items ?? {})) {
             if (!item?.name || !item.holder) continue;
             if (item.status === 'gone') continue;
-            if (!verifierNameInText(item.name, sentence)) continue;
+            if (!verifierNameInText(item.name, sentence) && !verifierHeadNounMatch(item.name, sentence, cur.items)) continue;
             if (!verifierMentions(segmentText, item.holder)) continue;
-            drops.push({ op: 'drop_item', item: item.name, evidence: sentence });
+            drops.push({ op: 'drop_item', item: item.name, location: verifierDropLocation(sentence, cur.scene?.location ?? ''), evidence: sentence });
         }
         emit(drops);
     }
@@ -911,7 +1283,7 @@ function verifierRepairsForSentence(sim, sentence, segmentText, speaker) {
         const m = re.exec(sentence);
         if (!m) continue;
         const subject = sentence.slice(0, m.index);
-        const resolved = [];
+        let resolved = [];
         let vetoed = false;
         for (const cap of subject.match(/[A-Z][a-z]+/g) ?? []) {
             const low = cap.toLowerCase();
@@ -919,6 +1291,13 @@ function verifierRepairsForSentence(sim, sentence, segmentText, speaker) {
             const hit = present().find(n => verifierMentions(cap, n));
             if (hit) { if (!resolved.includes(hit)) resolved.push(hit); }
             else vetoed = true;
+        }
+        // No name in the subject: first-person narration is the
+        // speaker, a pronoun is its antecedent (v1.13.86) — "I turn
+        // toward the door" and "he turns toward the door" both
+        // leave, and neither names its subject outright.
+        if (!vetoed && !resolved.length) {
+            resolved = verifierDepartureFallback(sentence, segmentText, speaker, present(), subject);
         }
         if (vetoed || !resolved.length) continue;
         const newPresent = present().filter(n => !resolved.includes(n));
@@ -975,9 +1354,16 @@ function verifierRepairsForSentence(sim, sentence, segmentText, speaker) {
                     return a.some(g => b.includes(g));
                 });
                 if (idx >= 0) {
-                    if (!verifierSameItems([items[idx]], [{ name: items[idx].name, states }])) {
+                    // Merge, never replace (v1.13.86): the sentence
+                    // may name fewer states than the ledger holds
+                    // ("worn" alone must not erase "damp, clinging").
+                    // Union of the ledger's states and the
+                    // sentence's, in ledger order first.
+                    const merged = [...items[idx].states];
+                    for (const st of states) if (!merged.includes(st)) merged.push(st);
+                    if (!verifierSameItems([items[idx]], [{ name: items[idx].name, states: merged }])) {
                         items = [...items];
-                        items[idx] = { name: items[idx].name, states };
+                        items[idx] = { name: items[idx].name, states: merged };
                         changed = true;
                     }
                 } else {
@@ -1002,7 +1388,7 @@ function verifierRepairsForSentence(sim, sentence, segmentText, speaker) {
 // the repair ops, in application order. A segment with no provable
 // repair contributes nothing; an empty model delta is a repair
 // trigger here, not a silent success.
-export function verifyLedgerAgainstText(state, segments) {
+export function verifyLedgerAgainstText(state, segments, mesId = 0) {
     let sim = normalizeState(JSON.parse(JSON.stringify(state ?? emptyState())));
     const ops = [];
     const list = Array.isArray(segments) ? segments : [];
@@ -1010,8 +1396,34 @@ export function verifyLedgerAgainstText(state, segments) {
         const text = String(seg?.text ?? '');
         const speaker = String(seg?.speaker ?? '');
         if (!text.trim()) continue;
-        for (const sentence of verifierSentences(text)) {
-            const r = verifierRepairsForSentence(sim, sentence, text, speaker);
+        // Segment-level cleanup (v1.13.86): a stored location that
+        // is a movement/position phrase, or a stored outfit that is
+        // a verb phrase, is cleared — the message's own text is the
+        // evidence quote (a cleanup needs a verbatim quote to pass
+        // validation; the first sentence naming the character is
+        // the honest one, else the first sentence).
+        const sentences = verifierSentences(text);
+        const firstSentence = sentences[0] ?? '';
+        const evidenceFor = (name) => {
+            for (const st of sentences) if (verifierMentions(st, name)) return st;
+            return firstSentence;
+        };
+        const cleanOps = [];
+        for (const [name, c] of Object.entries(sim.characters ?? {})) {
+            if (c?.location && looksLikeMovementPhrase(c.location)) {
+                cleanOps.push({ op: 'move', entity: name, to: '', evidence: evidenceFor(name) });
+            }
+            if (typeof c?.outfit === 'string' && c.outfit && outfitTextIsGarbage(c.outfit)) {
+                cleanOps.push({ op: 'set_outfit', entity: name, outfit: '', evidence: evidenceFor(name) });
+            }
+        }
+        if (cleanOps.length) {
+            const r = applyDelta(sim, cleanOps, text, mesId);
+            sim = r.state;
+            ops.push(...r.applied);
+        }
+        for (const sentence of sentences) {
+            const r = verifierRepairsForSentence(sim, sentence, text, speaker, mesId);
             sim = r.state;
             ops.push(...r.ops);
         }
@@ -1260,7 +1672,13 @@ export function renderSceneLine(state) {
         }
     }
     if (!worn.length && !objects.length) return '';
-    const head = s.location ? `Right now in ${s.location}${s.time ? `, ${s.time}` : ''}` : 'Right now';
+    // A location that already starts with a preposition ("inside
+    // the green room") takes no extra "in" — "Right now in inside
+    // the green room" was the old rendering.
+    const locHead = s.location
+        ? (/^(inside|in|at|on|by|near|beside|behind|under|over)\b/i.test(s.location) ? s.location : `in ${s.location}`)
+        : '';
+    const head = locHead ? `Right now ${locHead}${s.time ? `, ${s.time}` : ''}` : 'Right now';
     const parts = [...worn];
     if (objects.length) parts.push(`in the scene: ${objects.join(', ')}`);
     return `${head} — ${parts.join('; ')}.`;
@@ -4032,6 +4450,18 @@ export function validateViolations(raw, { messageText = '', lockedDetails = [], 
         if (!conflictsWith) continue;
         const against = findClaim(conflictsWith);
         if (!against) continue;
+        // Transient-action filter (v1.13.86): a sentence describing
+        // a momentary physical action (bracing, gripping, digging
+        // in) is compatible with a general condition (spent,
+        // exhausted) — only a competing STATE claim contradicts a
+        // state claim. The critic flags the action as a
+        // contradiction; drop it. A detail that ALSO asserts a
+        // recovered state ("steady", "restored") still counts.
+        if (kind === 'state' && against.type === 'ledger' && /:/.test(against.text)) {
+            const transient = /\b(?:digs?|digging|braces?|bracing|grips?|gripping|clutches?|clutching|clings?|clinging|holds?|holding|presses?|pressing|pushes?|pushing|pulls?|pulling|reaches?|reaching|grabs?|grabbing|leans?|leaning|kneels?|kneeling|bends?|bending|shifts?|shifting|trembles?|trembling|shakes?|shaking|shivers?|shivering|gasps?|gasping)\b/i.test(detail);
+            const stateAssert = /\b(?:steady|restored|recovered|energetic|alert|composed|calm|relaxed|refreshed|strong|stable|clear-headed|focused|unshaken|unaffected|wide awake|fully recovered|back to normal)\b/i.test(detail);
+            if (transient && !stateAssert) continue;
+        }
         // A 'locked' kind must actually be against a locked
         // detail — a kind that disagrees with its own source is
         // the model guessing; reclassify to the source's kind.

@@ -1,4 +1,4 @@
-// Consistent Story v1.13.85 — auto-generated continuity ledger for the
+// Consistent Story v1.13.86 — auto-generated continuity ledger for the
 // current chat: who is where, who holds what, conditions, relationships,
 // facts and open threads. See DESIGN.md for the full design and the
 // research behind it. Short version:
@@ -68,8 +68,8 @@ import {
     outfitText, normalizeLockedDetails, renderLockedBlock,
     validateViolations, blockingViolations, userFlagFromViolation,
     pendingFlagFor, resolveUserFlag, escapeHtml, filterLockedOps,
-    verifyLedgerAgainstText,
-} from './story-core.js?v=1.13.85';
+    verifyLedgerAgainstText, markItemsMentioned,
+} from './story-core.js?v=1.13.86';
 
 const MODULE = 'consistent_story';
 const LOG = '[ConsistentStory]';
@@ -290,7 +290,7 @@ const EXTRACTION_RULES = [
     'Op shapes: set_scene {location?, time?, present?[], objects?[]}; move {entity, to}; set_outfit {entity, outfit}; set_condition {entity, condition}; set_relationship {entity, with, text}; give_item {item, holder}; drop_item {item, location?}; set_item_status {item, status: intact|damaged|lost|gone}; add_fact {text}; resolve_fact {id or text}; add_thread {text}; resolve_thread {id or text}; add_note {text}.',
     'When an item stops being held, worn or carried — taken away, removed, set aside, put down, dropped, or replaced by something else — record it with drop_item or set_item_status (set_outfit when it was worn), never only as a condition or a fact. A condition saying an item was removed does not remove it from the ledger.',
     'Before returning {"ops": []}, check the message once more for exactly four things: anyone undressing, stripping, or left bare; any item set aside, put down, dropped, or taken away; anyone leaving, gone, or no longer present; anyone changing clothes. If any of them happened, emit the op for it — an empty delta for such a message is a failure, not a success.',
-    'Story notes (add_note): RARELY, when the message holds a small storytelling detail that fits NO other op — the exact wording of a promise, a recurring motif or symbol, a mood beat clearly meant to pay off later — record it as ONE short add_note (a single sentence, under 240 characters). Never use add_note for facts, locations, items or threads (those have their own ops), never summarise the message, and never add more than one note per message. Most messages need no note at all.',
+    'Story notes (add_note): RARELY, when the message holds a small storytelling detail that fits NO other op — the exact wording of a promise, a recurring motif or symbol, a mood beat clearly meant to pay off later — record it as ONE short add_note (a single sentence, under 240 characters). Never use add_note for facts, locations, items or threads (those have their own ops), never summarise the message, never repeat a motif an earlier note already recorded, and never add more than one note per message. Most messages need no note at all.',
     'Output format: ONLY a JSON object {"ops": [ ... ]}. Every op is a JSON object with "op" set to the op name and "evidence" set to its verbatim quote, plus the fields shown for that op.',
     'Location transitions are the highest-priority change in any message: when anyone enters or leaves a place, goes indoors or outdoors, passes a checkpoint, guard, gate or door, or arrives somewhere new, emit set_scene with the location where the action ENDS (never a place that is only mentioned, faced, or looked at), the FULL updated present list (anyone left behind — a guard at his post, someone who stayed outside — is REMOVED from present), and a move op for each character whose place changed.',
     'Completed one-time events must be closed out in the same delta so they are never replayed: when a blocker is removed or an obstacle is passed (a guard lets someone through, a door is unlocked, entry is granted, a journey arrives), emit resolve_thread for the open thread it resolves (match its text) AND add_fact stating the completed outcome (e.g. "X is inside the venue; she was let past the security guard — entry is finished"). If the CURRENT LEDGER still shows an old location, a stale present list, or an open blocked/entry thread that this message has overtaken, fix it in this same delta.',
@@ -306,6 +306,8 @@ const SCENE_RULES = [
     'Clothing CHANGES are outfit ops even when no new garment is named: undressing, stripping, removing or discarding a garment, or being naked/bare means emit set_outfit with the FULL remaining outfit (an empty items list when nothing is worn). A garment on the floor, folded, or held in a hand is NOT worn — remove it from items. When a message shows a character wearing something the ledger does not list, or no longer wearing something it does, emit the corrected full outfit in this same delta; never leave a stale outfit standing because the change was described as an action instead of a description.',
     'Record outfits for EVERY character whose clothing the message mentions — including secondary characters and the user character (jeans, a t-shirt, a uniform) — not only the main character. If their outfit is unknown and the message names a garment they wear, set_outfit with what is named.',
     'A character location (move) is a place — a room, a building, an area, a town. A position inside the scene ("by the table", "near the window", "at the chart table") is NOT a location: do not emit a move for it; the scene location already says where they are.',
+    'Scene time is a phase or clock reading ("after the performance", "late at night", "morning") — never an action clause ("during X\'s use of Y", "while he...", "after X has finished"). If the message gives no time, omit it; never invent one.',
+    'An outfit is the garments and accessories the character wears, in the message\'s own terms — never a verb phrase or a description of what they are doing ("stretching and fixing his collar" is not an outfit; omit the outfit when the message names no garment).',
 ];
 const EXTRACTION_REPAIR_LINE = 'IMPORTANT: your previous reply was not valid JSON ops. Reply with ONLY the JSON object — no prose, no code fences — and keep evidence quotes short.';
 
@@ -396,7 +398,7 @@ function buildBatchExtractionPrompt(baseState, entries, { repair = false, scene 
 function applyDeltaVerified(base, ops, fullText, mesId, { lockedDetails = [], segments = null } = {}) {
     const first = applyDelta(base, ops, fullText, mesId);
     const segs = segments ?? [{ text: fullText, speaker: '' }];
-    const repair = verifyLedgerAgainstText(first.state, segs);
+    const repair = verifyLedgerAgainstText(first.state, segs, mesId);
     let state = first.state;
     let applied = [...first.applied];
     let rejected = [...first.rejected];
@@ -409,6 +411,10 @@ function applyDeltaVerified(base, ops, fullText, mesId, { lockedDetails = [], se
         repaired = second.applied.length;
         if (repaired) console.log(LOG, `message ${mesId}: verifier repaired ${repaired} op(s)`, second.applied.map(o => o.op));
     }
+    // Record which items this message named, so the verifier's
+    // motionless rule can tell a recently-mentioned item (still in
+    // play) from a stale one (v1.13.86).
+    markItemsMentioned(state, fullText, mesId);
     return { state, applied, rejected, repaired };
 }
 
@@ -561,6 +567,13 @@ function makeSnapshot({ mesId, swipeId, text, parentKey, parentSnap, delta, stat
 // the message banners read (capped; newest last). Returns the
 // entries added.
 function recordViolations(storeRef, mesId, swipeId, violations, { advisory = false, speaker = '' } = {}) {
+    // Supersede on re-extraction (v1.13.86): a re-extracted message
+    // replaces its own advisories with the new run's — a stale
+    // advisory (a false positive the new run no longer produces)
+    // must not hang on the panel forever. Other swipes keep theirs.
+    if (Array.isArray(storeRef.violations)) {
+        storeRef.violations = storeRef.violations.filter(v => !(v.mesId === mesId && v.swipeId === swipeId));
+    }
     const entries = (Array.isArray(violations) ? violations : []).map(v => ({
         mesId, swipeId, kind: v.kind, detail: v.detail, conflictsWith: v.conflictsWith,
         // Pinpointing (v1.12.2): who said it (the message's own
