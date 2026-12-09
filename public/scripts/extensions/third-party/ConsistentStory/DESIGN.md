@@ -1,5 +1,10 @@
 # Consistent Story — design notes
 
+Cycle-77 critic fixes (v1.12.82, 2026-12-09): case-is-closed,
+save-breath-on, colon not-up/ancient-history, can't/cannot-
+mention locks, to strip; missing/course/flyers/unheard
+governance; but-held/yet-happened reversal.
+
 Cycle-76 critic fixes (v1.12.81, 2026-12-09): bring-up,
 need-forget, discussion-about, speak/silent-about, shun/
 abstain/desist, halt/end-talking, banned-subject, outlaw/
