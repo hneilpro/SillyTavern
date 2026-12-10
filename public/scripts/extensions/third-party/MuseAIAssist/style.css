@@ -1,0 +1,302 @@
+/* Muse AI Assist v1.0.0 — red review highlights, tooltip, panel. */
+
+.maa-highlight {
+    background: rgba(220, 38, 38, 0.35);
+    border-bottom: 2px solid #dc2626;
+    border-radius: 2px;
+    cursor: help;
+}
+
+.maa-highlight:hover {
+    background: rgba(220, 38, 38, 0.55);
+}
+
+#maa-tooltip {
+    position: fixed;
+    z-index: 10000;
+    max-width: 380px;
+    max-height: 50vh;
+    overflow-y: auto;
+    background: #1f1f1f;
+    color: #f5f5f5;
+    border: 1px solid #dc2626;
+    border-left: 4px solid #dc2626;
+    border-radius: 6px;
+    padding: 10px 12px;
+    font-size: 14px;
+    line-height: 1.45;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5);
+    pointer-events: none;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+}
+
+.maa-tip-head {
+    font-weight: bold;
+    text-transform: capitalize;
+    margin-bottom: 6px;
+    color: #fca5a5;
+}
+
+.maa-tip-wrong {
+    margin-bottom: 6px;
+}
+
+.maa-tip-label {
+    font-weight: bold;
+    font-size: 12px;
+    color: #d4d4d4;
+}
+
+.maa-tip-suggestion {
+    font-style: italic;
+    margin-bottom: 6px;
+}
+
+.maa-tip-hint {
+    font-size: 11px;
+    color: #a3a3a3;
+}
+
+.maa_drawer_toggle_hidden {
+    display: none;
+}
+
+/* The panel is a flex column: header fixed, body scrolls. Without this,
+   height:100% on the scroll div can push content under the drawer edge. */
+.maa_panel {
+    display: flex;
+    flex-direction: column;
+}
+
+.maa_panel .maa_scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 10px;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+.maa_panel_head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--SmartThemeBorderColor, #444);
+}
+
+.maa_intro {
+    font-size: 13px;
+    opacity: 0.9;
+    margin: 0 0 10px 0;
+}
+
+.maa_status {
+    font-size: 13px;
+    margin-bottom: 8px;
+}
+
+/* Filters stack label-above-select so neither select is ever squeezed
+   narrow at drawer width; each takes the full row. */
+.maa_filters {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.maa_filters label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 13px;
+}
+
+.maa_filters select {
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.maa_list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.maa-row {
+    border: 1px solid var(--SmartThemeBorderColor, #555);
+    border-left: 4px solid #dc2626;
+    border-radius: 4px;
+    padding: 8px;
+}
+
+.maa-row-flash {
+    outline: 2px solid #f59e0b;
+}
+
+.maa-row-head {
+    font-size: 12px;
+    font-weight: bold;
+    text-transform: capitalize;
+    margin-bottom: 4px;
+}
+
+.maa-row-quote {
+    font-style: italic;
+    margin-bottom: 4px;
+    overflow-wrap: break-word;
+}
+
+.maa-row-wrong {
+    margin-bottom: 4px;
+    overflow-wrap: break-word;
+}
+
+.maa-row-suggestion {
+    margin-bottom: 4px;
+    overflow-wrap: break-word;
+}
+
+.maa-row-meta {
+    font-size: 11px;
+    opacity: 0.7;
+    margin-bottom: 6px;
+}
+
+.maa-row-btns {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.maa_empty {
+    opacity: 0.8;
+    font-size: 13px;
+}
+
+.maa_section {
+    font-weight: bold;
+    margin: 14px 0 8px 0;
+    border-top: 1px solid var(--SmartThemeBorderColor, #555);
+    padding-top: 10px;
+}
+
+.maa_form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.maa_form label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 13px;
+}
+
+/* Form controls always fill the panel width; never inherit a narrow
+   width from drawer styles. */
+.maa_form select,
+.maa_form textarea,
+.maa_form input,
+.maa_io textarea {
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.maa_form .menu_button {
+    width: 100%;
+    box-sizing: border-box;
+    white-space: normal;
+    text-align: center;
+    padding: 8px 10px;
+    min-height: 34px;
+}
+
+.maa_io {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.maa_btnrow {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.maa_btnrow .menu_button {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: normal;
+    box-sizing: border-box;
+    text-align: center;
+}
+
+.maa_filelabel {
+    cursor: pointer;
+}
+
+.maa_error {
+    color: #fca5a5;
+    font-size: 13px;
+    overflow-wrap: break-word;
+}
+
+.maa_settings .maa_body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.maa_hint {
+    font-size: 13px;
+    margin: 0;
+}
+
+/* Code blocks never break mid-word: the API line scrolls horizontally
+   instead of splitting an identifier across lines. This applies to
+   every code/pre element in Muse AI Assist UI (drawer + panel). */
+.maa_settings code,
+.maa_settings pre,
+.maa_panel code,
+.maa_panel pre {
+    overflow-wrap: normal;
+    word-break: keep-all;
+}
+
+.maa_code {
+    display: block;
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow-x: auto;
+    white-space: pre;
+    word-break: keep-all;
+    overflow-wrap: normal;
+    padding: 6px 8px;
+    margin-top: 4px;
+    font-size: 12px;
+    line-height: 1.5;
+    border: 1px solid var(--SmartThemeBorderColor, #555);
+    border-radius: 4px;
+}
+
+/* FIX (Dec 9): the "Muse AI Assist panel" button rendered as a narrow
+   vertical strip (one word per line) in the settings drawer — some
+   inherited drawer/flex rule squeezed it. Override explicitly: the
+   wrapper is a plain block and the button is full-width, one line,
+   with real padding. Do not put this button in a flex row. */
+.maa_settings .maa_btnrow {
+    display: block;
+}
+
+.maa_settings #maa_open_panel {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    white-space: normal;
+    text-align: center;
+    padding: 8px 10px;
+    min-height: 34px;
+}
