@@ -1,1 +1,15 @@
-{"author":"Meta","css":"style.css?v=1.0.0","description":"Muse AI Assist: review a roleplay story and mark lines that are contradictory or need editing — marked lines are highlighted RED in the chat messages, hover shows what's wrong + a suggested rewrite. Muse AIs: read README.md and AI_INSTRUCTIONS.md in this folder first — add annotations from the panel, from window.MuseAIAssist in the console, or by JSON import. Message text is never modified.","display_name":"Muse AI Assist","homePage":"","hooks":{"activate":"init"},"js":"index.js?v=1.0.0","loading_order":99,"optional":[],"requires":[],"version":"1.0.0"}
+{
+  "author": "Meta",
+  "css": "style.css?v=1.1.0",
+  "description": "Muse AI Assist: review a roleplay story and mark lines that are contradictory or need editing \u2014 marked lines are highlighted RED in the chat messages, hover shows what is wrong + a suggested rewrite. Contradiction threads link related lines, Apply fix replaces one exact quote (your click only, with Undo), and every resolution is logged. Muse AIs: read README.md and AI_INSTRUCTIONS.md in this folder first \u2014 add annotations from the panel, from window.MuseAIAssist in the console, or by JSON import. Message text is never modified except by your own Apply fix click.",
+  "display_name": "Muse AI Assist",
+  "homePage": "",
+  "hooks": {
+    "activate": "init"
+  },
+  "js": "index.js?v=1.1.0",
+  "loading_order": 99,
+  "optional": [],
+  "requires": [],
+  "version": "1.1.0"
+}

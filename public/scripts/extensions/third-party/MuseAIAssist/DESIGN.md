@@ -1,12 +1,13 @@
-# Muse AI Assist — design notes (v1.0.0)
+# Muse AI Assist — design notes (v1.1.0)
 
 ## Goal
 
 Let a Muse AI (and the user) review a roleplay story and mark lines
 that are contradictory or need editing, with the marks visible in the
-chat itself. Non-goals: editing message text, auto-fixing, auto-detecting
-contradictions with a model call, prompt injection. The extension is a
-review overlay, not an editor.
+chat itself. Non-goals: auto-fixing, auto-detecting contradictions
+with a model call, prompt injection. The extension is a review overlay,
+not an editor — except for Apply fix, which is a deliberate,
+user-clicked, single-substring edit with Undo (see below).
 
 ## Architecture
 
@@ -15,13 +16,18 @@ Two JS files, following the Consistent Story split:
 - `maa-core.js` — pure logic, zero SillyTavern imports, importable by
   Node tests as-is: annotation schema + validation, exact-quote search,
   `splitByQuote` segmentation, HTML escaping, import/export parsing,
-  filtering/sorting, and the per-chat store helpers. Anything that can
-  be unit-tested lives here.
+  filtering/sorting, thread grouping + digest, Apply-fix check/apply,
+  resolution store helpers + decision log, and the per-chat store
+  helpers. Anything that can be unit-tested lives here.
 - `index.js` — SillyTavern integration: extension settings, settings
-  drawer block, native right-side drawer panel, highlight engine,
-  tooltip, event bindings, and the `window.MuseAIAssist` API. Imports
-  `getContext` from `extensions.js`, `eventSource` / `event_types` /
-  `doNavbarIconClick` from `script.js`, and the core with a `?v=1.0.0`
+  drawer block, native right-side drawer panel (Annotations / Threads /
+  Decision Log views), highlight engine + conflict badges, interactive
+  tooltip, click-to-jump, Apply fix / Undo via ST's own edit path,
+  resolve dialog, event bindings, and the `window.MuseAIAssist` API.
+  Imports `getContext` from `extensions.js`, `eventSource` /
+  `event_types` / `doNavbarIconClick` / `saveSettings` /
+  `updateMessageBlock` / `syncSwipeToMes` / `refreshSwipeButtons` /
+  `addOneMessage` from `script.js`, and the core with a `?v=1.1.0`
   cache-buster, mirroring Consistent Story's `story-core.js` import.
 
 ## Storage
@@ -34,10 +40,22 @@ Saved with `getContext().saveSettingsDebounced()` on every mutation, so
 annotations survive reload and live with the rest of the user's
 settings. Nothing is written to chat files, `chat_metadata`, or message
 `extra` — the chat file is never touched, so annotations can never
-corrupt a chat, and removing them leaves zero trace.
+corrupt a chat, and removing them leaves zero trace. (The one exception
+is Apply fix, which edits message text through ST's own edit path —
+see "Apply fix" below. The undo snapshot lives on the annotation
+itself, so it persists across reload exactly like the annotation.)
+
+v1.1.0 fields (all optional, defaulted on validation — v1.0
+annotations import and validate fine): `threadId`, `threadTitle`,
+`conflictsWith` (normalized to a list of `{ messageIndex, quote }`),
+`resolutionType` / `resolutionReason` / `resolvedAt` (set on resolve,
+cleared on reopen), `appliedFix` (set by Apply fix). `createdBy`
+defaults to `"Muse AI Assist"` and is never a personal name; no author
+name is displayed anywhere in the UI or export.
 
 Trade-off (deliberate): annotations do not travel with an exported
 `.jsonl` chat. The JSON export/import in the panel is the portable form.
+Export format version is 2 in v1.1.0; version-1 exports still import.
 
 ## Rendering (highlight engine)
 
@@ -58,6 +76,12 @@ Trade-off (deliberate): annotations do not travel with an exported
    the in-range nodes in `<span class="maa-highlight"
    data-maa-id="…">`. No `innerHTML` with user data anywhere; the span
    is built with `createElement` and the text stays as text nodes.
+6. After wrapping, an annotation with a `conflictsWith` gets an amber
+   badge span after its last highlight span ("conflicts with Msg N" /
+   "+M more" / "(gone)" when the target is deleted). Badges are DOM
+   overlays, not message text: the text walkers skip badge subtrees so
+   badge text can never shift match offsets, and `clearHighlights`
+   removes badges before every re-wrap.
 
 Matching is against the **rendered** text, not the raw message: ST
 renders markdown into `.mes_text`, so emphasis markers etc. are gone.
@@ -71,9 +95,16 @@ A single `#maa-tooltip` div on `document.body`, filled with
 on `#chat`: hovering a `.maa-highlight` shows the annotation's
 issue type / severity / status, what's wrong, and the suggested
 rewrite. Positioned fixed at the cursor + 14 px, clamped to the
-viewport (flips left/up near edges), `pointer-events: none` so it never
-steals the hover. Click on a highlight opens the panel and scrolls the
-row into view with a brief flash outline.
+viewport (flips left/up near edges), capped at `50vh` with its own
+scroll. Click on a highlight opens the panel and scrolls the row into
+view with a brief flash outline.
+
+v1.1.0: the tooltip is interactive (`pointer-events: auto`) because it
+now carries buttons: the conflict timeline (Msg buttons jump to each
+step) and Apply fix (inline confirm inside the tooltip). Hide logic
+uses a 350 ms delay on leaving the highlight, cancelled when the mouse
+enters the tooltip, so the user can move from the red line onto the
+tooltip's buttons without it vanishing. No author name is ever shown.
 
 ## Panel
 
@@ -87,20 +118,92 @@ checkbox, the panel button, the version/count line, and the pointer to
 only); the annotation list is rebuilt with `createElement` /
 `textContent` on every render, so annotation text never passes through
 `innerHTML`. The message picker is rebuilt from the live chat on each
-render. Filters are issue type + status; the list is sorted by
+render. Filters are issue type + status + thread; the list is sorted by
 message, swipe, creation time.
+
+Three views (toggle buttons at the top):
+- **Annotations** — the flat list. Every row is click-to-jump: the
+  whole row (cursor pointer, hover state) scrolls the chat to its
+  message and flashes it amber; buttons/links/form controls inside the
+  row stop propagation so Resolve/Delete/Apply fix never trigger a
+  jump. A row shows its conflict links (Msg buttons), thread link,
+  match state (UNMATCHED / ON SWIPE N / MESSAGE DELETED), Apply-fix
+  controls, and Resolve… / Reopen / Delete.
+- **Threads** — one card per thread: title + open/total counts, the
+  Then-vs-Now timeline (steps sorted by message, each with a Msg jump
+  button and a truncated quote), then the thread's annotation rows.
+- **Decision Log** — resolved annotations in chronological order by
+  `resolvedAt`, with quote, resolution type + reason + timestamp, and
+  Reopen on each entry; filterable by resolution type. The log is
+  derived from the annotations (no second store), so it persists
+  exactly as they do.
+A **digest** sits above the list in every view: one line per thread
+("N open · X contradictions, Y sequence issues", or "all resolved"),
+clickable to open that thread card.
+
+Resolve is a dialog, not a bare button: Resolve… opens an inline form
+with four choices (Fixed / Not an issue / Custom resolution /
+Dismissed) and a reason field. Fixed pre-fills "Fixed in the story";
+the other three require typed text. Confirm refuses an empty reason —
+a silent resolve is not possible. Reopen clears the resolution
+(type/reason/timestamp) and the log entry goes away with it.
+
+## Apply fix
+
+The only feature that writes message text, and only on the user's
+click. Flow (`apiApplyFix`): `checkApplyFix` on the stored raw text
+(`chat[mesId].mes`) — refuses when the message is gone, there is no
+rewrite, the quote is absent (or matches only the displayed text, e.g.
+a `display_text` override), or the quote occurs more than once. Then
+`applyFixToText` re-checks the single-occurrence rule and builds the
+new text. The undo snapshot (`previousText` + `fixedText`) is recorded
+on the annotation BEFORE the edit, so a failure after the edit can
+never leave a fix without its undo. The edit itself mirrors ST's own
+`updateMessage` exactly: `mes.mes = newText`, and when the message has
+swipes, `mes.swipes[mes.swipe_id] = newText`; `chat_metadata.tainted =
+true`; re-render with `updateMessageBlock`; emit `MESSAGE_EDITED` (+
+`MESSAGE_UPDATED`); `saveChat` (conditional). The annotation is
+resolved as Fixed with an auto reason ("Applied suggested rewrite:
+replaced … with …"). Undo (`apiUndoFix`) refuses unless the current
+stored text still equals the recorded `fixedText` — if the message was
+changed after the fix, Undo says so instead of restoring the wrong
+thing — then restores `previousText` through the same edit path and
+reopens the annotation.
+
+## Click-to-jump
+
+`jumpToMessage(messageIndex, annotationId)`: missing message → toast
+"Message N is no longer in this chat" and `false` (never silent).
+When the annotation is on another swipe, switch first with ST's own
+`syncSwipeToMes` (exported from `script.js`), re-render with
+`updateMessageBlock`, refresh swipe buttons, mark the chat tainted and
+save — then `scrollIntoView({ behavior: 'smooth', block: 'center' })`
+and add `.maa-jump-flash` (amber outline + tint) to the message element
+and to that annotation's highlight spans for ~2.6 s. Note the swipe
+buttons only exist on `.last_mes`, which is why the jump uses the
+programmatic sync instead of clicking swipe buttons.
 
 ## API
 
 `window.MuseAIAssist` (built in `buildApi` at init): `version`,
 `addAnnotation`, `listAnnotations`, `getAnnotation`,
-`removeAnnotation`, `resolveAnnotation`, `reopenAnnotation`,
+`updateAnnotation` (patches review fields — never `status`),
+`removeAnnotation`, `resolveAnnotation(id, { resolutionType, reason })`
+(reason required), `reopenAnnotation`, `applyFix`, `undoFix`,
+`checkApplyFix`, `listThreads`, `threadDigest`, `decisionLog`,
+`jumpToMessage`, `currentChatId`, `getMessageText`,
 `exportAnnotations`, `importAnnotations`, `openPanel`,
 `refreshHighlights`, plus `annotationKey` / `escapeHtml` helpers.
+Test-only: `addTestMessage(text)` / `removeTestMessage(index)` — a
+synthetic system message for Apply-fix testing; `removeTestMessage`
+refuses any message that is not a test message.
 Every mutating call validates via the core, persists, and re-renders
 highlights + panel. Return values are `{ ok, … }` objects (or the
 annotation / boolean for the simple getters) so a console/CDP caller
 can check success without reading the UI.
+
+Breaking change from v1.0: `resolveAnnotation(id)` with no options no
+longer silently resolves — it now requires `{ resolutionType, reason }`.
 
 ## Edge cases
 
@@ -139,12 +242,35 @@ can check success without reading the UI.
   highlight is one logical range, and the panel row count, not the
   span count, is the number of annotated lines.
 - **Resolved annotations** don't highlight; they stay listed as
-  resolved. Reopening re-highlights.
+  resolved with their decision (type + reason + timestamp) visible.
+  Reopening clears the decision and re-highlights. The blue-eyes case
+  (Dec 2026): a trait established by the character card is resolved as
+  `not-an-issue` with that reason — never deleted, so the decision
+  stays visible in the Decision Log.
 - **Disabled** (settings checkbox) removes all highlights but keeps
-  the annotations; re-enabling re-applies them.
+  the annotations; re-enabling re-applies them. Badges are removed
+  with the highlights.
 - **No chat open** → panel shows "No chat open." and the form's message
   picker is empty; `addAnnotation` still validates `messageIndex`
   (≥ 0) but the quote will be unmatched until a chat is open.
+- **Message deleted** → rows say MESSAGE DELETED, badges for it say
+  "(gone)", jump toasts instead of silently doing nothing, Apply fix
+  refuses with 'message-no-longer-exists'.
+- **Annotation on a non-current swipe** → row says ON SWIPE N; the
+  highlight follows the active swipe (keyed by message + swipe), and
+  click-to-jump switches the swipe first via `syncSwipeToMes`.
+- **Duplicate quotes in one message** → highlight uses the first
+  occurrence; Apply fix refuses as ambiguous ('quote-appears-multiple-times').
+- **Quote matches displayed text but not stored text** (e.g. a
+  `display_text` override) → Apply fix refuses with
+  'quote-matches-display-only'; the highlight still works off the
+  displayed text.
+- **Undo after reload** → the undo snapshot is on the annotation in
+  settings, so Undo works after a reload; it refuses if the message
+  was changed since the fix ('message-changed-since-fix').
+- **Reopening after a fix** → the quote no longer matches (the message
+  now has the rewrite), so the row shows UNMATCHED until the quote is
+  updated; the Undo button stays available.
 - **HTML in quotes/issues** → inert: rendering uses text nodes /
   `textContent` throughout; `escapeHtml` exists for the rare static
   template need. The test suite asserts a `<script>` quote splits as
@@ -153,6 +279,9 @@ can check success without reading the UI.
   of the import proceeds.
 - **Chat switching** → highlights and panel re-render for the new
   chat's annotations; other chats' annotations are untouched.
+- **Digest counts on resolve** → the digest counts OPEN annotations
+  only and re-renders on every mutation; a fully resolved thread stays
+  listed as "all resolved" instead of vanishing.
 
 ## Tests
 
@@ -162,10 +291,20 @@ case-sensitive miss / whitespace miss / empty), highlight segmentation
 (start / middle / end), unmatched handling, HTML escaping, import/export
 round-trip, partial import with bad entries, malformed JSON, per-chat
 and per-message+swipe store isolation, duplicate-id refusal, status
-transitions, filtering and sorting. Run with
-`node --test test-muse-ai-assist.mjs` (17 tests). Browser behaviour
-(highlight DOM wrapping, tooltip, panel, persistence across reload) is
-validated live on the 4090 with headless Edge + CDP, not by these tests.
+transitions, filtering and sorting, and the createdBy default
+("Muse AI Assist"). `test-v110-features.mjs` covers v1.1.0:
+conflictsWith normalization (single/list/duplicates/bad entries),
+thread grouping + timeline steps + digest counts, thread filtering,
+Apply-fix check/apply (single occurrence, missing, ambiguous, empty
+rewrite, display-only mismatch), applied-fix record round-trip,
+match states, resolution validation (type + reason required, all four
+types), decision-log ordering, resolution import validation, export
+round-trip with the new fields, and long / multi-paragraph / markup
+quotes. Run with `node --test test-muse-ai-assist.mjs
+test-v110-features.mjs` (38 tests). Browser behaviour
+(highlight DOM wrapping, tooltip, panel, threads, Apply fix, decision
+log, persistence across reload) is validated live on the 4090 with
+headless Edge + CDP, not by these tests.
 
 ## UI fixes (v1.0.0, Dec 9 — harsh review round)
 

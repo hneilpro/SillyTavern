@@ -30,8 +30,8 @@ function validInput(overrides = {}) {
     };
 }
 
-test('version is 1.0.0', () => {
-    assert.equal(MAA_VERSION, '1.0.0');
+test('version is 1.1.0', () => {
+    assert.equal(MAA_VERSION, '1.1.0');
 });
 
 test('schema validation: valid annotation passes with defaults filled', () => {
@@ -72,6 +72,14 @@ test('schema validation: known issue types and severities accepted', () => {
     for (const t of ISSUE_TYPES) assert.equal(validateAnnotationInput(validInput({ issueType: t })).ok, true, t);
     for (const s of SEVERITIES) assert.equal(validateAnnotationInput(validInput({ severity: s })).ok, true, s);
     for (const s of STATUSES) assert.equal(validateAnnotationInput(validInput({ status: s })).ok, true, s);
+});
+
+test('attribution: createdBy defaults to "Muse AI Assist", never a personal name', () => {
+    const { annotation } = validateAnnotationInput(validInput({ createdBy: undefined }));
+    assert.equal(annotation.createdBy, 'Muse AI Assist');
+    const blank = validateAnnotationInput(validInput({ createdBy: '   ' }));
+    assert.equal(blank.annotation.createdBy, 'Muse AI Assist');
+    assert.equal(validateAnnotationInput(validInput({ createdBy: 42 })).ok, false);
 });
 
 test('exact-quote matching: found with correct offsets', () => {
@@ -136,7 +144,7 @@ test('import/export round-trip preserves every field', () => {
     const json = exportAnnotations([a, b]);
     const parsed = JSON.parse(json);
     assert.equal(parsed.format, 'muse-ai-assist-annotations');
-    assert.equal(parsed.version, 1);
+    assert.equal(parsed.version, 2); // v1.1.0 export format (threads, conflicts, resolution)
     assert.equal(parsed.annotations.length, 2);
     const back = parseImportedAnnotations(json);
     assert.equal(back.ok, true);
