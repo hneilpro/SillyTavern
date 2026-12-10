@@ -30,8 +30,8 @@ function validInput(overrides = {}) {
     };
 }
 
-test('version is 1.1.0', () => {
-    assert.equal(MAA_VERSION, '1.1.0');
+test('version is 1.1.1', () => {
+    assert.equal(MAA_VERSION, '1.1.1');
 });
 
 test('schema validation: valid annotation passes with defaults filled', () => {

@@ -1,4 +1,4 @@
-// Muse AI Assist v1.1.0 — review a roleplay story and mark lines that are
+// Muse AI Assist v1.1.1 — review a roleplay story and mark lines that are
 // contradictory or need editing. Marked lines are highlighted RED in the
 // chat messages themselves; hover shows what's wrong + a suggested
 // rewording. Message text is NEVER modified by annotation — the highlight
@@ -32,6 +32,8 @@ import {
 } from '../../../../script.js';
 import {
     MAA_VERSION, ISSUE_TYPES, SEVERITIES, STATUSES, RESOLUTION_TYPES,
+    RESOLUTION_REASONS, CUSTOM_REASON_CODE, resolutionReasonsFor,
+    presetReasonLabel,
     CREATED_BY_DEFAULT, annotationKey,
     validateAnnotationInput, findQuote, escapeHtml, exportAnnotations,
     parseImportedAnnotations, filterAnnotations, sortAnnotations,
@@ -40,7 +42,7 @@ import {
     checkApplyFix, applyFixReasonText, applyFixToText, recordAppliedFix,
     clearAppliedFix, matchState, decisionLog,
     resolveInStore, reopenInStore,
-} from './maa-core.js?v=1.1.0';
+} from './maa-core.js?v=1.1.1';
 
 const MODULE = 'muse_ai_assist';
 const LOG = '[MuseAIAssist]';
@@ -918,55 +920,82 @@ function buildFixControls(a, container) {
     container.appendChild(wrap);
 }
 
-/** Inline resolve form: 4 resolution choices + required reason. */
+/**
+ * Inline resolve form (v1.1.1): ONE combined flow, not four radio
+ * options each repeating the same reason prompt (the Dec 9 complaint:
+ * "Not an issue" + "e.g. established by the character card" in the
+ * label, the placeholder, and the required hint — three repeats of one
+ * phrase). Two dropdowns: "Resolve as" (Fixed / Not an issue / Custom
+ * resolution / Dismissed) and "Reason" (common preset reasons, relevant
+ * ones first for the chosen type, plus "Write my own reason…" which
+ * reveals the free-text field). A preset choice counts as the reason;
+ * the custom choice requires typed text. No phrase is repeated across
+ * label, placeholder, and hint.
+ */
 function buildResolveForm(a, container) {
     const form = document.createElement('div');
     form.className = 'maa-resolve-form';
-    const title = document.createElement('div');
-    title.className = 'maa-resolve-title';
-    title.textContent = 'Resolve as:';
-    form.appendChild(title);
-    const options = [
-        ['fixed', 'Fixed', 'Fixed in the story (via Apply fix, or manually)'],
-        ['not-an-issue', 'Not an issue', 'No contradiction — e.g. established by the character card'],
-        ['custom', 'Custom resolution', 'Your own call, with a reason'],
-        ['dismissed', 'Dismissed', 'Set aside, with a reason'],
-    ];
-    let selected = 'fixed';
+
+    // "Resolve as" — one dropdown, short labels only, no hints.
+    const typeLabel = document.createElement('label');
+    typeLabel.className = 'maa-resolve-reason-label';
+    typeLabel.textContent = 'Resolve as:';
+    form.appendChild(typeLabel);
+    const typeSel = document.createElement('select');
+    typeSel.className = 'text_pole';
+    for (const [value, label] of [
+        ['fixed', 'Fixed'],
+        ['not-an-issue', 'Not an issue'],
+        ['custom', 'Custom resolution'],
+        ['dismissed', 'Dismissed'],
+    ]) {
+        const opt = document.createElement('option');
+        opt.value = value;
+        opt.textContent = label;
+        typeSel.appendChild(opt);
+    }
+    typeSel.value = 'fixed';
+    form.appendChild(typeSel);
+
+    // "Reason" — one dropdown of common preset reasons, relevant first.
     const reasonLabel = document.createElement('label');
     reasonLabel.className = 'maa-resolve-reason-label';
-    reasonLabel.textContent = 'Reason (required):';
-    const reason = document.createElement('textarea');
-    reason.className = 'text_pole';
-    reason.rows = 2;
-    reason.value = 'Fixed in the story';
-    reason.placeholder = 'Say what was decided and why';
-    options.forEach(([value, label, hint]) => {
-        const lab = document.createElement('label');
-        lab.className = 'maa-resolve-opt';
-        const radio = document.createElement('input');
-        radio.type = 'radio';
-        radio.name = `maa-resolve-${a.id}`;
-        radio.value = value;
-        if (value === 'fixed') radio.checked = true;
-        radio.addEventListener('change', () => {
-            selected = value;
-            if (value === 'fixed' && !reason.value.trim()) reason.value = 'Fixed in the story';
-            if (value !== 'fixed' && reason.value.trim() === 'Fixed in the story') reason.value = '';
-            reason.placeholder = value === 'not-an-issue'
-                ? 'e.g. established by the character card'
-                : value === 'custom' ? 'Your reason for this resolution'
-                : value === 'dismissed' ? 'Why is this being set aside?'
-                : 'Say what was decided and why';
-        });
-        lab.appendChild(radio);
-        const span = document.createElement('span');
-        span.textContent = `${label} — ${hint}`;
-        lab.appendChild(span);
-        form.appendChild(lab);
-    });
+    reasonLabel.textContent = 'Reason:';
     form.appendChild(reasonLabel);
-    form.appendChild(reason);
+    const reasonSel = document.createElement('select');
+    reasonSel.className = 'text_pole';
+    const customReason = document.createElement('textarea');
+    customReason.className = 'text_pole';
+    customReason.rows = 2;
+    customReason.placeholder = 'Say what was decided and why';
+    customReason.hidden = true;
+
+    function rebuildReasonOptions(keepCode) {
+        const prev = keepCode || reasonSel.value;
+        reasonSel.replaceChildren();
+        for (const r of resolutionReasonsFor(typeSel.value)) {
+            const opt = document.createElement('option');
+            opt.value = r.code;
+            opt.textContent = r.label;
+            reasonSel.appendChild(opt);
+        }
+        const other = document.createElement('option');
+        other.value = CUSTOM_REASON_CODE;
+        other.textContent = 'Write my own reason…';
+        reasonSel.appendChild(other);
+        // Keep the previous pick when it is still listed; otherwise the
+        // first relevant preset for the new type.
+        reasonSel.value = [...reasonSel.options].some((o) => o.value === prev) ? prev : reasonSel.options[0].value;
+        customReason.hidden = reasonSel.value !== CUSTOM_REASON_CODE;
+    }
+    rebuildReasonOptions();
+    typeSel.addEventListener('change', () => rebuildReasonOptions());
+    reasonSel.addEventListener('change', () => {
+        customReason.hidden = reasonSel.value !== CUSTOM_REASON_CODE;
+        if (!customReason.hidden) customReason.focus();
+    });
+    form.appendChild(reasonSel);
+    form.appendChild(customReason);
     const err = document.createElement('div');
     err.className = 'maa_error';
     err.hidden = true;
@@ -979,19 +1008,28 @@ function buildResolveForm(a, container) {
     confirm.textContent = 'Confirm resolution';
     confirm.addEventListener('click', (e) => {
         e.stopPropagation();
-        const text = reason.value.trim();
-        if (!text) {
-            err.hidden = false;
-            err.textContent = 'A short reason is required — say what was decided and why.';
-            return;
+        const code = reasonSel.value;
+        let opts;
+        if (code === CUSTOM_REASON_CODE) {
+            const text = customReason.value.trim();
+            if (!text) {
+                err.hidden = false;
+                err.textContent = 'Choose a reason, or write your own.';
+                return;
+            }
+            opts = { resolutionType: typeSel.value, reason: text, reasonCode: CUSTOM_REASON_CODE };
+        } else {
+            // Preset: the code is the single source of truth; the stored
+            // reason is the preset label, so it can never drift.
+            opts = { resolutionType: typeSel.value, reason: presetReasonLabel(code), reasonCode: code };
         }
-        const r = apiResolveAnnotation(a.id, { resolutionType: selected, reason: text });
+        const r = apiResolveAnnotation(a.id, opts);
         if (!r.ok) {
             err.hidden = false;
             err.textContent = r.errors.join(' ');
             return;
         }
-        toast(`Resolved — ${resolutionLabel(selected)}.`, 'success');
+        toast(`Resolved — ${resolutionLabel(typeSel.value)}.`, 'success');
     });
     const cancel = document.createElement('button');
     cancel.className = 'menu_button';

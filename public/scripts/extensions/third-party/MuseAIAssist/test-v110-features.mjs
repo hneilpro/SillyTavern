@@ -38,8 +38,8 @@ function makeAnnotation(overrides = {}) {
     return annotation;
 }
 
-test('version is 1.1.0 and sequence is a known issue type', () => {
-    assert.equal(MAA_VERSION, '1.1.0');
+test('version is 1.1.1 and sequence is a known issue type', () => {
+    assert.equal(MAA_VERSION, '1.1.1');
     assert.ok(ISSUE_TYPES.includes('sequence'));
     assert.equal(CREATED_BY_DEFAULT, 'Muse AI Assist');
 });

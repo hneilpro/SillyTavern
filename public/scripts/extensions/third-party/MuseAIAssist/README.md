@@ -82,11 +82,15 @@ in the panel, tooltip, or export.
    longer matches (message edited), Apply fix is disabled and says why.
    Never automatic, never on load, never bulk.
 10. **Decision Log** — resolving is a decision, not a silent click.
-    Resolve offers four choices, each needing a short reason: **Fixed**
-    (rewrite applied, or fixed manually), **Not an issue** (e.g.
-    established by the character card), **Custom resolution** (your own
-    call, with a reason), **Dismissed** (set aside, with a reason).
-    The **Decision Log** view lists every resolved/dismissed
+    The resolve form is one combined flow (v1.1.1): a **Resolve as**
+    dropdown (Fixed / Not an issue / Custom resolution / Dismissed)
+    and a **Reason** dropdown of common preset reasons, relevant ones
+    first for the chosen type — e.g. "Established by character card",
+    "Established earlier in the story", "Fixed in the story",
+    "Minor — not worth changing", "Duplicate of another annotation" —
+    plus "Write my own reason…", which reveals a free-text field.
+    A preset choice counts as the reason; the custom choice requires
+    typed text. The **Decision Log** view lists every resolved/dismissed
     annotation chronologically with its quote, resolution type, reason,
     and timestamp, filterable by type, with Reopen on each entry.
     Resolved annotations keep their decision visible in their detail.
@@ -161,8 +165,10 @@ MuseAIAssist.addAnnotation({
 document.querySelectorAll('.maa-highlight').length
 
 // 5. Manage annotations
-MuseAIAssist.resolveAnnotation("maa-…", { resolutionType: "fixed", reason: "Fixed in the story" })
-MuseAIAssist.resolveAnnotation("maa-…", { resolutionType: "not-an-issue", reason: "Established by the character card" })
+MuseAIAssist.resolveAnnotation("maa-…", { resolutionType: "fixed", reasonCode: "fixed-story" })
+MuseAIAssist.resolveAnnotation("maa-…", { resolutionType: "not-an-issue", reasonCode: "character-card" })
+MuseAIAssist.resolveAnnotation("maa-…", { resolutionType: "custom", reasonCode: "custom", reason: "my own call, in my words" })
+// Legacy form still works: { resolutionType, reason } with no reasonCode.
 MuseAIAssist.reopenAnnotation("maa-…")    // back to open (resolution cleared)
 MuseAIAssist.removeAnnotation("maa-…")    // delete entirely → true/false
 MuseAIAssist.getAnnotation("maa-…")       // one annotation or null
@@ -196,8 +202,13 @@ Notes:
   `whatsWrong` is rejected.
 - Annotations save to extension settings immediately
   (`saveSettingsDebounced`), so they survive reload.
-- `resolveAnnotation` requires `{ resolutionType, reason }` — a
-  resolution without a reason is refused. `resolutionType` is one of
+- `resolveAnnotation` requires a reason: pass `{ resolutionType,
+  reasonCode }` with a preset code (`character-card`, `earlier-story`,
+  `character-trait`, `fixed-story`, `minor`, `duplicate`) — the stored
+  reason is the preset label — or `{ resolutionType, reasonCode:
+  "custom", reason: "…" }` with typed text. The legacy form
+  `{ resolutionType, reason }` (no code) still works. A resolution
+  without a reason is refused. `resolutionType` is one of
   `fixed | not-an-issue | custom | dismissed`. Reopening clears the
   resolution (the Decision Log entry goes away with it).
 - `conflictsWith` takes one `{ messageIndex, quote }` or a list (for a
@@ -283,7 +294,8 @@ Export first to see the shape, or build the JSON yourself:
 | `threadTitle` | string | no (`""`) | Thread display title |
 | `conflictsWith` | object or list | no (`[]`) | `{ messageIndex, quote }` or a list for a chain |
 | `resolutionType` | enum | no (`""`) | `fixed \| not-an-issue \| custom \| dismissed` (set on resolve) |
-| `resolutionReason` | string | no (`""`) | Short reason, required when resolving |
+| `resolutionReason` | string | no (`""`) | Short reason, required when resolving — preset label, or custom text |
+| `reasonCode` | string | no (`""`) | Preset code (`character-card`, `earlier-story`, `character-trait`, `fixed-story`, `minor`, `duplicate`), `"custom"`, or `""` (legacy) |
 | `resolvedAt` | ISO string | no (`""`) | When the decision was made |
 | `appliedFix` | object | no | `{ previousText, fixedText, replacement, fixedAt }` — set by Apply fix, enables Undo |
 
@@ -379,7 +391,7 @@ Export first to see the shape, or build the JSON yourself:
 
 | File | What it is |
 |---|---|
-| `manifest.json` | Extension metadata, v1.1.0 |
+| `manifest.json` | Extension metadata, v1.1.1 |
 | `index.js` | SillyTavern integration: settings, panel, highlights, tooltip, threads, Apply fix, decision log, API |
 | `maa-core.js` | Pure logic (validation, matching, threads, Apply fix, resolutions, import/export) — no ST imports |
 | `style.css` | Red highlight, tooltip, panel, thread cards, badges, resolve form styles |

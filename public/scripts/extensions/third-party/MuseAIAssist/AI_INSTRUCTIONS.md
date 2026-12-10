@@ -89,10 +89,15 @@ in the chat; hovering shows what's wrong and a suggested rewrite.
   reviewer is always "Muse AI Assist" — that is the default `createdBy`,
   and no author name is shown anywhere. Never pass a person's name.
 - **Resolve with a reason.** Resolving needs a resolution type
-  (`fixed | not-an-issue | custom | dismissed`) and a short reason.
-  A claim that turns out not to be an issue (e.g. a trait established
-  by the character card) is resolved as `not-an-issue` with that reason
-  — never deleted, so the decision stays visible in the Decision Log.
+  (`fixed | not-an-issue | custom | dismissed`) and a reason. In the
+  UI that is two dropdowns: pick the type, then pick a common reason
+  ("Established by character card", "Established earlier in the
+  story", "Fixed in the story", …) or "Write my own reason…" and type
+  it. Via the API, pass `reasonCode` (e.g. `"character-card"`) or
+  `reasonCode: "custom"` plus `reason`. A claim that turns out not to
+  be an issue (e.g. a trait established by the character card) is
+  resolved as `not-an-issue` with that reason — never deleted, so the
+  decision stays visible in the Decision Log.
 - **Don't duplicate.** Check `listAnnotations()` before adding.
 - **Don't guess.** If you are unsure a line contradicts anything,
   don't annotate it — or annotate it as `wording` / `low` severity,

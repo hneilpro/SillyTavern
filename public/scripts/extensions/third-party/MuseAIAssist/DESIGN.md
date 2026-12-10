@@ -1,4 +1,4 @@
-# Muse AI Assist — design notes (v1.1.0)
+# Muse AI Assist — design notes (v1.1.1)
 
 ## Goal
 
@@ -27,7 +27,7 @@ Two JS files, following the Consistent Story split:
   Imports `getContext` from `extensions.js`, `eventSource` /
   `event_types` / `doNavbarIconClick` / `saveSettings` /
   `updateMessageBlock` / `syncSwipeToMes` / `refreshSwipeButtons` /
-  `addOneMessage` from `script.js`, and the core with a `?v=1.1.0`
+  `addOneMessage` from `script.js`, and the core with a `?v=1.1.1`
   cache-buster, mirroring Consistent Story's `story-core.js` import.
 
 ## Storage
@@ -142,11 +142,31 @@ A **digest** sits above the list in every view: one line per thread
 clickable to open that thread card.
 
 Resolve is a dialog, not a bare button: Resolve… opens an inline form
-with four choices (Fixed / Not an issue / Custom resolution /
-Dismissed) and a reason field. Fixed pre-fills "Fixed in the story";
-the other three require typed text. Confirm refuses an empty reason —
-a silent resolve is not possible. Reopen clears the resolution
-(type/reason/timestamp) and the log entry goes away with it.
+with two dropdowns (v1.1.1 — supersedes the v1.1.0 four-radio form).
+**Research:** the pattern review tools converge on is a hybrid —
+a mandatory structured reason (a fixed set of reason codes, fast to
+pick by recognition rather than recall, consistent wording, groupable
+in the log) with an "Other / write my own" escape hatch for the nuance
+a list cannot anticipate (structured reasons are faster and more
+consistent than free text — under 5 s vs 30–90 s to capture, and free
+text needs a whole classification layer before it can be grouped —
+while free text alone is the only way to capture reasoning a taxonomy
+missed). That is why the form is one "Resolve as" dropdown (Fixed /
+Not an issue / Custom resolution / Dismissed, short labels, no hints)
+plus one "Reason" dropdown of common preset reasons, relevant ones
+first for the chosen type, ending in "Write my own reason…", which
+reveals the free-text field. A preset choice counts as the reason; the
+custom choice requires typed text. Confirm refuses an empty reason —
+a silent resolve is not possible. The Dec 9 complaint that drove this:
+the v1.1.0 form repeated "e.g. established by the character card" in
+the option label, the placeholder, and the required hint — three
+repeats of one phrase. In v1.1.1 that phrase appears exactly once, as
+one option in the Reason dropdown. `reasonCode` (preset code or
+`'custom'`) is stored on the annotation; a preset code is the single
+source of truth for the stored reason text, so it can never drift
+from the list. Codes are append-only — never rename one. Reopen
+clears the resolution (type/reason/code/timestamp) and the log entry
+goes away with it.
 
 ## Apply fix
 
@@ -300,8 +320,13 @@ rewrite, display-only mismatch), applied-fix record round-trip,
 match states, resolution validation (type + reason required, all four
 types), decision-log ordering, resolution import validation, export
 round-trip with the new fields, and long / multi-paragraph / markup
-quotes. Run with `node --test test-muse-ai-assist.mjs
-test-v110-features.mjs` (38 tests). Browser behaviour
+quotes. `test-v111-features.mjs` covers v1.1.1: preset-reason ordering
+(relevant first), preset-code resolve storing the preset label,
+mismatched passed reason ignored, custom-code requiring typed text,
+unknown code refused, legacy resolve without a code, reasonCode
+validation + import, reopen clearing the code. Run with `node --test
+test-muse-ai-assist.mjs test-v110-features.mjs
+test-v111-features.mjs` (38 + 9 tests). Browser behaviour
 (highlight DOM wrapping, tooltip, panel, threads, Apply fix, decision
 log, persistence across reload) is validated live on the 4090 with
 headless Edge + CDP, not by these tests.

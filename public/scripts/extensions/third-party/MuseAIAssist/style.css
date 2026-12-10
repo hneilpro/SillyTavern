@@ -611,23 +611,10 @@
     margin-top: 6px;
 }
 
-.maa-resolve-title {
-    font-weight: bold;
-    font-size: 13px;
-}
-
-.maa-resolve-opt {
-    display: flex;
-    gap: 6px;
-    align-items: flex-start;
-    font-size: 13px;
-    line-height: 1.4;
-    cursor: pointer;
-}
-
-.maa-resolve-opt input {
-    margin-top: 2px;
-    flex: none;
+/* Resolve form (v1.1.1): two full-width dropdowns, no radio list. */
+.maa-resolve-form select.text_pole {
+    width: 100%;
+    box-sizing: border-box;
 }
 
 .maa-resolve-reason-label {

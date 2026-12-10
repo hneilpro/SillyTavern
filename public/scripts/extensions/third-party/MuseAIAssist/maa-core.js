@@ -9,7 +9,7 @@
 // only createdBy value the extension writes by default, and it is never
 // displayed in the panel or tooltip.
 
-export const MAA_VERSION = '1.1.0';
+export const MAA_VERSION = '1.1.1';
 
 /** The only reviewer name the extension ever writes or displays. */
 export const CREATED_BY_DEFAULT = 'Muse AI Assist';
@@ -19,6 +19,43 @@ export const SEVERITIES = ['low', 'medium', 'high'];
 export const STATUSES = ['open', 'resolved'];
 /** Resolution choices offered by the Resolve dialog (v1.1.0). */
 export const RESOLUTION_TYPES = ['fixed', 'not-an-issue', 'custom', 'dismissed'];
+
+/**
+ * Common resolution reasons (v1.1.1). Research conclusion (see DESIGN.md):
+ * review tools converge on a hybrid — a mandatory structured reason
+ * (fast to pick, consistent wording, groupable in the log) with an
+ * "Other / write my own" escape hatch for the nuance a list cannot
+ * anticipate. One dropdown, relevant reasons first for the chosen
+ * resolution type; the free-text field appears only for the custom
+ * choice, so the same phrase is never repeated in label + placeholder
+ * + hint. Codes are append-only: never rename a code (old stored
+ * annotations keep working), only add new ones.
+ */
+export const RESOLUTION_REASONS = [
+    { code: 'character-card', label: 'Established by character card', types: ['not-an-issue'] },
+    { code: 'earlier-story', label: 'Established earlier in the story', types: ['not-an-issue'] },
+    { code: 'character-trait', label: 'Character trait, not a contradiction', types: ['not-an-issue'] },
+    { code: 'fixed-story', label: 'Fixed in the story', types: ['fixed'] },
+    { code: 'minor', label: 'Minor — not worth changing', types: ['dismissed'] },
+    { code: 'duplicate', label: 'Duplicate of another annotation', types: ['dismissed'] },
+];
+export const CUSTOM_REASON_CODE = 'custom';
+
+/** Preset reasons for a resolution type, relevant ones first, then the rest. */
+export function resolutionReasonsFor(type) {
+    const relevant = RESOLUTION_REASONS.filter((r) => r.types.includes(type));
+    const rest = RESOLUTION_REASONS.filter((r) => !r.types.includes(type));
+    return [...relevant, ...rest];
+}
+
+export function presetReasonLabel(code) {
+    const r = RESOLUTION_REASONS.find((x) => x.code === code);
+    return r ? r.label : '';
+}
+
+export function isPresetReasonCode(code) {
+    return RESOLUTION_REASONS.some((x) => x.code === code);
+}
 
 export const EXPORT_FORMAT_VERSION = 2;
 
@@ -128,6 +165,13 @@ export function validateAnnotationInput(input) {
     if (resolutionType !== '' && !isNonEmptyString(resolutionReason)) {
         errors.push('resolutionReason is required when resolutionType is set');
     }
+    // reasonCode (v1.1.1): which preset reason was picked, 'custom' for
+    // free text, '' for legacy / API resolutions without a code. Unknown
+    // codes are rejected so a typo can never silently become a reason.
+    const reasonCode = input.reasonCode === undefined ? '' : input.reasonCode;
+    if (typeof reasonCode !== 'string' || (reasonCode !== '' && reasonCode !== CUSTOM_REASON_CODE && !isPresetReasonCode(reasonCode))) {
+        errors.push(`reasonCode must be a known preset code, '${CUSTOM_REASON_CODE}', or empty`);
+    }
     const resolvedAt = input.resolvedAt === undefined ? '' : input.resolvedAt;
     if (typeof resolvedAt !== 'string') errors.push('resolvedAt must be a string');
     if (input.appliedFix !== undefined && input.appliedFix !== null) {
@@ -158,6 +202,7 @@ export function validateAnnotationInput(input) {
         conflictsWith: conflicts.list,
         resolutionType,
         resolutionReason: resolutionReason.trim(),
+        reasonCode,
         resolvedAt,
     };
     if (input.appliedFix !== undefined && input.appliedFix !== null) {
@@ -361,18 +406,37 @@ export function clearAppliedFix(annotation) {
  */
 export function resolveInStore(store, chatId, id, options = {}) {
     const type = options.resolutionType;
-    const reason = options.reason;
     if (!RESOLUTION_TYPES.includes(type)) {
         return { ok: false, errors: [`resolutionType must be one of: ${RESOLUTION_TYPES.join(', ')}`], annotation: null };
     }
-    if (!isNonEmptyString(reason)) {
-        return { ok: false, errors: ['a short resolution reason is required — say what was decided and why'], annotation: null };
+    // reasonCode (v1.1.1): a preset code is the single source of truth
+    // for the reason text — the stored label can never drift from the
+    // list the user picked from. 'custom' needs typed text; no code at
+    // all keeps the legacy { reason } API working unchanged.
+    const code = options.reasonCode === undefined ? '' : options.reasonCode;
+    let reason;
+    if (code === CUSTOM_REASON_CODE) {
+        if (!isNonEmptyString(options.reason)) {
+            return { ok: false, errors: ['a short resolution reason is required — say what was decided and why'], annotation: null };
+        }
+        reason = options.reason.trim();
+    } else if (code !== '') {
+        if (!isPresetReasonCode(code)) {
+            return { ok: false, errors: [`reasonCode must be a known preset code or '${CUSTOM_REASON_CODE}'`], annotation: null };
+        }
+        reason = presetReasonLabel(code);
+    } else {
+        if (!isNonEmptyString(options.reason)) {
+            return { ok: false, errors: ['a short resolution reason is required — say what was decided and why'], annotation: null };
+        }
+        reason = options.reason.trim();
     }
     const a = findAnnotation(store, chatId, id);
     if (!a) return { ok: false, errors: [`annotation ${id} not found in this chat`], annotation: null };
     a.status = 'resolved';
     a.resolutionType = type;
-    a.resolutionReason = reason.trim();
+    a.resolutionReason = reason;
+    a.reasonCode = code;
     a.resolvedAt = new Date().toISOString();
     return { ok: true, errors: [], annotation: a };
 }
@@ -389,6 +453,7 @@ export function reopenInStore(store, chatId, id) {
     a.status = 'open';
     a.resolutionType = '';
     a.resolutionReason = '';
+    a.reasonCode = '';
     a.resolvedAt = '';
     return a;
 }
